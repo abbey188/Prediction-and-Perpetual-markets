@@ -21,5 +21,6 @@ pub enum WickError {
     #[msg("Already claimed")] AlreadyClaimed,
     #[msg("Faucet cooldown has not passed")] FaucetCooldown,
     #[msg("Invalid market parameters")] BadParams,
+    #[msg("Position is below the minimum size of 1 USDC")] TooSmall,
     #[msg("Arithmetic overflow")] Overflow,
 }

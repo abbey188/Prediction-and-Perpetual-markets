@@ -1,7 +1,7 @@
 //! Logic tests for the program's pure functions. The oracle tests run on real account bytes fetched from Solana devnet
 //! (tests/fixtures, written by `solana account`); the arithmetic tests use generated books and check invariants.
 use wickless::math::*;
-use wickless::oracle::{check, parse, scale, Parsed};
+use wickless::oracle::{check, is_first_update_at, parse, scale, Parsed};
 
 const SOL_FEED: &str = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
 const ETH_FEED: &str = "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace";
@@ -32,9 +32,9 @@ impl Rng { fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 
 #[test] fn partial_verification_is_rejected() { let mut d = fixture("sol"); d[40] = 0; assert!(parse(&d, &feed(SOL_FEED)).is_none()); }
 #[test] fn bad_discriminator_and_truncation_are_rejected() {
     let mut d = fixture("sol"); d[0] ^= 1; assert!(parse(&d, &feed(SOL_FEED)).is_none());
-    let d = fixture("sol"); for n in [0, 7, 40, 100] { assert!(parse(&d[..n], &feed(SOL_FEED)).is_none(), "len {n}"); }
-    // 101 bytes holds every field we read (up to publish_time); the real account is 134
-    for n in [101, 120, 134] { assert!(parse(&d[..n], &feed(SOL_FEED)).is_some(), "len {n}"); }
+    let d = fixture("sol"); for n in [0, 7, 40, 100, 101, 108] { assert!(parse(&d[..n], &feed(SOL_FEED)).is_none(), "len {n}"); }
+    // 109 bytes holds every field we read (through prev_publish_time); the real account is 134
+    for n in [109, 120, 134] { assert!(parse(&d[..n], &feed(SOL_FEED)).is_some(), "len {n}"); }
 }
 #[test] fn freshness_window_on_a_real_account() {
     let p = parse(&fixture("sol"), &feed(SOL_FEED)).unwrap();
@@ -51,16 +51,16 @@ impl Rng { fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 
     let mut p = parse(&fixture("sol"), &feed(SOL_FEED)).unwrap(); let t = p.publish_time;
     p.conf = (p.price as u64) / 20; // 5% of price
     assert!(check(&p, t, 60, 200).is_err());
-    let p2 = Parsed { price: 100_000_000, conf: 2_000_000, expo: -8, publish_time: t }; // exactly 2%
+    let p2 = Parsed { price: 100_000_000, conf: 2_000_000, expo: -8, publish_time: t, prev_publish_time: t - 1 }; // exactly 2%
     assert!(check(&p2, t, 60, 200).is_ok());
-    let p3 = Parsed { price: 100_000_000, conf: 2_000_001, expo: -8, publish_time: t };
+    let p3 = Parsed { price: 100_000_000, conf: 2_000_001, expo: -8, publish_time: t, prev_publish_time: t - 1 };
     assert!(check(&p3, t, 60, 200).is_err());
 }
 #[test] fn scaling_handles_exponents() {
-    assert_eq!(scale(&Parsed { price: 12345, conf: 1, expo: -8, publish_time: 0 }), Some((123_450_000, 10_000)));
-    assert_eq!(scale(&Parsed { price: 5, conf: 0, expo: 2, publish_time: 0 }), Some((500_000_000_000_000, 0)));
-    assert_eq!(scale(&Parsed { price: 0, conf: 0, expo: -8, publish_time: 0 }), None);
-    assert_eq!(scale(&Parsed { price: -5, conf: 0, expo: -8, publish_time: 0 }), None);
+    assert_eq!(scale(&Parsed { price: 12345, conf: 1, expo: -8, publish_time: 0, prev_publish_time: 0 }), Some((123_450_000, 10_000)));
+    assert_eq!(scale(&Parsed { price: 5, conf: 0, expo: 2, publish_time: 0, prev_publish_time: 0 }), Some((500_000_000_000_000, 0)));
+    assert_eq!(scale(&Parsed { price: 0, conf: 0, expo: -8, publish_time: 0, prev_publish_time: 0 }), None);
+    assert_eq!(scale(&Parsed { price: -5, conf: 0, expo: -8, publish_time: 0, prev_publish_time: 0 }), None);
 }
 
 // ---------------------------------------------------------------- kernels
@@ -168,4 +168,57 @@ fn random_book(r: &mut Rng, n: usize) -> (Vec<(u8, u8, u64, bool)>, [u64; GRID])
         if book.iter().map(|&(ia, ib, u, s)| payout(lo, hi, ia, ib, u, s, x)).sum::<u64>() > vault { violations += 1; }
     }
     assert!(violations > 50, "unguarded books must be able to exceed the vault ({violations})");
+}
+
+// ---------------------------------------------------------------- settlement slots (cherry-picking protection)
+#[test] fn real_account_carries_a_previous_publish_time() {
+    let p = parse(&fixture("sol"), &feed(SOL_FEED)).unwrap();
+    println!("real devnet SOL update: publish {} previous {} gap {} s", p.publish_time, p.prev_publish_time, p.publish_time - p.prev_publish_time);
+    assert!(p.prev_publish_time < p.publish_time && p.publish_time - p.prev_publish_time < 60);
+}
+#[test] fn first_update_proof_on_a_real_account() {
+    let p = parse(&fixture("sol"), &feed(SOL_FEED)).unwrap();
+    assert!(is_first_update_at(&p, p.publish_time, 30), "slot exactly at the update");
+    assert!(is_first_update_at(&p, p.prev_publish_time + 1, 30), "slot just after the previous update");
+    assert!(!is_first_update_at(&p, p.prev_publish_time, 30), "the previous update was already at the slot, so this is not the first");
+    assert!(!is_first_update_at(&p, p.publish_time + 1, 30), "update is before the slot");
+    assert!(!is_first_update_at(&p, p.prev_publish_time - 1, 0), "outside the lag bound");
+}
+#[test] fn slots_tile_the_window_and_end_at_expiry() {
+    for (w, n) in [(600i64, 5i64), (120, 1), (900, 8), (100, 3)] {
+        let expiry = 10_000; let ts: Vec<i64> = (0..n).map(|j| slot_time(expiry, w, n, j)).collect();
+        assert_eq!(*ts.last().unwrap(), expiry, "last slot is the expiry");
+        assert!(ts[0] > expiry - w && ts.windows(2).all(|p| p[1] > p[0]), "strictly increasing inside the window");
+    }
+}
+#[test] fn median_settlement_price() {
+    let mut p = [0u64; 8]; p[0] = 100; p[1] = 500; p[2] = 110; p[3] = 105; p[7] = 9_999;
+    assert_eq!(settle_price(&p, 0b0000_0000), None);
+    assert_eq!(settle_price(&p, 0b0000_0001), Some(100));
+    assert_eq!(settle_price(&p, 0b0000_1111), Some(107), "even count: mean of 105 and 110 floored (100,105,110,500)");
+    assert_eq!(settle_price(&p, 0b0000_0111), Some(110), "odd count: middle of 100,110,500");
+    assert_eq!(settle_price(&p, 0b1000_0111), Some(305), "100,110,500,9999: even count, mean of 110 and 500");
+}
+#[test] fn an_attacker_has_no_choice_of_sample() {
+    // For random update streams, count the updates that satisfy the proof for each slot: at most one, whatever the attacker does.
+    let mut r = Rng(2468);
+    for _ in 0..3000 {
+        let n = 1 + r.range(8) as i64; let w = (10 * n) + r.range(900) as i64; let expiry = 100_000;
+        let mut t = expiry - w - 50; let mut updates: Vec<(i64, i64)> = vec![]; let mut prev = t - 1 - r.range(3) as i64; // (publish, prev)
+        while t < expiry + 50 { t += 1 + r.range(4) as i64; updates.push((t, prev)); prev = t; }
+        for j in 0..n {
+            let tj = slot_time(expiry, w, n, j);
+            let valid = updates.iter().filter(|&&(pt, pp)| is_first_update_at(&Parsed { price: 1, conf: 0, expo: 0, publish_time: pt, prev_publish_time: pp }, tj, 30)).count();
+            assert!(valid <= 1, "slot {j} of {n}: {valid} updates satisfy the proof");
+            let first = updates.iter().find(|&&(pt, _)| pt >= tj); if let Some(&(pt, _)) = first { assert!(pt - tj <= 30); assert_eq!(valid, 1, "the first update at or after the slot always satisfies the proof"); }
+        }
+    }
+}
+#[test] fn cherry_picking_is_impossible_but_omission_is_bounded_by_the_median() {
+    // 5 slots; an attacker who could drop up to 2 slots (omission) still cannot move the median outside the honest min/max
+    let honest = [100u64, 101, 99, 100, 102]; let mut worst_shift = 0i64;
+    for drop_mask in 0u8..32 { if drop_mask.count_ones() > 2 { continue; }
+        let mut p = [0u64; 8]; let mut mask = 0u8; for j in 0..5 { if drop_mask & (1 << j) == 0 { p[j] = honest[j]; mask |= 1 << j; } }
+        let m = settle_price(&p, mask).unwrap(); assert!((99..=102).contains(&m)); worst_shift = worst_shift.max((m as i64 - 100).abs()); }
+    assert!(worst_shift <= 2);
 }

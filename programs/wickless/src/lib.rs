@@ -17,7 +17,9 @@ use state::*;
 declare_id!("EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu");
 
 const MIN_WIDTH: u8 = 4;               // floor and cap at least 4 grid steps (0.5 sd) apart
-const MAX_CONF_BPS: u128 = 200;        // confidence interval at most 2% of price
+const MIN_UNITS: u64 = 1_000_000;       // 1 USDC of payout
+const SLOT_LAG_SECS: i64 = 30;          // a slot's update must be published within 30 s after the slot time
+const SETTLE_GRACE_SECS: i64 = 90;      // with slots still empty, wait this long after expiry before settling
 const PAIR_SKEW_SECS: i64 = 5;
 const FAUCET_AMOUNT: u64 = 1_000_000_000; // 1,000 test USDC
 const FAUCET_COOLDOWN_SECS: i64 = 6 * 3600;
@@ -58,12 +60,14 @@ pub mod wickless {
         require!(!cfg.paused, WickError::Paused);
         require!(kernel(p.kernel_id).is_some() && p.kind <= 1 && p.duration_secs > 0 && p.entry_secs > 0 && p.entry_secs < p.duration_secs
             && p.sigma > 0 && p.sigma < SC as u64 / 2 && p.smax > 0
-            && p.settle_window_secs >= 30 && (p.settle_window_secs as i64) <= p.duration_secs.max(30) * 2 + 3600
-            && p.min_samples >= 1 && (p.min_samples as usize) <= MAX_SAMPLES && p.void_grace_secs >= 30 && p.max_age_secs >= 10 && p.max_age_secs <= 3600, WickError::BadParams);
+            && p.n_slots >= 1 && (p.n_slots as usize) <= MAX_SAMPLES && p.min_samples >= 1 && p.min_samples <= p.n_slots
+            && p.settle_window_secs >= 10 * p.n_slots as u32 && (p.settle_window_secs as i64) <= p.duration_secs
+            && p.entry_secs * 4 <= p.duration_secs * 3   // entry only while at least a quarter of the epoch is left (validated range)
+            && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
         let max_age = p.max_age_secs as i64;
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, MAX_CONF_BPS)?;
+        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, p.max_conf_bps as u128)?;
         let spot = if p.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &p.feed_id_b, now, max_age, MAX_CONF_BPS)?;
+            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &p.feed_id_b, now, max_age, p.max_conf_bps as u128)?;
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         // grid spans +/- 4 sd of the horizon return around the opening price, never below 5% of it
@@ -75,8 +79,8 @@ pub mod wickless {
         m.open_ts = now; m.entry_close_ts = now + p.entry_secs; m.expiry_ts = now + p.duration_secs;
         m.ref_price = spot.price; m.sigma = p.sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = p.smax;
         m.feed_id_a = p.feed_id_a; m.feed_id_b = p.feed_id_b; m.kernel_id = p.kernel_id; m.kind = p.kind;
-        m.settle_window_secs = p.settle_window_secs; m.sample_spacing_secs = p.sample_spacing_secs; m.void_grace_secs = p.void_grace_secs;
-        m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples;
+        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps;
+        m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples; m.n_slots = p.n_slots;
         m.state = STATE_OPEN; m.bump = ctx.bumps.market;
         cfg.next_market_id += 1;
         Ok(())
@@ -91,15 +95,17 @@ pub mod wickless {
     pub fn open_position(ctx: Context<OpenPosition>, nonce: u64, ia: u8, ib: u8, units: u64, short: bool, max_cost: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(!ctx.accounts.config.paused, WickError::Paused);
-        require!(ia < ib && (ib as usize) <= INTERVALS && ib - ia >= MIN_WIDTH && units > 0, WickError::BadRange);
+        require!(ia < ib && (ib as usize) <= INTERVALS && ib - ia >= MIN_WIDTH, WickError::BadRange);
+        require!(units >= MIN_UNITS, WickError::TooSmall);
         let mut m = ctx.accounts.market.load_mut()?;
         require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
 
         // 1. price: live oracle read, horizon scaled by the time left
         let max_age = m.max_age_secs as i64;
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, max_age, MAX_CONF_BPS)?;
+        let conf_bps = m.max_conf_bps as u128;
+        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, max_age, conf_bps)?;
         let spot = if m.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, max_age, MAX_CONF_BPS)?;
+            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, max_age, conf_bps)?;
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
@@ -125,6 +131,7 @@ pub mod wickless {
         let cfg = &ctx.accounts.config;
         let fee_bps = cfg.base_fee_bps as u128 + (cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000;
         let premium = fair + ceil_div(fair * fee_bps, 10_000);
+        let premium_u64 = u64::try_from(premium).map_err(|_| WickError::Overflow)?;
         require!(premium <= max_cost as u128, WickError::CostTooHigh);
         require!(vault_bal + premium >= worst as u128, WickError::Collateral);
 
@@ -133,29 +140,38 @@ pub mod wickless {
         let id_bytes = m.id.to_le_bytes(); let bump = [m.bump];
         drop(m);
         token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
-            from: ctx.accounts.user_usdc.to_account_info(), to: ctx.accounts.vault.to_account_info(), authority: ctx.accounts.user.to_account_info() }), premium as u64)?;
+            from: ctx.accounts.user_usdc.to_account_info(), to: ctx.accounts.vault.to_account_info(), authority: ctx.accounts.user.to_account_info() }), premium_u64)?;
         let _ = (id_bytes, bump);
         let pos = &mut ctx.accounts.position;
-        pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium as u64; pos.units = units;
+        pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium_u64; pos.units = units;
         pos.nonce = nonce; pos.ia = ia; pos.ib = ib; pos.short = short; pos.claimed = false; pos.bump = ctx.bumps.position;
-        emit!(PositionOpened { market: pos.market, owner: pos.owner, ia, ib, units, short, premium: premium as u64, fee_bps: fee_bps as u64, spot: spot.price });
+        emit!(PositionOpened { market: pos.market, owner: pos.owner, ia, ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot: spot.price });
         Ok(())
     }
 
-    /// Anyone may record a price sample inside the final settlement window; the settlement price is their mean.
-    pub fn record_sample(ctx: Context<Sample>) -> Result<()> {
+    /// Anyone may fill settlement slot `slot` with the first Pyth update published at or after the slot time. The proof (publish time at
+    /// or after the slot, previous update before it) leaves no choice of price, so nobody can cherry-pick a favourable sample.
+    pub fn record_sample(ctx: Context<Sample>, slot: u8) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let mut m = ctx.accounts.market.load_mut()?;
         require!(m.state == STATE_OPEN, WickError::AlreadyFinal);
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, i64::MAX / 4, MAX_CONF_BPS)?;
-        let sample = if m.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, i64::MAX / 4, MAX_CONF_BPS)?;
-            oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
-        } else { pa };
-        let n = m.n_samples as usize;
-        require!(n < MAX_SAMPLES && sample.publish_time >= m.expiry_ts - m.settle_window_secs as i64 && sample.publish_time <= m.expiry_ts, WickError::BadSample);
-        require!(n == 0 || sample.publish_time >= m.sample_ts[n - 1] + m.sample_spacing_secs as i64, WickError::BadSample);
-        m.sample_prices[n] = sample.price; m.sample_ts[n] = sample.publish_time; m.n_samples += 1;
+        require!(slot < m.n_slots && m.slot_mask & (1 << slot) == 0, WickError::BadSample);
+        let t_j = slot_time(m.expiry_ts, m.settle_window_secs as i64, m.n_slots as i64, slot as i64);
+        require!(now >= t_j, WickError::BadSample);
+        let conf_bps = m.max_conf_bps as u128;
+        let one = |ai: &AccountInfo, feed: &[u8; 32]| -> Result<oracle::PriceRead> {
+            let u = oracle::read_update(ai, feed)?;
+            #[cfg(not(feature = "relaxed-slots"))]
+            require!(oracle::is_first_update_at(&u, t_j, SLOT_LAG_SECS), WickError::BadSample);
+            // local-validator builds only: static cloned accounts cannot satisfy the first-update proof, so accept any update in the window
+            #[cfg(feature = "relaxed-slots")]
+            require!(u.publish_time <= m.expiry_ts, WickError::BadSample);
+            oracle::check(&u, u.publish_time, 1, conf_bps)
+        };
+        let pa = one(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a)?;
+        let sample = if m.kind == 1 { let pb = one(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b)?; oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)? } else { pa };
+        let s = slot as usize;
+        m.sample_prices[s] = sample.price; m.sample_ts[s] = sample.publish_time; m.slot_mask |= 1 << slot; m.n_samples = m.slot_mask.count_ones() as u8;
         Ok(())
     }
 
@@ -165,9 +181,9 @@ pub mod wickless {
         require!(m.state == STATE_OPEN, WickError::AlreadyFinal);
         require!(now >= m.expiry_ts, WickError::NotExpired);
         require!(m.n_samples >= m.min_samples, WickError::NotEnoughSamples);
-        let n = m.n_samples as usize;
-        let sum: u128 = m.sample_prices[..n].iter().map(|&x| x as u128).sum();
-        m.settlement_price = (sum / n as u128) as u64;
+        let full = m.slot_mask.count_ones() as u8 == m.n_slots;
+        require!(full || now >= m.expiry_ts + SETTLE_GRACE_SECS, WickError::NotEnoughSamples); // give the keeper time to fill the remaining slots
+        m.settlement_price = settle_price(&m.sample_prices, m.slot_mask).ok_or(WickError::NotEnoughSamples)?;
         m.owed = owed_at(&m.liab, m.grid_lo, m.grid_hi, m.settlement_price);
         m.state = STATE_SETTLED;
         emit!(MarketSettled { market: ctx.accounts.market.key(), price: m.settlement_price, owed: m.owed, samples: m.n_samples });
@@ -204,6 +220,9 @@ pub mod wickless {
         Ok(())
     }
 
+    /// Close a claimed position account and return its rent to the owner.
+    pub fn close_position(_ctx: Context<ClosePosition>) -> Result<()> { Ok(()) }
+
     /// After settlement the admin may take whatever the vault holds above the unclaimed payouts.
     pub fn sweep_surplus(ctx: Context<Sweep>) -> Result<()> {
         let m = ctx.accounts.market.load()?;
@@ -228,8 +247,8 @@ pub mod wickless {
 pub struct MarketParams {
     pub kind: u8, pub kernel_id: u8, pub feed_id_a: [u8; 32], pub feed_id_b: [u8; 32],
     pub entry_secs: i64, pub duration_secs: i64, pub sigma: u64, pub smax: u64,
-    /// Production values: window 600, spacing 60, min samples 3, void grace 1800, max age 60.
-    pub settle_window_secs: u32, pub sample_spacing_secs: u32, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32,
+    /// Production values: window 600, 5 slots (one every 120 s), at least 3 filled, void grace 1800, max age 20, max confidence 50 bp.
+    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32,
 }
 
 #[derive(Accounts)]
@@ -326,11 +345,18 @@ pub struct Claim<'info> {
     #[account(mut)] pub user: Signer<'info>,
     #[account(mut)] pub market: AccountLoader<'info, Market>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::authority = user, token::mint = config.usdc_mint)] pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
     #[account(mut, has_one = market, has_one = owner @ WickError::Unauthorized)] pub position: Box<Account<'info, Position>>,
     /// CHECK: must equal the position owner and the signer
     #[account(address = user.key())] pub owner: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct ClosePosition<'info> {
+    #[account(mut)] pub owner: Signer<'info>,
+    #[account(mut, close = owner, has_one = owner @ WickError::Unauthorized, constraint = position.claimed @ WickError::NotSettled)] pub position: Box<Account<'info, Position>>,
 }
 
 #[derive(Accounts)]

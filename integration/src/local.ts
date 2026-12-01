@@ -63,7 +63,7 @@ async function main() {
   sh("2. create two epoch markets from the real SOL price");
   const solRaw = parsePrice((await conn.getAccountInfo(SOL_ACC))!.data);
   const params = (over: any = {}) => ({ kind: 0, kernelId: 0, feedIdA: hex(FEEDS.SOL), feedIdB: hex(FEEDS.SOL), entrySecs: new BN(100), durationSecs: new BN(150), sigma: new BN("40000000000"), smax: new BN("200000000000"),
-    settleWindowSecs: 600, sampleSpacingSecs: 30, minSamples: 1, voidGraceSecs: 60, maxAgeSecs: 900, ...over });
+    settleWindowSecs: 120, nSlots: 1, minSamples: 1, voidGraceSecs: 60, maxAgeSecs: 900, maxConfBps: 50, ...over });
   const marketPda = (id: number) => pda([Buffer.from("market"), u64le(id)]);
   const vaultPda = (m: PublicKey) => pda([Buffer.from("vault"), m.toBuffer()]);
   const create = (id: number, p: any, a = SOL_ACC, b = SOL_ACC, who = admin) => asUser(who).methods.createMarket(p).accountsPartial({ authority: who.publicKey, config, market: marketPda(id), vault: vaultPda(marketPda(id)), usdcMint: usdc, priceA: a, priceB: b, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
@@ -72,7 +72,7 @@ async function main() {
   expectEq("unknown kernel is refused", await errName(create(0, params({ kernelId: 9 }))), "BadParams");
   expectEq("a real stale feed is refused at creation", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH), maxAgeSecs: 900 }), ETH_ACC, ETH_ACC)), "StaleOracle");
   expectEq("wrong feed id for the account is refused", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH) }), SOL_ACC, SOL_ACC)), "BadOracle");
-  await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ minSamples: 2 }));
+  await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ nSlots: 2, minSamples: 2 }));
   const m1pk = marketPda(0), m2pk = marketPda(1), v1 = vaultPda(m1pk), v2 = vaultPda(m2pk);
   let m1: any = await (program.account as any).market.fetch(m1pk);
   const ref = BigInt(m1.refPrice.toString()); const lo = BigInt(m1.gridLo.toString()), hi = BigInt(m1.gridHi.toString());
@@ -124,7 +124,8 @@ async function main() {
   expectEq("range narrower than 4 steps", await errName(open(m1pk, v1, alice, 10, 24, 27, U, false)), "BadRange");
   expectEq("floor not below cap", await errName(open(m1pk, v1, alice, 11, 30, 30, U, false)), "BadRange");
   expectEq("cap beyond the grid", await errName(open(m1pk, v1, alice, 12, 30, 65, U, false)), "BadRange");
-  expectEq("zero units", await errName(open(m1pk, v1, alice, 13, 24, 40, 0n, false)), "BadRange");
+  expectEq("zero units", await errName(open(m1pk, v1, alice, 13, 24, 40, 0n, false)), "TooSmall");
+  expectEq("below the 1 USDC minimum", await errName(open(m1pk, v1, alice, 21, 24, 40, 999_999n, false)), "TooSmall");
   expectEq("far out of the money (payout above 4x cost)", await errName(open(m1pk, v1, alice, 14, 58, 64, U, false)), "PayoutCap");
   expectEq("slope cap on a narrow range", await errName(open(m1pk, v1, alice, 15, 30, 34, 8_000_000_000n, false)), "SlopeCap");
   expectEq("collateral on a wide range", await errName(open(m1pk, v1, alice, 16, 8, 56, 30_000_000_000n, false, 100_000_000_000n)), "Collateral");
@@ -151,9 +152,10 @@ async function main() {
   expectEq("settle with no samples", await errName(settle(m1pk)), "NotEnoughSamples");
 
   sh("6. settlement on the real price");
-  const sample = (pk: PublicKey) => program.methods.recordSample().accountsPartial({ caller: admin.publicKey, market: pk, priceA: SOL_ACC, priceB: SOL_ACC }).signers([admin]).rpc();
+  const sample = (pk: PublicKey, slot = 0) => program.methods.recordSample(slot).accountsPartial({ caller: admin.publicKey, market: pk, priceA: SOL_ACC, priceB: SOL_ACC }).signers([admin]).rpc();
   await cuOf(conn, "record_sample", await sample(m1pk));
-  expectEq("a second sample with the same publish time is refused", await errName(sample(m1pk)), "BadSample");
+  expectEq("a slot that is already filled is refused", await errName(sample(m1pk)), "BadSample");
+  expectEq("a slot index beyond the market's slots is refused", await errName(sample(m1pk, 5)), "BadSample");
   await cuOf(conn, "settle", await settle(m1pk));
   m1 = await (program.account as any).market.fetch(m1pk);
   expectEq("market 0 settled", m1.state, 1);
@@ -170,6 +172,11 @@ async function main() {
   const a0 = await bal(ata(alice)); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
   expectEq("alice's claim equals the independent payout", (await bal(ata(alice))) - a0, payout(lo, hi, 24, 40, U, false, x));
   expectEq("double claim is refused", await errName(claim(m1pk, v1, alice, 1)), "AlreadyClaimed");
+  const closePos = (k: Keypair, pk: PublicKey, n: number) => asUser(k).methods.closePosition().accountsPartial({ owner: k.publicKey, position: posPda(pk, k, n) }).signers([k]).rpc();
+  const sol0 = await conn.getBalance(alice.publicKey); await closePos(alice, m1pk, 1);
+  check("closing a claimed position returns its rent to the owner", (await conn.getBalance(alice.publicKey)) > sol0 - 10_000 + 1_000_000);
+  check("the closed position account no longer exists", (await conn.getAccountInfo(posPda(m1pk, alice, 1))) === null);
+  check("an unclaimed position cannot be closed", (await errName(closePos(alice, m1pk, 2))) !== null);
   check("bob cannot claim alice's other position", (await errName(claim(m1pk, v1, alice, 2, bob))) !== null);
   const b0 = await bal(ata(bob)); await claim(m1pk, v1, bob, 1);
   expectEq("bob's claim equals the independent payout", (await bal(ata(bob))) - b0, payout(lo, hi, 24, 40, U, true, x));
@@ -189,7 +196,7 @@ async function main() {
 
   sh("8. void path on market 2");
   expectEq("void before the grace period", await errName(program.methods.voidMarket().accountsPartial({ caller: admin.publicKey, market: m2pk }).signers([admin]).rpc()), "NotExpired");
-  await sample(m2pk); // one sample, but this market needs two
+  await sample(m2pk, 0); // one slot filled, but this market needs two
   expectEq("settle with too few samples", await errName(settle(m2pk)), "NotEnoughSamples");
   while (Date.now() / 1000 < expiry + 62) await sleep(2000);
   await program.methods.voidMarket().accountsPartial({ caller: admin.publicKey, market: m2pk }).signers([admin]).rpc();

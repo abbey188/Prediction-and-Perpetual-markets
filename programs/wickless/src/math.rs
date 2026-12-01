@@ -98,3 +98,16 @@ pub fn slope_cap(smax: u64, lo: u64, hi: u64, ref_price: u64) -> u128 {
     let step = (hi as u128 - lo as u128) / INTERVALS as u128;
     (smax as u128) * step / (ref_price as u128).max(1)
 }
+
+/// Time of settlement slot j (0-based) of n: the window (expiry - w, expiry] is cut into n equal slots and each slot is its end time,
+/// so the last slot is the expiry itself.
+pub fn slot_time(expiry: i64, window: i64, n: i64, j: i64) -> i64 { expiry - window + window * (j + 1) / n }
+
+/// Median of the samples whose slot bit is set (mean of the two middle values when the count is even).
+pub fn settle_price(prices: &[u64; 8], mask: u8) -> Option<u64> {
+    let mut v = [0u64; 8]; let mut n = 0;
+    for j in 0..8 { if mask & (1 << j) != 0 { v[n] = prices[j]; n += 1; } }
+    if n == 0 { return None; }
+    v[..n].sort_unstable();
+    Some(if n % 2 == 1 { v[n / 2] } else { ((v[n / 2 - 1] as u128 + v[n / 2] as u128) / 2) as u64 })
+}

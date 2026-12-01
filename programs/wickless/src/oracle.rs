@@ -10,21 +10,22 @@ pub struct PriceRead { pub price: u64, pub conf: u64, pub publish_time: i64 }
 
 /// Fields of a PriceUpdateV2 account that we use.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Parsed { pub price: i64, pub conf: u64, pub expo: i32, pub publish_time: i64 }
+pub struct Parsed { pub price: i64, pub conf: u64, pub expo: i32, pub publish_time: i64, pub prev_publish_time: i64 }
 
 /// Pure parser: discriminator, full verification, expected feed id. Returns None when anything does not match.
 pub fn parse(d: &[u8], feed_id: &[u8; 32]) -> Option<Parsed> {
-    if d.len() < 8 + 32 + 1 + 32 + 8 + 8 + 4 + 8 || d[0..8] != DISCRIMINATOR { return None; }
+    if d.len() < 8 + 32 + 1 + 32 + 8 + 8 + 4 + 8 + 8 || d[0..8] != DISCRIMINATOR { return None; }
     let mut o = 8 + 32;
     let full = d[o] == 1; // VerificationLevel::Full
     o += if d[o] == 0 { 2 } else { 1 }; // Partial carries a one byte signature count
-    if !full || d.len() < o + 32 + 8 + 8 + 4 + 8 || d[o..o + 32] != *feed_id { return None; }
+    if !full || d.len() < o + 32 + 8 + 8 + 4 + 8 + 8 || d[o..o + 32] != *feed_id { return None; }
     o += 32;
     let price = i64::from_le_bytes(d[o..o + 8].try_into().ok()?); o += 8;
     let conf = u64::from_le_bytes(d[o..o + 8].try_into().ok()?); o += 8;
     let expo = i32::from_le_bytes(d[o..o + 4].try_into().ok()?); o += 4;
-    let publish_time = i64::from_le_bytes(d[o..o + 8].try_into().ok()?);
-    Some(Parsed { price, conf, expo, publish_time })
+    let publish_time = i64::from_le_bytes(d[o..o + 8].try_into().ok()?); o += 8;
+    let prev_publish_time = i64::from_le_bytes(d[o..o + 8].try_into().ok()?);
+    Some(Parsed { price, conf, expo, publish_time, prev_publish_time })
 }
 
 /// Scale price and confidence to 1e12. None on overflow or a non-positive price.
@@ -44,6 +45,17 @@ pub fn read_price(ai: &AccountInfo, feed_id: &[u8; 32], now: i64, max_age: i64, 
     let parsed = parse(&d, feed_id).ok_or(WickError::BadOracle)?;
     check(&parsed, now, max_age, max_conf_bps)
 }
+
+/// Owner and layout checks on a Pyth account; returns the parsed update without any freshness check.
+pub fn read_update(ai: &AccountInfo, feed_id: &[u8; 32]) -> Result<Parsed> {
+    require!(*ai.owner == PYTH_RECEIVER || *ai.owner == PYTH_PUSH_ORACLE, WickError::BadOracle);
+    let d = ai.try_borrow_data()?;
+    Ok(parse(&d, feed_id).ok_or(WickError::BadOracle)?)
+}
+
+/// Settlement slot proof: this update is the FIRST one published at or after slot time `t` (it was published in [t, t + lag] and the
+/// update before it was published before t). That leaves nobody a choice of which price to submit for the slot.
+pub fn is_first_update_at(p: &Parsed, t: i64, lag: i64) -> bool { p.publish_time >= t && p.publish_time <= t + lag && p.prev_publish_time < t }
 
 /// Freshness and confidence checks on a parsed update.
 pub fn check(parsed: &Parsed, now: i64, max_age: i64, max_conf_bps: u128) -> Result<PriceRead> {
