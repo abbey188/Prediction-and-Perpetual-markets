@@ -71,7 +71,7 @@ async function main() {
   const create = (id: number, p: any, a = SOL_ACC, b = SOL_ACC, who = admin) => asUser(who).methods.createMarket(p).accountsPartial({ authority: who.publicKey, config, market: marketPda(id), vault: vaultPda(marketPda(id)), usdcMint: usdc, priceA: a, priceB: b, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
   expectEq("non-keeper cannot create markets", await errName(create(0, params(), SOL_ACC, SOL_ACC, bob)), "Unauthorized");
   expectEq("sigma of zero is refused", await errName(create(0, params({ sigma: new BN(0) }))), "BadParams");
-  expectEq("unknown kernel is refused", await errName(create(0, params({ kernelId: 9 }))), "BadParams");
+  expectEq("unknown kernel is refused", await errName(create(0, params({ kernelId: 99 }))), "BadParams");
   expectEq("a real stale feed is refused at creation", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH), maxAgeSecs: 900 }), ETH_ACC, ETH_ACC)), "StaleOracle");
   expectEq("wrong feed id for the account is refused", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH) }), SOL_ACC, SOL_ACC)), "BadOracle");
   await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ nSlots: 2, minSamples: 2, claimDeadlineSecs: 100, longAdjBps: 200, shortAdjBps: -100 }));
