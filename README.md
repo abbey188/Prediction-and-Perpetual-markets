@@ -11,9 +11,14 @@ Scalar prediction market on Solana tokens. A position pays USDC according to whe
 | `core/` | Rust fixed-point pricing and netted-collateral guard (`wickless-core`), with tests |
 | `probe/` | Solana program and LiteSVM runner that measure compute units on the compiled program |
 | `research/` | Theory register, product spec, Python test scripts, results, candle data (`data.tar.xz`) |
-| `design/` | Brand sheet and UI spec pages |
 
-## Claims and how to check them
+## What counts as evidence here
+
+1. **Live tests on Solana devnet** with real Pyth prices and real transactions. This is the evidence the product is judged on. None exists yet; each result will link an explorer transaction.
+2. **Historical research on real exchange data** (Coinbase candles), kept in `research/`. These replays are not live and not on-chain. They fit the pricing tables and size the fee, and they are labelled as research wherever they appear.
+3. **No mock-ups.** Nothing in this repository is a mocked screen, mocked feed or simulated market. Simulation-only scripts and illustrative design pages were removed on 1 Dec 2026. The Rust unit and fuzz tests exercise the maths with generated inputs; they are code tests, not market evidence, and are repeated against the deployed program on devnet.
+
+## Claims and how to check them (current, local)
 
 | Claim | Evidence | Run |
 | --- | --- | --- |
