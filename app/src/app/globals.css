@@ -1,26 +1,28 @@
 @import "tailwindcss";
 
+/* Wickless design tokens: dark first. Blue shades mean weight or payout; amber is stake and maximum loss; green and red describe the
+   market; orange is a warning; the cyan-green glow means live and nothing else. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0a0e13; --surface: #11171e; --line: #222c37; --ink: #e8edf2; --mute: #8794a1;
+  --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
+  --blue: #5b93ff; --amber: #f0b24b; --rose: #f26b83; --up: #33d69f; --down: #ff5a4f; --warn: #ff9a3c; --live: #3cf2d2;
+  color-scheme: dark;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f2f5f8; --surface: #ffffff; --line: #d5dce4; --ink: #10151b; --mute: #55616d;
+    --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
+    --blue: #1d5fe6; --amber: #94600b; --rose: #bf2d47; --up: #0f8a5f; --down: #d1352b; --warn: #b8570f; --live: #0a9c86;
+    color-scheme: light;
   }
 }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-line: var(--line); --color-ink: var(--ink); --color-mute: var(--mute);
+  --color-blue: var(--blue); --color-amber: var(--amber); --color-up: var(--up); --color-down: var(--down); --color-warn: var(--warn); --color-live: var(--live);
+  --font-sans: var(--font-geist-sans); --font-mono: var(--font-geist-mono);
 }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-geist-sans), system-ui, sans-serif; }
+.num { font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.label { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+@keyframes ghost { 0%, 100% { opacity: .15; } 50% { opacity: .75; } }
+@media (prefers-reduced-motion: no-preference) { .ghost { animation: ghost 3.2s ease-in-out infinite; } }
