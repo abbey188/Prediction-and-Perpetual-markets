@@ -1,17 +1,17 @@
 // Model helpers for the trade screen. Everything is computed from live data and the program's own kernels.
 import { KERNELS } from "./engine/kernels";
 import { SC, GRID, INTERVALS, MarketState, loss, nodePrice, isqrt } from "./engine/quote";
-import { EPOCHS, EpochKey } from "./assets";
+import { EPOCHS, EpochKey, FEE_ADJ_BPS, kernelFor } from "./assets";
 
 const fx = (x: number) => BigInt(Math.round(x * 1e12));
 export const toNum = (x: bigint) => Number(x) / 1e12;
 
 /** The market a keeper would open now: grid of +/-4 sd of the epoch around the live price, empty book. A preview until markets exist on-chain. */
-export function previewMarket(spot: number, hourlyVol: number, epoch: EpochKey, openTs: bigint, expiryTs: bigint): MarketState {
+export function previewMarket(symbol: string, spot: number, hourlyVol: number, epoch: EpochKey, openTs: bigint, expiryTs: bigint): MarketState {
   const sigma = hourlyVol * Math.sqrt(EPOCHS[epoch].hours); // sd of the epoch return as a fraction
   const sig = fx(sigma), ref = fx(spot), half = (ref * sig * 4n) / SC;
   let lo = ref - half; const floor = ref / 20n; if (lo < floor) lo = floor;
-  return { gridLo: lo, gridHi: ref + half, sigma: sig, refPrice: ref, openTs, expiryTs, kernelId: EPOCHS[epoch].kernel, smax: 10n ** 15n, liab: Array(GRID).fill(0n) };
+  return { gridLo: lo, gridHi: ref + half, sigma: sig, refPrice: ref, openTs, expiryTs, kernelId: kernelFor(symbol, epoch), smax: 10n ** 15n, liab: Array(GRID).fill(0n), longAdjBps: BigInt(FEE_ADJ_BPS[symbol][epoch]), shortAdjBps: BigInt(FEE_ADJ_BPS[symbol][epoch]) };
 }
 
 /** P(price ends above K): the derivative of the loss function, L'(d) at d = (m - K) / s. */

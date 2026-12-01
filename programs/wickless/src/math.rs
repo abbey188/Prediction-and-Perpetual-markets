@@ -1,5 +1,5 @@
 //! Fixed-point pricing and ladder arithmetic. Prices and probabilities are i128 scaled by SC = 1e12; money is u64 micro-USDC.
-use crate::kernel_data::{PAIR_24H, SINGLE_24H, SINGLE_3D, SINGLE_4H, SINGLE_7D};
+use crate::kernel_data::*;
 
 pub const SC: i128 = 1_000_000_000_000;
 pub const GRID: usize = 65;
@@ -7,14 +7,17 @@ pub const INTERVALS: usize = GRID - 1;
 const DMAX: i128 = 8;
 const TABLE_N: i128 = 2048;
 
-pub const KERNEL_SINGLE_24H: u8 = 0;
-pub const KERNEL_PAIR_24H: u8 = 1;
-pub const KERNEL_SINGLE_4H: u8 = 2;
-pub const KERNEL_SINGLE_7D: u8 = 3;
-pub const KERNEL_SINGLE_3D: u8 = 4;
+/// Kernel ids: 0 pooled 24h, 1 pair 24h, 2 pooled 4h, 3 pooled 3d; then own tables per launch asset (4h, 24h, 3d):
+/// SOL 4-6, BTC 7-9, ETH 10-12, DOGE 13-15.
+pub const KERNEL_COUNT: u8 = 16;
 
 pub fn kernel(id: u8) -> Option<&'static [i64; 2049]> {
-    match id { KERNEL_SINGLE_24H => Some(&SINGLE_24H), KERNEL_PAIR_24H => Some(&PAIR_24H), KERNEL_SINGLE_4H => Some(&SINGLE_4H), KERNEL_SINGLE_7D => Some(&SINGLE_7D), KERNEL_SINGLE_3D => Some(&SINGLE_3D), _ => None }
+    Some(match id {
+        0 => &SINGLE_24H, 1 => &PAIR_24H, 2 => &SINGLE_4H, 3 => &SINGLE_3D,
+        4 => &SOL_4H, 5 => &SOL_24H, 6 => &SOL_3D, 7 => &BTC_4H, 8 => &BTC_24H, 9 => &BTC_3D,
+        10 => &ETH_4H, 11 => &ETH_24H, 12 => &ETH_3D, 13 => &DOGE_4H, 14 => &DOGE_24H, 15 => &DOGE_3D,
+        _ => return None,
+    })
 }
 
 /// L(d) = E[(z + d)+], d scaled SC, linear interpolation in the table. Beyond the table L(d) ~ max(d, 0).

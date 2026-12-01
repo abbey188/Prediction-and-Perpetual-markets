@@ -4,9 +4,17 @@ export const ASSETS: Record<string, { feed: string; product: string; name: strin
   ETH: { feed: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace", product: "ETH-USD", name: "Ether" },
   BTC: { feed: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", product: "BTC-USD", name: "Bitcoin" },
   DOGE: { feed: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c", product: "DOGE-USD", name: "Dogecoin" },
-  XRP: { feed: "ec5d399846a9209f3fe5881d70aae9268c94339ff9817e8d18ff19fa05eea1c8", product: "XRP-USD", name: "XRP" },
-  HYPE: { feed: "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b", product: "HYPE-USD", name: "Hyperliquid" },
-  BNB: { feed: "2f95862b045670cd22bee3114c39763a4a08beeb663b145d283c31d7d1101c4f", product: "BNB-USD", name: "BNB" },
 };
-export const EPOCHS = { "4h": { hours: 4, kernel: 2, label: "4 hours" }, "24h": { hours: 24, kernel: 0, label: "24 hours" }, "3d": { hours: 72, kernel: 4, label: "3 days" } } as const;
+export const EPOCHS = { "4h": { hours: 4, label: "4 hours" }, "24h": { hours: 24, label: "24 hours" }, "3d": { hours: 72, label: "3 days" } } as const;
 export type EpochKey = keyof typeof EPOCHS;
+
+// Each launch asset has its own pricing table per epoch (kernel ids 4 to 15). A pooled table misprices the majors by 2 to 3 points.
+const ASSET_INDEX: Record<string, number> = { SOL: 0, BTC: 1, ETH: 2, DOGE: 3 };
+const EPOCH_INDEX: Record<EpochKey, number> = { "4h": 0, "24h": 1, "3d": 2 };
+export const kernelFor = (symbol: string, epoch: EpochKey) => 4 + ASSET_INDEX[symbol] * 3 + EPOCH_INDEX[epoch];
+
+/** Opening fee adjustment in basis points on top of the 1.5% base fee. Starting schedule from out-of-sample tests (a trader choosing the best
+ *  allowed contract from earlier years earned about +3% to +5% at 4 hours); revisit with live data. */
+export const FEE_ADJ_BPS: Record<string, Record<EpochKey, number>> = {
+  SOL: { "4h": 400, "24h": 0, "3d": 0 }, BTC: { "4h": 400, "24h": 0, "3d": 0 }, ETH: { "4h": 200, "24h": 0, "3d": 0 }, DOGE: { "4h": 600, "24h": 100, "3d": 100 },
+};

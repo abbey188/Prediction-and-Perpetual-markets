@@ -64,7 +64,7 @@ impl Rng { fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 
 }
 
 // ---------------------------------------------------------------- kernels
-fn tables() -> Vec<(u8, &'static [i64; 2049])> { (0..5u8).map(|i| (i, kernel(i).unwrap())).collect() }
+fn tables() -> Vec<(u8, &'static [i64; 2049])> { (0..16u8).map(|i| (i, kernel(i).unwrap())).collect() }
 #[test] fn kernels_are_valid_loss_functions() {
     for (id, t) in tables() {
         for k in 0..2048 { assert!(t[k + 1] >= t[k], "kernel {id} must be non-decreasing at {k}"); }
@@ -74,7 +74,7 @@ fn tables() -> Vec<(u8, &'static [i64; 2049])> { (0..5u8).map(|i| (i, kernel(i).
         let l0 = t[1024]; assert!(l0 > 100_000_000_000 && l0 < 1_000_000_000_000, "kernel {id}: L(0) = E[z+] about 0.3 to 0.4, got {l0}");
         assert!(loss(t, 0) == l0 as i128);
     }
-    assert!(kernel(5).is_none());
+    assert!(kernel(16).is_none());
 }
 #[test] fn prices_are_bounded_monotone_and_complementary() {
     let t = kernel(0).unwrap(); let (m, s) = (SC * 100, SC * 5);

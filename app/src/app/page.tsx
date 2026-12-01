@@ -39,7 +39,7 @@ export default function Home() {
   const model = useMemo(() => {
     if (!data) return null;
     const spot = fx(data.price), now = BigInt(data.now), hours = EPOCHS[epoch].hours;
-    const m = previewMarket(data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
+    const m = previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
     const lr = leverageRange(m.gridLo, m.gridHi, spot);
     const lev = Math.min(Math.max(leverage, lr.min), lr.max);
     const view = perpToRange(m.gridLo, m.gridHi, spot, lev);
@@ -131,7 +131,7 @@ export default function Home() {
               </dl>)}
 
             <button disabled className="rounded bg-blue py-2.5 text-sm font-medium text-bg opacity-40" title="The program is not deployed to devnet yet">Open position</button>
-            <p className="text-[11px] leading-snug text-mute">Preview. The price is live from Pyth. The quote uses the program&apos;s own pricing tables, an empty book and an assumed 10,000 USDC pool; it becomes a real quote once markets exist on devnet. Positions can lose the whole stake. Test funds only.</p>
+            <p className="text-[11px] leading-snug text-mute">More assets (XRP, HYPE, BNB) open after their pricing tables have enough history. Preview. The price is live from Pyth. The quote uses the program&apos;s own pricing tables, an empty book and an assumed 10,000 USDC pool; it becomes a real quote once markets exist on devnet. Positions can lose the whole stake. Test funds only.</p>
           </div>)}
         </aside>
       </div>
