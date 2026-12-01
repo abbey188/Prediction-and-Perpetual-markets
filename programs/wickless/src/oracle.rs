@@ -8,29 +8,49 @@ const DISCRIMINATOR: [u8; 8] = [34, 241, 35, 99, 157, 126, 244, 205];
 
 pub struct PriceRead { pub price: u64, pub conf: u64, pub publish_time: i64 }
 
+/// Fields of a PriceUpdateV2 account that we use.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Parsed { pub price: i64, pub conf: u64, pub expo: i32, pub publish_time: i64 }
+
+/// Pure parser: discriminator, full verification, expected feed id. Returns None when anything does not match.
+pub fn parse(d: &[u8], feed_id: &[u8; 32]) -> Option<Parsed> {
+    if d.len() < 8 + 32 + 1 + 32 + 8 + 8 + 4 + 8 || d[0..8] != DISCRIMINATOR { return None; }
+    let mut o = 8 + 32;
+    let full = d[o] == 1; // VerificationLevel::Full
+    o += if d[o] == 0 { 2 } else { 1 }; // Partial carries a one byte signature count
+    if !full || d.len() < o + 32 + 8 + 8 + 4 + 8 || d[o..o + 32] != *feed_id { return None; }
+    o += 32;
+    let price = i64::from_le_bytes(d[o..o + 8].try_into().ok()?); o += 8;
+    let conf = u64::from_le_bytes(d[o..o + 8].try_into().ok()?); o += 8;
+    let expo = i32::from_le_bytes(d[o..o + 4].try_into().ok()?); o += 4;
+    let publish_time = i64::from_le_bytes(d[o..o + 8].try_into().ok()?);
+    Some(Parsed { price, conf, expo, publish_time })
+}
+
+/// Scale price and confidence to 1e12. None on overflow or a non-positive price.
+pub fn scale(p: &Parsed) -> Option<(u64, u64)> {
+    if p.price <= 0 { return None; }
+    let shift = 12 + p.expo;
+    let f = |v: u128| -> Option<u128> { if shift >= 0 { v.checked_mul(10u128.checked_pow(shift as u32)?) } else { Some(v / 10u128.checked_pow((-shift) as u32)?) } };
+    let (pr, c) = (f(p.price as u128)?, f(p.conf as u128)?);
+    if pr == 0 || pr > u64::MAX as u128 || c > u64::MAX as u128 { return None; }
+    Some((pr as u64, c as u64))
+}
+
 /// Price scaled 1e12. Requires: Pyth-owned account, full verification, expected feed id, fresh, tight confidence.
 pub fn read_price(ai: &AccountInfo, feed_id: &[u8; 32], now: i64, max_age: i64, max_conf_bps: u128) -> Result<PriceRead> {
     require!(*ai.owner == PYTH_RECEIVER || *ai.owner == PYTH_PUSH_ORACLE, WickError::BadOracle);
     let d = ai.try_borrow_data()?;
-    require!(d.len() >= 8 + 32 + 1 + 32 + 8 + 8 + 4 + 8 && d[0..8] == DISCRIMINATOR, WickError::BadOracle);
-    let mut o = 8 + 32;
-    let full = d[o] == 1; // VerificationLevel::Full
-    o += if d[o] == 0 { 2 } else { 1 }; // Partial carries a one byte signature count
-    require!(full, WickError::BadOracle);
-    require!(d[o..o + 32] == *feed_id, WickError::BadOracle);
-    o += 32;
-    let price = i64::from_le_bytes(d[o..o + 8].try_into().unwrap()); o += 8;
-    let conf = u64::from_le_bytes(d[o..o + 8].try_into().unwrap()); o += 8;
-    let expo = i32::from_le_bytes(d[o..o + 4].try_into().unwrap()); o += 4;
-    let publish_time = i64::from_le_bytes(d[o..o + 8].try_into().unwrap());
-    require!(price > 0, WickError::BadOracle);
-    require!(now - publish_time <= max_age && publish_time <= now + 5, WickError::StaleOracle);
-    // scale to 1e12: price * 10^(12 + expo)
-    let shift = 12 + expo;
-    let scale = |v: u128| -> Option<u128> { if shift >= 0 { v.checked_mul(10u128.checked_pow(shift as u32)?) } else { Some(v / 10u128.checked_pow((-shift) as u32)?) } };
-    let p = scale(price as u128).ok_or(WickError::BadOracle)?; let c = scale(conf as u128).ok_or(WickError::BadOracle)?;
-    require!(p > 0 && c * 10_000 <= p * max_conf_bps, WickError::WideConfidence);
-    Ok(PriceRead { price: p as u64, conf: c as u64, publish_time })
+    let parsed = parse(&d, feed_id).ok_or(WickError::BadOracle)?;
+    check(&parsed, now, max_age, max_conf_bps)
+}
+
+/// Freshness and confidence checks on a parsed update.
+pub fn check(parsed: &Parsed, now: i64, max_age: i64, max_conf_bps: u128) -> Result<PriceRead> {
+    require!(now - parsed.publish_time <= max_age && parsed.publish_time <= now + 5, WickError::StaleOracle);
+    let (p, c) = scale(parsed).ok_or(WickError::BadOracle)?;
+    require!((c as u128) * 10_000 <= (p as u128) * max_conf_bps, WickError::WideConfidence);
+    Ok(PriceRead { price: p, conf: c, publish_time: parsed.publish_time })
 }
 
 /// Ratio a / b scaled 1e12, from two reads taken within `max_skew` seconds of each other.

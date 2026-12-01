@@ -36,6 +36,10 @@ pub struct Market {
     pub smax: u64,             // slope cap: micro-USDC the book may gain per 1.00 fractional price move
     pub owed: u64,             // total payout owed at settlement, micro-USDC
     pub claimed_total: u64,
+    pub settle_window_secs: u32, // settlement price = mean of samples published in the last window before expiry
+    pub sample_spacing_secs: u32,
+    pub void_grace_secs: u32,    // after expiry, with too few samples, the market may be voided
+    pub max_age_secs: u32,       // oracle freshness required for trades and creation
     pub sample_prices: [u64; MAX_SAMPLES],
     pub sample_ts: [i64; MAX_SAMPLES],
     pub liab: [u64; GRID],     // pool liability if the market settles at node k, micro-USDC, rounded up
@@ -45,8 +49,9 @@ pub struct Market {
     pub kind: u8,              // 0 single asset, 1 pair (feed a / feed b)
     pub state: u8,
     pub n_samples: u8,
+    pub min_samples: u8,
     pub bump: u8,
-    pub _pad: [u8; 3],
+    pub _pad: [u8; 2],
 }
 
 #[account]

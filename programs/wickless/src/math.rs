@@ -80,3 +80,21 @@ pub fn owed_at(liab: &[u64; GRID], lo: u64, hi: u64, x: u64) -> u64 {
     let add = if num >= 0 { ceil_div(num as u128, (xb - xa).max(1)) as i128 } else { -((-num) / (xb - xa).max(1) as i128) };
     (la + add).max(0) as u64
 }
+
+/// Streaming trial of adding a position to the ladder: returns (worst-case liability, slope cap respected). None on overflow.
+pub fn trial(liab: &[u64; GRID], c: &Contrib, cap: u128) -> Option<(u64, bool)> {
+    let (mut worst, mut slope_ok, mut prev) = (0u64, true, 0u64);
+    for k in 0..GRID {
+        let v = liab[k].checked_add(c.at(k))?;
+        if v > worst { worst = v; }
+        if k > 0 && (v.max(prev) - v.min(prev)) as u128 > cap { slope_ok = false; }
+        prev = v;
+    }
+    Some((worst, slope_ok))
+}
+
+/// Per-interval jump the book may carry: smax (micro-USDC per 1.00 fractional move) times the grid step over the reference price.
+pub fn slope_cap(smax: u64, lo: u64, hi: u64, ref_price: u64) -> u128 {
+    let step = (hi as u128 - lo as u128) / INTERVALS as u128;
+    (smax as u128) * step / (ref_price as u128).max(1)
+}

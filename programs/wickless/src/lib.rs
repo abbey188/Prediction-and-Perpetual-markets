@@ -17,13 +17,8 @@ use state::*;
 declare_id!("EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu");
 
 const MIN_WIDTH: u8 = 4;               // floor and cap at least 4 grid steps (0.5 sd) apart
-const MAX_AGE_SECS: i64 = 60;          // oracle freshness for trades
 const MAX_CONF_BPS: u128 = 200;        // confidence interval at most 2% of price
 const PAIR_SKEW_SECS: i64 = 5;
-const SETTLE_WINDOW_SECS: i64 = 600;   // settlement price = mean of samples in the last 10 minutes before expiry
-const SAMPLE_SPACING_SECS: i64 = 60;
-const MIN_SAMPLES: u8 = 3;
-const VOID_GRACE_SECS: i64 = 1800;
 const FAUCET_AMOUNT: u64 = 1_000_000_000; // 1,000 test USDC
 const FAUCET_COOLDOWN_SECS: i64 = 6 * 3600;
 
@@ -62,10 +57,13 @@ pub mod wickless {
         require!(who == cfg.admin || who == cfg.keeper, WickError::Unauthorized);
         require!(!cfg.paused, WickError::Paused);
         require!(kernel(p.kernel_id).is_some() && p.kind <= 1 && p.duration_secs > 0 && p.entry_secs > 0 && p.entry_secs < p.duration_secs
-            && p.sigma > 0 && p.sigma < SC as u64 / 2 && p.smax > 0, WickError::BadParams);
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, MAX_AGE_SECS, MAX_CONF_BPS)?;
+            && p.sigma > 0 && p.sigma < SC as u64 / 2 && p.smax > 0
+            && p.settle_window_secs >= 30 && (p.settle_window_secs as i64) <= p.duration_secs.max(30) * 2 + 3600
+            && p.min_samples >= 1 && (p.min_samples as usize) <= MAX_SAMPLES && p.void_grace_secs >= 30 && p.max_age_secs >= 10 && p.max_age_secs <= 3600, WickError::BadParams);
+        let max_age = p.max_age_secs as i64;
+        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, MAX_CONF_BPS)?;
         let spot = if p.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &p.feed_id_b, now, MAX_AGE_SECS, MAX_CONF_BPS)?;
+            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &p.feed_id_b, now, max_age, MAX_CONF_BPS)?;
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         // grid spans +/- 4 sd of the horizon return around the opening price, never below 5% of it
@@ -77,6 +75,8 @@ pub mod wickless {
         m.open_ts = now; m.entry_close_ts = now + p.entry_secs; m.expiry_ts = now + p.duration_secs;
         m.ref_price = spot.price; m.sigma = p.sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = p.smax;
         m.feed_id_a = p.feed_id_a; m.feed_id_b = p.feed_id_b; m.kernel_id = p.kernel_id; m.kind = p.kind;
+        m.settle_window_secs = p.settle_window_secs; m.sample_spacing_secs = p.sample_spacing_secs; m.void_grace_secs = p.void_grace_secs;
+        m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples;
         m.state = STATE_OPEN; m.bump = ctx.bumps.market;
         cfg.next_market_id += 1;
         Ok(())
@@ -96,9 +96,10 @@ pub mod wickless {
         require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
 
         // 1. price: live oracle read, horizon scaled by the time left
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, MAX_AGE_SECS, MAX_CONF_BPS)?;
+        let max_age = m.max_age_secs as i64;
+        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, max_age, MAX_CONF_BPS)?;
         let spot = if m.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, MAX_AGE_SECS, MAX_CONF_BPS)?;
+            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, max_age, MAX_CONF_BPS)?;
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
@@ -114,15 +115,8 @@ pub mod wickless {
 
         // 2. admission: netted worst case and per-interval slope cap, streaming over the ladder
         let c = Contrib::new(ia, ib, units, short);
-        let step = (m.grid_hi as u128 - m.grid_lo as u128) / INTERVALS as u128;
-        let cap = (m.smax as u128) * step / (m.ref_price as u128).max(1);
-        let (mut worst, mut slope_ok, mut prev) = (0u64, true, 0u64);
-        for k in 0..GRID {
-            let v = m.liab[k].checked_add(c.at(k)).ok_or(WickError::Overflow)?;
-            if v > worst { worst = v; }
-            if k > 0 && (v.max(prev) - v.min(prev)) as u128 > cap { slope_ok = false; }
-            prev = v;
-        }
+        let cap = slope_cap(m.smax, m.grid_lo, m.grid_hi, m.ref_price);
+        let (worst, slope_ok) = trial(&m.liab, &c, cap).ok_or(WickError::Overflow)?;
         require!(slope_ok, WickError::SlopeCap);
 
         // 3. fee: base plus a surcharge that grows with how much of the vault the worst case would use
@@ -159,8 +153,8 @@ pub mod wickless {
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         let n = m.n_samples as usize;
-        require!(n < MAX_SAMPLES && sample.publish_time >= m.expiry_ts - SETTLE_WINDOW_SECS && sample.publish_time <= m.expiry_ts, WickError::BadSample);
-        require!(n == 0 || sample.publish_time >= m.sample_ts[n - 1] + SAMPLE_SPACING_SECS, WickError::BadSample);
+        require!(n < MAX_SAMPLES && sample.publish_time >= m.expiry_ts - m.settle_window_secs as i64 && sample.publish_time <= m.expiry_ts, WickError::BadSample);
+        require!(n == 0 || sample.publish_time >= m.sample_ts[n - 1] + m.sample_spacing_secs as i64, WickError::BadSample);
         m.sample_prices[n] = sample.price; m.sample_ts[n] = sample.publish_time; m.n_samples += 1;
         Ok(())
     }
@@ -170,7 +164,7 @@ pub mod wickless {
         let mut m = ctx.accounts.market.load_mut()?;
         require!(m.state == STATE_OPEN, WickError::AlreadyFinal);
         require!(now >= m.expiry_ts, WickError::NotExpired);
-        require!(m.n_samples >= MIN_SAMPLES, WickError::NotEnoughSamples);
+        require!(m.n_samples >= m.min_samples, WickError::NotEnoughSamples);
         let n = m.n_samples as usize;
         let sum: u128 = m.sample_prices[..n].iter().map(|&x| x as u128).sum();
         m.settlement_price = (sum / n as u128) as u64;
@@ -184,7 +178,7 @@ pub mod wickless {
     pub fn void_market(ctx: Context<Settle>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let mut m = ctx.accounts.market.load_mut()?;
-        require!(m.state == STATE_OPEN && now >= m.expiry_ts + VOID_GRACE_SECS && m.n_samples < MIN_SAMPLES, WickError::NotExpired);
+        require!(m.state == STATE_OPEN && now >= m.expiry_ts + m.void_grace_secs as i64 && m.n_samples < m.min_samples, WickError::NotExpired);
         m.state = STATE_VOID;
         Ok(())
     }
@@ -234,6 +228,8 @@ pub mod wickless {
 pub struct MarketParams {
     pub kind: u8, pub kernel_id: u8, pub feed_id_a: [u8; 32], pub feed_id_b: [u8; 32],
     pub entry_secs: i64, pub duration_secs: i64, pub sigma: u64, pub smax: u64,
+    /// Production values: window 600, spacing 60, min samples 3, void grace 1800, max age 60.
+    pub settle_window_secs: u32, pub sample_spacing_secs: u32, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32,
 }
 
 #[derive(Accounts)]
