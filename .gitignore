@@ -1,0 +1,5 @@
+target/
+*.so
+/research/data/
+*.log
+.DS_Store

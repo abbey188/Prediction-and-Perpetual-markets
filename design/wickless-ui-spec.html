@@ -1,0 +1,215 @@
+<title>Wickless UI Spec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout concept: decisions first. A colour system that separates market movement from position money, two chart designs with no wicks, then the full screen inventory with a decision per row. */
+:root {
+  --bg: #0A0E13; --surface: #11171E; --line: #222C37; --ink: #E8EDF2; --mute: #8794A1;
+  --b0: #121C2E; --b1: #183463; --b2: #1F4FA8; --b3: #2F73EA; --b4: #67A0FF; --b5: #C4DAFF;
+  --blue: #5B93FF; --blue-soft: #13274A;
+  --amber: #F0B24B; --rose: #F26B83;
+  --up: #33D69F; --down: #FF5A4F; --warn: #FF9A3C; --live: #3CF2D2;
+  --font-text: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #F2F5F8; --surface: #FFFFFF; --line: #D5DCE4; --ink: #10151B; --mute: #55616D;
+    --b0: #E3EBF7; --b1: #BCD0F3; --b2: #82A7EC; --b3: #3F76E0; --b4: #1D54C9; --b5: #0F357F;
+    --blue: #1D5FE6; --blue-soft: #DCE7FD; --amber: #94600B; --rose: #BF2D47;
+    --up: #0F8A5F; --down: #D1352B; --warn: #B8570F; --live: #0A9C86;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #F2F5F8; --surface: #FFFFFF; --line: #D5DCE4; --ink: #10151B; --mute: #55616D;
+  --b0: #E3EBF7; --b1: #BCD0F3; --b2: #82A7EC; --b3: #3F76E0; --b4: #1D54C9; --b5: #0F357F;
+  --blue: #1D5FE6; --blue-soft: #DCE7FD; --amber: #94600B; --rose: #BF2D47;
+  --up: #0F8A5F; --down: #D1352B; --warn: #B8570F; --live: #0A9C86;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 15px; line-height: 1.55; margin: 0;
+  padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 52px; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(32px, 6vw, 54px); line-height: 1.04; letter-spacing: -0.035em; }
+h2 { font-size: 22px; } h3 { font-size: 15px; letter-spacing: -0.005em; }
+p { margin: 0; max-width: 64ch; }
+.mute { color: var(--mute); }
+.label { font-family: var(--font-num); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.sec-head { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 18px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.sw { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sw .bar { height: 10px; border-radius: 2px; }
+.sw .never { color: var(--mute); font-size: 13px; }
+.layer { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.layer .card { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font-family: var(--font-num); font-size: 12px; padding: 3px 9px; border-radius: 4px; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; }
+.chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 0 var(--live), 0 0 10px var(--live); display: inline-block; }
+
+/* chart cards */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+@media (max-width: 480px) { .charts { grid-template-columns: 1fr; } }
+.chart { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.chart .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.chart .px { font-family: var(--font-num); font-size: 28px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.chart svg { width: 100%; height: auto; display: block; }
+.tgl { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--mute); }
+.tgl label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.tgl input { accent-color: var(--blue); }
+.tgl input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--font-num); font-size: 11.5px; color: var(--mute); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
+.legend i.box { width: 9px; height: 9px; border: 0; border-radius: 2px; }
+.legs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.leg { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.leg svg { height: 36px; width: 100%; }
+
+/* inventory */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; font-family: var(--font-num); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); font-weight: 500; }
+td.k { font-weight: 600; white-space: nowrap; }
+.mv { font-family: var(--font-num); font-size: 11px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--mute); white-space: nowrap; }
+.mv.must { color: var(--blue); border-color: var(--blue); }
+.note { border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 4px; padding: 12px 16px; background: var(--surface); max-width: 76ch; }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:14px">
+    <span class="label">Wickless · UI spec · 1 Dec 2026</span>
+    <h1>What is on every screen, and what we decided</h1>
+    <p class="mute">Builds on the approved brand sheet: pixel candle, blue shades, dark first. This page adds the app's colour system, the two charts, and the inventory of every element. Chart data below is generated for illustration, not live prices.</p>
+  </header>
+
+  <section>
+    <div class="sec-head"><span class="label">Colour system</span><h2>Two layers, so a colour never means two things</h2></div>
+    <p class="mute">Blue is our signature and stays the brand and position colour. The extra colours you suggested live in the market layer: they describe what a token is doing, never what you have won or lost.</p>
+    <div class="layer">
+      <div class="card"><h3>Market layer: what the token is doing</h3>
+        <div class="chips"><span class="chip"><i style="background:var(--up)"></i>Up / outperforming</span><span class="chip"><i style="background:var(--down)"></i>Down / underperforming</span></div>
+        <p class="mute">Green and vermilion red, the pair traders already read without thinking. Used on chart bodies, 24h change chips and the pair strip. This red leans warm; the loss rose below leans pink and only ever appears on a position row with a signed amount.</p></div>
+      <div class="card"><h3>Position layer: your money</h3>
+        <div class="chips"><span class="chip"><i style="background:var(--b4)"></i>Payout</span><span class="chip"><i style="background:var(--amber)"></i>Stake, max loss</span><span class="chip"><i style="background:var(--rose)"></i>Realised loss</span></div>
+        <p class="mute">Blue shades, amber and rose, exactly as on the brand sheet. A token can be orange while your position is blue.</p></div>
+      <div class="card"><h3>System layer: is it working</h3>
+        <div class="chips"><span class="chip"><span class="live-dot"></span>Live, fresh price</span><span class="chip"><i style="background:var(--warn)"></i>Stale price warning</span><span class="chip"><i style="background:var(--rose)"></i>Error</span></div>
+        <p class="mute">The bioluminescent cyan-green glow is reserved for "live": a fresh Pyth price, an open market, a settling window. Nothing else glows, so the glow stays meaningful.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="label">Charts</span><h2>The wickless chart: draw what settles, not what spiked</h2></div>
+    <p class="mute">Our positions settle on a 15 minute average, so the chart draws 15 minute average bodies and no wicks. Every candle is the same quantity the contract pays on. Tick the box to reveal the ghost wicks and see what we are leaving out. The last body is framed as the settlement window.</p>
+    <div class="charts">
+      <div class="card chart">
+        <div class="head"><div><span class="label">Single token · BONK / USDC</span><div class="px" id="p1"></div></div><span class="chip"><span class="live-dot"></span>Pyth live</span></div>
+        <svg id="c1" viewBox="0 0 520 260" role="img" aria-label="Wickless price chart with range band"></svg>
+        <div class="legend"><span><i class="box" style="background:var(--up)"></i>average up</span><span><i class="box" style="background:var(--down)"></i>average down</span><span><i style="color:var(--b4)"></i>floor and cap</span><span><i style="color:var(--amber);border-top-style:dashed"></i>entry</span></div>
+        <div class="tgl"><label><input type="checkbox" id="w1">Show ghost wicks</label></div>
+      </div>
+      <div class="card chart">
+        <div class="head"><div><span class="label">Relative · BONK vs SOL</span><div class="px" id="p2"></div></div><span class="chip" id="rel"></span></div>
+        <svg id="c2" viewBox="0 0 520 260" role="img" aria-label="Relative ratio chart against entry baseline"></svg>
+        <div class="legs"><div class="leg"><span class="label">BONK leg</span><svg id="l1" viewBox="0 0 200 36" preserveAspectRatio="none"></svg></div><div class="leg"><span class="label">SOL leg</span><svg id="l2" viewBox="0 0 200 36" preserveAspectRatio="none"></svg></div></div>
+        <div class="legend"><span><i class="box" style="background:var(--up)"></i>ahead of entry ratio</span><span><i class="box" style="background:var(--down)"></i>behind</span><span><i style="color:var(--amber);border-top-style:dashed"></i>entry ratio</span></div>
+        <div class="tgl"><label><input type="checkbox" id="w2">Show ghost wicks</label></div>
+      </div>
+    </div>
+    <p class="note"><b>Decision.</b> Bodies are open-to-close of consecutive 15 minute averages. On the relative chart the zero line is your entry ratio, and bodies above it are green and below it red, so "am I ahead of SOL" reads in a glance. The two single-token strips under it keep the traveller honest about which leg moved.</p>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="label">Inventory</span><h2>Every element, with a decision</h2></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Screen</th><th>Elements</th><th>Decision</th><th>MVP</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Landing</td><td>Hero, problem numbers, how it works, two exits</td><td>Big light grotesk headline, pixel candle large, live stat card, buttons: Open the app and Read the docs. No proof page here, link to docs.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Onboarding</td><td>Sign up, wallet created, test USDC faucet</td><td>Three steps on one screen with a segmented progress bar. Test funds banner stays on every screen.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Header</td><td>Logo, network, wallet balance, oracle status</td><td>Pixel mark + wordmark, devnet chip in amber, balance in mono, live dot for oracle freshness.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Markets list</td><td>Tokens, pairs, price, 24h change, mini chart</td><td>Rows not cards. Price in mono, change as green or red chip, wickless sparkline.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Trade: chart</td><td>Wickless chart, range band, entry, settlement window</td><td>As above. Floor and cap are draggable handles on the chart and snap to the 64-point grid.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Trade: distribution</td><td>64-point pixel ladder with payoff line</td><td>The brand hero. Brightness is model weight. Sits beside the chart on desktop, under it on mobile.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Trade: ticket</td><td>Stake, price, max loss, max payout, fee, break-even, resolution rule</td><td>Amber for stake and max loss, blue for payout. One button: Open position. Resolution rule in one plain sentence.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Relative pair picker</td><td>Token vs SOL selector</td><td>Pair strip with both legs and their ratio. Pairs quoted in SOL only to start.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Positions</td><td>Open, settled, countdown, claim</td><td>Table with a live countdown, blue payout, rose only for settled losses. Claim button appears at settlement.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Position detail</td><td>Range on chart, entry, current value, explorer link</td><td>Same chart as the trade screen, with entry marked and the explorer link under it.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Share</td><td>Link that prefills the same position</td><td>Short link and a pixel-card image of the range.</td><td><span class="mv">if time</span></td></tr>
+        <tr><td class="k">Fairness widget</td><td>Calibration guard status, pricing inputs</td><td>Small row on the trade ticket: guard on, volatility used. Full detail in docs, not in the app.</td><td><span class="mv">small</span></td></tr>
+        <tr><td class="k">Touch cover</td><td>Liquidation-level cover</td><td>Stretch. Designed later with a dashed trigger line on the chart.</td><td><span class="mv">stretch</span></td></tr>
+        <tr><td class="k">Empty and error states</td><td>No wallet, stale price, market closed, failed transaction</td><td>Each has a pixel illustration and one sentence. Stale price is orange, errors rose.</td><td><span class="mv must">must</span></td></tr>
+        <tr><td class="k">Docs</td><td>Overview, pricing maths, evidence, security, FAQ, llms.txt</td><td>Same palette, light and dark. Evidence charts reuse the wickless style.</td><td><span class="mv must">must</span></td></tr>
+      </tbody></table></div>
+    <p class="note"><b>Decided.</b> Down is vermilion red, up is green, warnings are orange (stale price, market closing), realised losses are pink-leaning rose with a signed amount. Four hues, four jobs.</p>
+  </section>
+</div>
+
+<script>
+(function () {
+  function $(i) { return document.getElementById(i); }
+  function rng(seed) { var s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function walk(seed, n, start, vol) { var r = rng(seed), p = [start], i; for (i = 1; i < n; i++) p.push(Math.max(start * 0.2, p[i - 1] * (1 + (r() - 0.48) * vol))); return p; }
+  var STEPS = 5 /* ticks per window */, WIN = 36;
+  function windows(series) { // 15 minute windows from 3-minute ticks, with average, high, low
+    var out = [], i, j; for (i = 0; i + STEPS <= series.length; i += STEPS) { var s = 0, hi = -1e9, lo = 1e9; for (j = 0; j < STEPS; j++) { var v = series[i + j]; s += v; hi = Math.max(hi, v); lo = Math.min(lo, v); } out.push({ avg: s / STEPS, hi: hi, lo: lo }); }
+    return out;
+  }
+  function el(t, a) { var e = document.createElementNS('http://www.w3.org/2000/svg', t); for (var k in a) e.setAttribute(k, a[k]); return e; }
+  var W = 520, H = 260, PL = 8, PR = 54, PT = 14, PB = 22;
+  function chart(svg, wins, opt) {
+    svg.innerHTML = '';
+    var lows = wins.map(function (w) { return w.lo; }), highs = wins.map(function (w) { return w.hi; });
+    var mn = Math.min.apply(null, lows), mx = Math.max.apply(null, highs);
+    (opt.lines || []).forEach(function (v) { mn = Math.min(mn, v); mx = Math.max(mx, v); });
+    var pad = (mx - mn) * 0.08; mn -= pad; mx += pad;
+    function Y(v) { return PT + (H - PT - PB) * (1 - (v - mn) / (mx - mn)); }
+    var n = wins.length, cw = (W - PL - PR) / n, i;
+    for (i = 0; i <= 4; i++) { var gy = PT + (H - PT - PB) * i / 4; svg.appendChild(el('line', { x1: PL, x2: W - PR, y1: gy, y2: gy, stroke: 'var(--line)', 'stroke-width': 1 })); var gv = mx - (mx - mn) * i / 4; var t = el('text', { x: W - PR + 6, y: gy + 4, 'font-size': 10, fill: 'var(--mute)', 'font-family': 'Geist Mono, monospace' }); t.textContent = opt.fmt(gv); svg.appendChild(t); }
+    if (opt.band) { svg.appendChild(el('rect', { x: PL, y: Y(opt.band[1]), width: W - PL - PR, height: Y(opt.band[0]) - Y(opt.band[1]), fill: 'var(--b3)', opacity: .14 }));
+      [opt.band[0], opt.band[1]].forEach(function (v, k) { svg.appendChild(el('line', { x1: PL, x2: W - PR, y1: Y(v), y2: Y(v), stroke: 'var(--b4)', 'stroke-width': 1.5 })); var tt = el('text', { x: PL + 4, y: Y(v) + (k === 0 ? 12 : -5), 'font-size': 10, fill: 'var(--b4)', 'font-family': 'Geist Mono, monospace' }); tt.textContent = k === 0 ? 'floor' : 'cap'; svg.appendChild(tt); }); }
+    if (opt.base !== undefined) {
+      svg.appendChild(el('line', { x1: PL, x2: W - PR, y1: Y(opt.base), y2: Y(opt.base), stroke: 'var(--amber)', 'stroke-width': 1.5, 'stroke-dasharray': '5 5' }));
+      var bt = el('text', { x: W - PR - 2, y: Y(opt.base) - 5, 'font-size': 10, 'text-anchor': 'end', fill: 'var(--amber)', 'font-family': 'Geist Mono, monospace' }); bt.textContent = opt.baseLabel || 'entry'; svg.appendChild(bt);
+    }
+    for (i = 0; i < n; i++) {
+      var prev = i === 0 ? wins[0].avg : wins[i - 1].avg, cur = wins[i].avg, up = cur >= prev, x = PL + i * cw + cw / 2, c = up ? 'var(--up)' : 'var(--down)';
+      if (opt.wicks) svg.appendChild(el('line', { x1: x, x2: x, y1: Y(wins[i].hi), y2: Y(wins[i].lo), stroke: 'var(--mute)', 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: .7 }));
+      var top = Math.min(Y(prev), Y(cur)), h = Math.max(2, Math.abs(Y(prev) - Y(cur)));
+      var bc = c; if (opt.base !== undefined) bc = cur >= opt.base ? 'var(--up)' : 'var(--down)';
+      svg.appendChild(el('rect', { x: x - cw * 0.34, y: top, width: cw * 0.68, height: h, rx: 1.5, fill: bc, opacity: i === n - 1 ? 1 : 0.88 }));
+    }
+    // settlement window frame on last body
+    var lx = PL + (n - 1) * cw;
+    var fr = el('rect', { x: lx, y: PT, width: cw, height: H - PT - PB, fill: 'none', stroke: 'var(--live)', 'stroke-width': 1.2, 'stroke-dasharray': '3 3', style: 'filter:drop-shadow(0 0 4px var(--live))' }); svg.appendChild(fr);
+    var ft = el('text', { x: lx + cw / 2, y: H - 8, 'font-size': 10, 'text-anchor': 'end', fill: 'var(--live)', 'font-family': 'Geist Mono, monospace' }); ft.textContent = 'settles on this average'; ft.setAttribute('x', W - PR + 4); ft.setAttribute('text-anchor', 'end'); svg.appendChild(ft);
+  }
+  function spark(svg, series, color) {
+    svg.innerHTML = ''; var mn = Math.min.apply(null, series), mx = Math.max.apply(null, series), d = '';
+    series.forEach(function (v, i) { d += (i ? 'L' : 'M') + (i / (series.length - 1) * 200).toFixed(1) + ',' + (34 - 32 * (v - mn) / (mx - mn)).toFixed(1); });
+    svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': 1.6, 'vector-effect': 'non-scaling-stroke' }));
+  }
+  var bonk = walk(11, WIN * STEPS / STEPS * 5, 0.0000221, 0.012).slice(0, 180);
+  var sol = walk(5, 180, 148.2, 0.004);
+  var wb = windows(bonk), ratioSeries = bonk.map(function (v, i) { return v / sol[i]; }), wr = windows(ratioSeries);
+  var entry = wb[6].avg, lo = entry * 0.985, hi = entry * 1.03;
+  var entryR = wr[6].avg;
+  function f6(v) { return v.toFixed(8); } function f9(v) { return (v * 1e6).toFixed(3) + 'e-6'; }
+  function draw1() { chart($('c1'), wb, { band: [lo, hi], base: entry, baseLabel: 'entry', wicks: $('w1').checked, fmt: f6, lines: [lo, hi, entry] }); }
+  function draw2() { chart($('c2'), wr, { base: entryR, baseLabel: 'entry ratio', wicks: $('w2').checked, fmt: function (v) { return (v * 1e7).toFixed(2) + 'e-7'; } }); }
+  $('p1').textContent = f6(wb[wb.length - 1].avg);
+  var rel = (wr[wr.length - 1].avg / entryR - 1) * 100; $('p2').textContent = (wr[wr.length - 1].avg * 1e7).toFixed(2) + 'e-7';
+  var chip = $('rel'); chip.textContent = (rel >= 0 ? '+' : '') + rel.toFixed(2) + '% vs entry ratio'; chip.style.color = rel >= 0 ? 'var(--up)' : 'var(--down)';
+  spark($('l1'), bonk, 'var(--b4)'); spark($('l2'), sol, 'var(--b4)');
+  $('w1').addEventListener('change', draw1); $('w2').addEventListener('change', draw2);
+  draw1(); draw2();
+})();
+</script>
