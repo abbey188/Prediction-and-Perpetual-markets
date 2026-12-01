@@ -16,7 +16,7 @@ Scalar prediction market on Solana tokens. A position pays USDC according to whe
 
 1. **Live tests on Solana devnet** with real Pyth prices and real transactions. This is the evidence the product is judged on. None exists yet; each result will link an explorer transaction.
 2. **Historical research on real exchange data** (Coinbase candles), kept in `research/`. These replays are not live and not on-chain. They fit the pricing tables and size the fee, and they are labelled as research wherever they appear.
-3. **No mock-ups.** Nothing in this repository is a mocked screen, mocked feed or simulated market. Simulation-only scripts and illustrative design pages were removed on 1 Dec 2026. The Rust unit and fuzz tests exercise the maths with generated inputs; they are code tests, not market evidence, and are repeated against the deployed program on devnet.
+3. **No mock-ups.** Nothing in this repository is a mocked screen or a mocked price feed. Simulation-only scripts and illustrative design pages were removed on 1 Dec 2026. The historical replays in item 2 still apply assumed trader behaviour (random retail flow, hindsight-informed flow) to real prices; each result states its assumption. The Rust unit and fuzz tests exercise the maths with generated inputs; they are code tests, not market evidence, and are repeated against the deployed program on devnet.
 
 ## Claims and how to check them (current, local)
 
