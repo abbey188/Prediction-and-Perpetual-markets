@@ -11,6 +11,11 @@ Scalar prediction market on Solana. A position pays USDC according to where a to
 
 ## Layout
 
+| Path | Contents |
+| --- | --- |
+| `programs/wickless/` | Anchor program: epoch markets, range positions, collateral guard, oracle reads, settlement on a price average, claims |
+| `tools/` | `fetch_candles.py` and `fit_kernels.py`: produce the pricing constants (`kernel_data.rs`) from public Coinbase spot candles |
+
 Code is added here as it is built during the hackathon.
 
 ## Credits

@@ -1,0 +1,9 @@
+[toolchain]
+anchor_version = "1.0.1"
+
+[programs.devnet]
+wickless = "EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
