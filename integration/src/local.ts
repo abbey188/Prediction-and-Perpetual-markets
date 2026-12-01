@@ -5,6 +5,7 @@ import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, getAccount } from "@solana/spl-token";
 import BN from "bn.js";
 import { FEEDS } from "./feeds.js";
+import { quote as tsQuote } from "../../app/src/lib/engine/quote.js";
 import { SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
@@ -90,10 +91,21 @@ async function main() {
   const posPda = (m: PublicKey, k: Keypair, n: number) => pda([Buffer.from("pos"), m.toBuffer(), k.publicKey.toBuffer(), u64le(n)]);
   const open = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n, a = SOL_ACC) =>
     asUser(k).methods.openPosition(new BN(n), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ user: k.publicKey, config, market: pk, vault: v, userUsdc: ata(k), position: posPda(pk, k, n), priceA: a, priceB: a, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
+  // the app's TypeScript engine must charge exactly what the program charges
+  const toState = (a: any) => ({ gridLo: BigInt(a.gridLo.toString()), gridHi: BigInt(a.gridHi.toString()), sigma: BigInt(a.sigma.toString()), refPrice: BigInt(a.refPrice.toString()), openTs: BigInt(a.openTs.toString()), expiryTs: BigInt(a.expiryTs.toString()), kernelId: a.kernelId, smax: BigInt(a.smax.toString()), liab: a.liab.map((x: any) => BigInt(x.toString())) });
+  const openChecked = async (name: string, pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => {
+    const mAcc: any = await (program.account as any).market.fetch(pk); const cfgAcc: any = await (program.account as any).config.fetch(config);
+    const vb = await bal(v); const before = await bal(ata(k));
+    const sig = await open(pk, v, k, n, ia, ib, units, short);
+    const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }); const paid = before - (await bal(ata(k)));
+    const q = tsQuote(toState(mAcc), { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps) }, solRaw.price, BigInt(tx!.blockTime!), vb, ia, ib, units, short);
+    expectEq(`TypeScript quote equals the on-chain premium (${name})`, q.premium, paid);
+    return sig;
+  };
   const U = 100_000_000n; // 100 USDC of payout at full payoff
   const aBefore = await bal(ata(alice)), bBefore = await bal(ata(bob));
-  await cuOf(conn, "open_position (first)", await open(m1pk, v1, alice, 1, 24, 40, U, false));
-  await cuOf(conn, "open_position", await open(m1pk, v1, bob, 1, 24, 40, U, true));
+  await cuOf(conn, "open_position (first)", await openChecked("long 24-40", m1pk, v1, alice, 1, 24, 40, U, false));
+  await cuOf(conn, "open_position", await openChecked("short 24-40", m1pk, v1, bob, 1, 24, 40, U, true));
   const premA = aBefore - (await bal(ata(alice))), premB = bBefore - (await bal(ata(bob)));
   console.log(`  premiums for the same 100 USDC range: long ${Number(premA) / 1e6}, short ${Number(premB) / 1e6}`);
   check("long premium is between 25% and 100% of the payout", premA >= U / 4n && premA <= U);
@@ -106,15 +118,15 @@ async function main() {
   check("on-chain liability ladder equals the independent TypeScript ladder (65 nodes)", okLiab);
   const pos: any = await (program.account as any).position.fetch(posPda(m1pk, alice, 1));
   expectEq("position stores the premium paid", pos.premium.toString(), premA.toString());
-  await cuOf(conn, "open_position", await open(m1pk, v1, alice, 2, 20, 44, 50_000_000n, false)); // a second, wider long for alice
+  await cuOf(conn, "open_position", await openChecked("long 20-44", m1pk, v1, alice, 2, 20, 44, 50_000_000n, false)); // a second, wider long for alice
   m1 = await (program.account as any).market.fetch(m1pk);
   okLiab = true; for (let k = 0; k < GRID; k++) { const want = contrib(24, 40, U, false, k) + contrib(24, 40, U, true, k) + contrib(20, 44, 50_000_000n, false, k); if (BigInt(m1.liab[k].toString()) !== want) okLiab = false; }
   check("ladder still matches after a third position", okLiab);
 
   // positions whose payoff at the settlement price (= opening price, node 32) is zero or full, to exercise the edges on-chain
-  await open(m1pk, v1, alice, 3, 32, 36, 40_000_000n, false);   // range starts at the price: pays 0
-  await open(m1pk, v1, alice, 4, 8, 24, 30_000_000n, false);    // range entirely below the price: pays in full
-  await open(m1pk, v1, bob, 2, 40, 56, 30_000_000n, true);      // short of a range entirely above the price: pays in full
+  await openChecked("long 32-36", m1pk, v1, alice, 3, 32, 36, 40_000_000n, false);   // range starts at the price: pays 0
+  await openChecked("long 8-24", m1pk, v1, alice, 4, 8, 24, 30_000_000n, false);    // range entirely below the price: pays in full
+  await openChecked("short 40-56", m1pk, v1, bob, 2, 40, 56, 30_000_000n, true);      // short of a range entirely above the price: pays in full
   m1 = await (program.account as any).market.fetch(m1pk);
   const fullBook = [[24, 40, U, false], [24, 40, U, true], [20, 44, 50_000_000n, false], [32, 36, 40_000_000n, false], [8, 24, 30_000_000n, false], [40, 56, 30_000_000n, true]] as const;
   okLiab = true; for (let k = 0; k < GRID; k++) { const want = fullBook.reduce((s, [ia, ib, u, sh_]) => s + contrib(ia as number, ib as number, u as bigint, sh_ as boolean, k), 0n); if (BigInt(m1.liab[k].toString()) !== want) okLiab = false; }

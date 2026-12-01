@@ -1,0 +1,51 @@
+// Tests of the app's pricing engine (exact integer port of the program) and the perp-style mapping. No chain needed.
+import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID } from "../../app/src/lib/engine/quote.js";
+import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
+import { check, summary } from "./util.js";
+
+const spot = 100n * SC;
+const m: MarketState = { gridLo: 60n * SC, gridHi: 140n * SC, sigma: 50_000_000_000n, refPrice: spot, openTs: 1_000n, expiryTs: 87_400n, kernelId: 0, smax: 10n ** 15n, liab: Array(GRID).fill(0n) };
+const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n };
+const vault = 5_000_000_000n, now = 1_100n;
+
+console.log("perp-style mapping");
+const lr = leverageRange(m.gridLo, m.gridHi, spot);
+console.log(`  this epoch offers ${lr.min.toFixed(2)}x to ${lr.max.toFixed(1)}x (grid is +/-40% here, steps of 1.25%)`);
+check("leverage range: minimum is spot / grid room (2.5x for a +/-40% grid)", Math.abs(lr.min - 2.5) < 0.01);
+check("leverage range: maximum is 2 / (4 steps) = 40x", Math.abs(lr.max - 40) < 0.01);
+const below = perpToRange(m.gridLo, m.gridHi, spot, 2);
+check("2x is below this epoch's range: the mapping reports it was clamped to the grid edge", below.clamped && Math.abs(below.leverage - 2.5) < 0.01, `effective ${below.leverage}x`);
+for (const L of [3, 5, 8, 10]) {
+  const v = perpToRange(m.gridLo, m.gridHi, spot, L);
+  check(`${L}x: inside the epoch's range, not clamped`, !v.clamped);
+  const fl = Number(v.floor) / 1e12, cp = Number(v.cap) / 1e12;
+  check(`${L}x: floor and cap are near spot*(1 -/+ 1/L)`, Math.abs(fl - (100 - 100 / L)) <= 1.3 && Math.abs(cp - (100 + 100 / L)) <= 1.3, `floor ${fl} cap ${cp} effective ${v.leverage.toFixed(2)}x`);
+  check(`${L}x: effective leverage within 20% of requested`, Math.abs(v.leverage - L) / L < 0.2);
+}
+const tooHigh = perpToRange(m.gridLo, m.gridHi, spot, 80);
+check("80x asks for a range narrower than 4 steps: it is widened to the minimum width", tooHigh.ib - tooHigh.ia === 4 && tooHigh.snapped);
+
+console.log("\nquotes");
+const v5 = perpToRange(m.gridLo, m.gridHi, spot, 5);
+const stake = 100_000_000n; // 100 USDC
+for (const short of [false, true]) {
+  const u = unitsForStake(m, cfg, spot, now, vault, v5.ia, v5.ib, short, stake);
+  const q = quote(m, cfg, spot, now, vault, v5.ia, v5.ib, u, short);
+  check(`${short ? "short" : "long"} 5x: the units found cost no more than the stake, within 0.001%`, q.ok && q.premium <= stake && stake - q.premium <= stake / 100_000n, `units ${Number(u) / 1e6} premium ${Number(q.premium) / 1e6}`);
+  const s = perpSummary(spot, v5, u, q.premium, short);
+  check(`${short ? "short" : "long"} 5x: max loss equals the stake`, s.maxLoss === q.premium);
+  check(`${short ? "short" : "long"} 5x: max payout is about 2x the stake (range centred on the price)`, Number(s.maxPayout) / Number(q.premium) > 1.8 && Number(s.maxPayout) / Number(q.premium) < 2.2, `${(Number(s.maxPayout) / Number(q.premium)).toFixed(2)}x`);
+  check(`${short ? "short" : "long"} 5x: effective leverage near 5`, Math.abs(s.effectiveLeverage - 5) < 1.2, `${s.effectiveLeverage.toFixed(2)}x`);
+  const be = Number(s.breakEven) / 1e12; check(`${short ? "short" : "long"} 5x: break-even is on the profitable side of the price`, short ? be < 100 && be > Number(v5.floor) / 1e12 : be > 100 && be < Number(v5.cap) / 1e12, `break-even ${be.toFixed(2)}`);
+}
+const ql = quote(m, cfg, spot, now, vault, v5.ia, v5.ib, 100_000_000n, false), qs = quote(m, cfg, spot, now, vault, v5.ia, v5.ib, 100_000_000n, true);
+check("long fair + short fair = payout (p + (1-p) = 1)", Math.abs(Number(ql.fair + qs.fair) - 100_000_000) <= 2);
+check("a trade outside the entry window is refused", !quote(m, cfg, spot, m.expiryTs + 1n, vault, v5.ia, v5.ib, 100_000_000n, false).ok);
+check("a position below 1 USDC is refused", quote(m, cfg, spot, now, vault, v5.ia, v5.ib, 999_999n, false).reason === "TooSmall");
+check("far out of the money is refused (payout above 4x)", quote(m, cfg, spot, now, vault, 58, 64, 100_000_000n, false).reason === "PayoutCap");
+const half = { ...m }; const late = quote(half, cfg, spot, 44_000n, vault, v5.ia, v5.ib, 100_000_000n, false);
+check("later in the epoch the narrower remaining horizon makes an ATM range cost about the same", late.ok && Math.abs(Number(late.pLong - ql.pLong)) < Number(SC) * 0.2);
+const crowded = { ...m, liab: Array.from({ length: GRID }, (_, k) => contrib(v5.ia, v5.ib, 4_000_000_000n, false, k)) };
+const qc = quote(crowded, cfg, spot, now, vault, v5.ia, v5.ib, 100_000_000n, false);
+check("a crowded book raises the fee (utilisation surcharge)", qc.feeBps > ql.feeBps, `${ql.feeBps} bps -> ${qc.feeBps} bps`);
+process.exit(summary() ? 0 : 1);
