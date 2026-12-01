@@ -12,6 +12,16 @@ Scalar prediction market on Solana tokens. A position pays USDC according to whe
 | `probe/` | Solana program and LiteSVM runner that measure compute units on the compiled program |
 | `research/` | Theory register, product spec, Python test scripts, results, candle data (`data.tar.xz`) |
 
+## Provenance: what was built when
+
+The hackathon rules say submitted work must be built during the hackathon and that existing work must be declared. This repository's first commit is dated 1 December 2026, after the hackathon opened, but it contains work that began earlier. In full:
+
+- **Before the hackathon opened (private, local, 29 to 30 November 2026):** the product concept, the theory and test register (historical replays T1 to T28), the product spec, a first Rust pricing crate with the normal-curve kernel and the collateral guard, and a compute-unit probe.
+- **During the hackathon (from 1 December 2026):** the response to an external audit (empirical pricing tables, grid-index positions, slope cap, safe rounding, in-place account view), the pair and 4-hour kernels, the heavy tests, the repository itself, the live Pyth connection, and everything still to come: the Anchor program, devnet deployment, app and live devnet tests.
+- **Open-source components:** [Mattdgn/pm-amm](https://github.com/Mattdgn/pm-amm) (MIT) is planned as the program scaffold and will be declared here when used.
+
+Judges should score the on-chain program, the devnet evidence and the app. The research above informs the pricing and is disclosed so it is not mistaken for work done in the week.
+
 ## What counts as evidence here
 
 1. **Live tests on Solana devnet** with real Pyth prices and real transactions. This is the evidence the product is judged on. None exists yet; each result will link an explorer transaction.
