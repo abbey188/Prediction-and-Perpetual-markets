@@ -36,10 +36,14 @@ pub struct Market {
     pub smax: u64,             // slope cap: micro-USDC the book may gain per 1.00 fractional price move
     pub owed: u64,             // total payout owed at settlement, micro-USDC
     pub claimed_total: u64,
+    pub premium_total: u64,      // premiums received, micro-USDC
+    pub refunded_total: u64,     // premiums refunded after a void
     pub settle_window_secs: u32, // the settlement window is (expiry - window, expiry], cut into n_slots equal slots
     pub void_grace_secs: u32,    // after expiry, with too few samples, the market may be voided
     pub max_age_secs: u32,       // oracle freshness required for trades and creation
     pub max_conf_bps: u32,       // widest oracle confidence interval accepted, in basis points of price
+    pub claim_deadline_secs: u32, // claims close this long after expiry; the admin may then sweep the whole vault
+    pub reserved: u32,
     pub sample_prices: [u64; MAX_SAMPLES], // indexed by slot
     pub sample_ts: [i64; MAX_SAMPLES],     // publish time of the sample in each slot
     pub liab: [u64; GRID],     // pool liability if the market settles at node k, micro-USDC, rounded up

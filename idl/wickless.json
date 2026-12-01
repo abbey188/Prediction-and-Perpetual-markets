@@ -94,6 +94,78 @@
       "args": []
     },
     {
+      "name": "close_market",
+      "docs": [
+        "Close a finished market whose vault is empty and return the rent of the market and its vault to the admin."
+      ],
+      "discriminator": [
+        88,
+        154,
+        248,
+        186,
+        48,
+        14,
+        123,
+        244
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "close_position",
       "docs": [
         "Close a claimed position account and return its rent to the owner."
@@ -853,7 +925,8 @@
     {
       "name": "sweep_surplus",
       "docs": [
-        "After settlement the admin may take whatever the vault holds above the unclaimed payouts."
+        "After settlement or a void the admin may take whatever the vault holds above the amounts still owed to claimants.",
+        "Once the claim period has ended, the admin may take the whole vault."
       ],
       "discriminator": [
         144,
@@ -1138,6 +1211,16 @@
     },
     {
       "code": 6020,
+      "name": "ClaimExpired",
+      "msg": "The claim period for this market has ended"
+    },
+    {
+      "code": 6021,
+      "name": "VaultNotEmpty",
+      "msg": "The vault must be empty before the market can be closed"
+    },
+    {
+      "code": 6022,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
     }
@@ -1261,6 +1344,14 @@
             "type": "u64"
           },
           {
+            "name": "premium_total",
+            "type": "u64"
+          },
+          {
+            "name": "refunded_total",
+            "type": "u64"
+          },
+          {
             "name": "settle_window_secs",
             "type": "u32"
           },
@@ -1274,6 +1365,14 @@
           },
           {
             "name": "max_conf_bps",
+            "type": "u32"
+          },
+          {
+            "name": "claim_deadline_secs",
+            "type": "u32"
+          },
+          {
+            "name": "reserved",
             "type": "u32"
           },
           {
@@ -1428,6 +1527,10 @@
           },
           {
             "name": "max_conf_bps",
+            "type": "u32"
+          },
+          {
+            "name": "claim_deadline_secs",
             "type": "u32"
           }
         ]

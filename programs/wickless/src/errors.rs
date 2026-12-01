@@ -22,5 +22,7 @@ pub enum WickError {
     #[msg("Faucet cooldown has not passed")] FaucetCooldown,
     #[msg("Invalid market parameters")] BadParams,
     #[msg("Position is below the minimum size of 1 USDC")] TooSmall,
+    #[msg("The claim period for this market has ended")] ClaimExpired,
+    #[msg("The vault must be empty before the market can be closed")] VaultNotEmpty,
     #[msg("Arithmetic overflow")] Overflow,
 }

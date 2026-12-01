@@ -63,7 +63,7 @@ pub mod wickless {
             && p.n_slots >= 1 && (p.n_slots as usize) <= MAX_SAMPLES && p.min_samples >= 1 && p.min_samples <= p.n_slots
             && p.settle_window_secs >= 10 * p.n_slots as u32 && (p.settle_window_secs as i64) <= p.duration_secs
             && p.entry_secs * 4 <= p.duration_secs * 3   // entry only while at least a quarter of the epoch is left (validated range)
-            && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
+            && p.claim_deadline_secs >= 60 && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
         let max_age = p.max_age_secs as i64;
         let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, p.max_conf_bps as u128)?;
         let spot = if p.kind == 1 {
@@ -79,7 +79,7 @@ pub mod wickless {
         m.open_ts = now; m.entry_close_ts = now + p.entry_secs; m.expiry_ts = now + p.duration_secs;
         m.ref_price = spot.price; m.sigma = p.sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = p.smax;
         m.feed_id_a = p.feed_id_a; m.feed_id_b = p.feed_id_b; m.kernel_id = p.kernel_id; m.kind = p.kind;
-        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps;
+        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps; m.claim_deadline_secs = p.claim_deadline_secs;
         m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples; m.n_slots = p.n_slots;
         m.state = STATE_OPEN; m.bump = ctx.bumps.market;
         cfg.next_market_id += 1;
@@ -137,6 +137,7 @@ pub mod wickless {
 
         // 4. commit
         for k in 0..GRID { m.liab[k] += c.at(k); }
+        m.premium_total = m.premium_total.checked_add(premium_u64).ok_or(WickError::Overflow)?;
         let id_bytes = m.id.to_le_bytes(); let bump = [m.bump];
         drop(m);
         token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
@@ -202,13 +203,15 @@ pub mod wickless {
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         let pos = &mut ctx.accounts.position;
         require!(!pos.claimed, WickError::AlreadyClaimed);
+        let now = Clock::get()?.unix_timestamp;
         let mut m = ctx.accounts.market.load_mut()?;
+        require!(now < m.expiry_ts + m.claim_deadline_secs as i64, WickError::ClaimExpired);
         let amount = match m.state {
             STATE_SETTLED => payout(m.grid_lo, m.grid_hi, pos.ia, pos.ib, pos.units, pos.short, m.settlement_price),
             STATE_VOID => pos.premium,
             _ => return err!(WickError::NotSettled),
         };
-        if m.state == STATE_SETTLED { m.claimed_total += amount; }
+        if m.state == STATE_SETTLED { m.claimed_total += amount; } else { m.refunded_total += amount; }
         let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
         drop(m);
         pos.claimed = true;
@@ -223,12 +226,14 @@ pub mod wickless {
     /// Close a claimed position account and return its rent to the owner.
     pub fn close_position(_ctx: Context<ClosePosition>) -> Result<()> { Ok(()) }
 
-    /// After settlement the admin may take whatever the vault holds above the unclaimed payouts.
+    /// After settlement or a void the admin may take whatever the vault holds above the amounts still owed to claimants.
+    /// Once the claim period has ended, the admin may take the whole vault.
     pub fn sweep_surplus(ctx: Context<Sweep>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
         let m = ctx.accounts.market.load()?;
-        require!(m.state == STATE_SETTLED, WickError::NotSettled);
-        let unclaimed = m.owed.saturating_sub(m.claimed_total);
-        let amount = ctx.accounts.vault.amount.saturating_sub(unclaimed);
+        require!(m.state == STATE_SETTLED || m.state == STATE_VOID, WickError::NotSettled);
+        let unclaimed = if m.state == STATE_SETTLED { m.owed.saturating_sub(m.claimed_total) } else { m.premium_total.saturating_sub(m.refunded_total) };
+        let amount = if now >= m.expiry_ts + m.claim_deadline_secs as i64 { ctx.accounts.vault.amount } else { ctx.accounts.vault.amount.saturating_sub(unclaimed) };
         let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
         drop(m);
         if amount > 0 {
@@ -237,6 +242,18 @@ pub mod wickless {
                 from: ctx.accounts.vault.to_account_info(), to: ctx.accounts.admin_usdc.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]), amount)?;
         }
         Ok(())
+    }
+
+    /// Close a finished market whose vault is empty and return the rent of the market and its vault to the admin.
+    pub fn close_market(ctx: Context<CloseMarket>) -> Result<()> {
+        let m = ctx.accounts.market.load()?;
+        require!(m.state != STATE_OPEN, WickError::NotSettled);
+        require!(ctx.accounts.vault.amount == 0, WickError::VaultNotEmpty);
+        let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
+        drop(m);
+        let seeds = market_seeds(&id_bytes, &bump);
+        token::close_account(CpiContext::new_with_signer(ctx.accounts.token_program.key(), token::CloseAccount {
+            account: ctx.accounts.vault.to_account_info(), destination: ctx.accounts.admin.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]))
     }
 }
 
@@ -248,7 +265,7 @@ pub struct MarketParams {
     pub kind: u8, pub kernel_id: u8, pub feed_id_a: [u8; 32], pub feed_id_b: [u8; 32],
     pub entry_secs: i64, pub duration_secs: i64, pub sigma: u64, pub smax: u64,
     /// Production values: window 600, 5 slots (one every 120 s), at least 3 filled, void grace 1800, max age 20, max confidence 50 bp.
-    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32,
+    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32, pub claim_deadline_secs: u32,
 }
 
 #[derive(Accounts)]
@@ -357,6 +374,15 @@ pub struct Claim<'info> {
 pub struct ClosePosition<'info> {
     #[account(mut)] pub owner: Signer<'info>,
     #[account(mut, close = owner, has_one = owner @ WickError::Unauthorized, constraint = position.claimed @ WickError::NotSettled)] pub position: Box<Account<'info, Position>>,
+}
+
+#[derive(Accounts)]
+pub struct CloseMarket<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, close = admin)] pub market: AccountLoader<'info, Market>,
+    #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
