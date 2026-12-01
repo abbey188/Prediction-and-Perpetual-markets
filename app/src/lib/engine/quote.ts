@@ -30,7 +30,7 @@ export function contrib(ia: number, ib: number, units: bigint, short: boolean, k
 
 export interface MarketState {
   gridLo: bigint; gridHi: bigint; sigma: bigint; refPrice: bigint; openTs: bigint; expiryTs: bigint; kernelId: number;
-  smax: bigint; liab: bigint[];
+  smax: bigint; liab: bigint[]; longAdjBps?: bigint; shortAdjBps?: bigint;
 }
 export interface FeeConfig { baseFeeBps: bigint; surchargeMaxBps: bigint }
 export interface Quote {
@@ -56,7 +56,9 @@ export function quote(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint,
   let worst = 0n;
   for (let k = 0; k < GRID; k++) { const v = m.liab[k] + contrib(ia, ib, units, short, k); if (v > worst) worst = v; }
   const utilBps = (() => { const u = (worst * 10_000n) / (vaultBalance + fair || 1n); return u > 10_000n ? 10_000n : u; })();
-  const feeBps = cfg.baseFeeBps + (cfg.surchargeMaxBps * utilBps * utilBps) / 100_000_000n;
+  const adj = short ? (m.shortAdjBps ?? 0n) : (m.longAdjBps ?? 0n);
+  let feeBps = cfg.baseFeeBps + (cfg.surchargeMaxBps * utilBps * utilBps) / 100_000_000n + adj;
+  if (feeBps < 0n) feeBps = 0n;
   const premium = fair + ceilDiv(fair * feeBps, 10_000n);
   return { ok: true, pLong, pSide, fair, feeBps, premium, worst };
 }

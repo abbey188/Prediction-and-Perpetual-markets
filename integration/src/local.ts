@@ -65,7 +65,7 @@ async function main() {
   sh("2. create two epoch markets from the real SOL price");
   const solRaw = parsePrice((await conn.getAccountInfo(SOL_ACC))!.data);
   const params = (over: any = {}) => ({ kind: 0, kernelId: 0, feedIdA: hex(FEEDS.SOL), feedIdB: hex(FEEDS.SOL), entrySecs: new BN(100), durationSecs: new BN(150), sigma: new BN("40000000000"), smax: new BN("200000000000"),
-    settleWindowSecs: 120, nSlots: 1, minSamples: 1, voidGraceSecs: 60, maxAgeSecs: 900, maxConfBps: 50, claimDeadlineSecs: 3600, ...over });
+    settleWindowSecs: 120, nSlots: 1, minSamples: 1, voidGraceSecs: 60, maxAgeSecs: 900, maxConfBps: 50, claimDeadlineSecs: 3600, longAdjBps: 0, shortAdjBps: 0, ...over });
   const marketPda = (id: number) => pda([Buffer.from("market"), u64le(id)]);
   const vaultPda = (m: PublicKey) => pda([Buffer.from("vault"), m.toBuffer()]);
   const create = (id: number, p: any, a = SOL_ACC, b = SOL_ACC, who = admin) => asUser(who).methods.createMarket(p).accountsPartial({ authority: who.publicKey, config, market: marketPda(id), vault: vaultPda(marketPda(id)), usdcMint: usdc, priceA: a, priceB: b, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
@@ -74,7 +74,7 @@ async function main() {
   expectEq("unknown kernel is refused", await errName(create(0, params({ kernelId: 9 }))), "BadParams");
   expectEq("a real stale feed is refused at creation", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH), maxAgeSecs: 900 }), ETH_ACC, ETH_ACC)), "StaleOracle");
   expectEq("wrong feed id for the account is refused", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH) }), SOL_ACC, SOL_ACC)), "BadOracle");
-  await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ nSlots: 2, minSamples: 2, claimDeadlineSecs: 100 }));
+  await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ nSlots: 2, minSamples: 2, claimDeadlineSecs: 100, longAdjBps: 200, shortAdjBps: -100 }));
   const m1pk = marketPda(0), m2pk = marketPda(1), v1 = vaultPda(m1pk), v2 = vaultPda(m2pk);
   let m1: any = await (program.account as any).market.fetch(m1pk);
   const ref = BigInt(m1.refPrice.toString()); const lo = BigInt(m1.gridLo.toString()), hi = BigInt(m1.gridHi.toString());
@@ -92,7 +92,7 @@ async function main() {
   const open = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n, a = SOL_ACC) =>
     asUser(k).methods.openPosition(new BN(n), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ user: k.publicKey, config, market: pk, vault: v, userUsdc: ata(k), position: posPda(pk, k, n), priceA: a, priceB: a, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
   // the app's TypeScript engine must charge exactly what the program charges
-  const toState = (a: any) => ({ gridLo: BigInt(a.gridLo.toString()), gridHi: BigInt(a.gridHi.toString()), sigma: BigInt(a.sigma.toString()), refPrice: BigInt(a.refPrice.toString()), openTs: BigInt(a.openTs.toString()), expiryTs: BigInt(a.expiryTs.toString()), kernelId: a.kernelId, smax: BigInt(a.smax.toString()), liab: a.liab.map((x: any) => BigInt(x.toString())) });
+  const toState = (a: any) => ({ gridLo: BigInt(a.gridLo.toString()), gridHi: BigInt(a.gridHi.toString()), sigma: BigInt(a.sigma.toString()), refPrice: BigInt(a.refPrice.toString()), openTs: BigInt(a.openTs.toString()), expiryTs: BigInt(a.expiryTs.toString()), kernelId: a.kernelId, smax: BigInt(a.smax.toString()), liab: a.liab.map((x: any) => BigInt(x.toString())), longAdjBps: BigInt(a.longAdjBps), shortAdjBps: BigInt(a.shortAdjBps) });
   const openChecked = async (name: string, pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => {
     const mAcc: any = await (program.account as any).market.fetch(pk); const cfgAcc: any = await (program.account as any).config.fetch(config);
     const vb = await bal(v); const before = await bal(ata(k));
@@ -156,9 +156,9 @@ async function main() {
 
   sh("5. a position on market 2 (void path), then wait for expiry");
   const a2Before = await bal(ata(alice));
-  await open(m2pk, v2, alice, 1, 24, 40, U, false);
+  await openChecked("long 24-40 on market 1 (+200 bps adjustment)", m2pk, v2, alice, 1, 24, 40, U, false);
   const prem2 = a2Before - (await bal(ata(alice)));
-  const b2Before = await bal(ata(bob)); await open(m2pk, v2, bob, 1, 24, 40, U, true); const prem2b = b2Before - (await bal(ata(bob)));
+  const b2Before = await bal(ata(bob)); await openChecked("short 24-40 on market 1 (-100 bps adjustment)", m2pk, v2, bob, 1, 24, 40, U, true); const prem2b = b2Before - (await bal(ata(bob)));
   while (Date.now() / 1000 < expiry - 3) await sleep(2000);
   while (Date.now() / 1000 < expiry + 1) await sleep(1000);
   await sleep(2500);

@@ -1372,8 +1372,12 @@
             "type": "u32"
           },
           {
-            "name": "reserved",
-            "type": "u32"
+            "name": "long_adj_bps",
+            "type": "i16"
+          },
+          {
+            "name": "short_adj_bps",
+            "type": "i16"
           },
           {
             "name": "sample_prices",
@@ -1532,6 +1536,14 @@
           {
             "name": "claim_deadline_secs",
             "type": "u32"
+          },
+          {
+            "name": "long_adj_bps",
+            "type": "i16"
+          },
+          {
+            "name": "short_adj_bps",
+            "type": "i16"
           }
         ]
       }

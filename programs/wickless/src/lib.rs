@@ -63,7 +63,7 @@ pub mod wickless {
             && p.n_slots >= 1 && (p.n_slots as usize) <= MAX_SAMPLES && p.min_samples >= 1 && p.min_samples <= p.n_slots
             && p.settle_window_secs >= 10 * p.n_slots as u32 && (p.settle_window_secs as i64) <= p.duration_secs
             && p.entry_secs * 4 <= p.duration_secs * 3   // entry only while at least a quarter of the epoch is left (validated range)
-            && p.claim_deadline_secs >= 60 && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
+            && p.long_adj_bps >= -200 && p.long_adj_bps <= 1000 && p.short_adj_bps >= -200 && p.short_adj_bps <= 1000 && p.claim_deadline_secs >= 60 && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
         let max_age = p.max_age_secs as i64;
         let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, p.max_conf_bps as u128)?;
         let spot = if p.kind == 1 {
@@ -79,7 +79,7 @@ pub mod wickless {
         m.open_ts = now; m.entry_close_ts = now + p.entry_secs; m.expiry_ts = now + p.duration_secs;
         m.ref_price = spot.price; m.sigma = p.sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = p.smax;
         m.feed_id_a = p.feed_id_a; m.feed_id_b = p.feed_id_b; m.kernel_id = p.kernel_id; m.kind = p.kind;
-        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps; m.claim_deadline_secs = p.claim_deadline_secs;
+        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps; m.claim_deadline_secs = p.claim_deadline_secs; m.long_adj_bps = p.long_adj_bps; m.short_adj_bps = p.short_adj_bps;
         m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples; m.n_slots = p.n_slots;
         m.state = STATE_OPEN; m.bump = ctx.bumps.market;
         cfg.next_market_id += 1;
@@ -129,7 +129,8 @@ pub mod wickless {
         let vault_bal = ctx.accounts.vault.amount as u128;
         let util_bps = (worst as u128 * 10_000 / (vault_bal + fair).max(1)).min(10_000);
         let cfg = &ctx.accounts.config;
-        let fee_bps = cfg.base_fee_bps as u128 + (cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000;
+        let adj: i128 = (if short { m.short_adj_bps } else { m.long_adj_bps }) as i128;
+        let fee_bps = (cfg.base_fee_bps as i128 + ((cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000) as i128 + adj).max(0) as u128;
         let premium = fair + ceil_div(fair * fee_bps, 10_000);
         let premium_u64 = u64::try_from(premium).map_err(|_| WickError::Overflow)?;
         require!(premium <= max_cost as u128, WickError::CostTooHigh);
@@ -265,7 +266,7 @@ pub struct MarketParams {
     pub kind: u8, pub kernel_id: u8, pub feed_id_a: [u8; 32], pub feed_id_b: [u8; 32],
     pub entry_secs: i64, pub duration_secs: i64, pub sigma: u64, pub smax: u64,
     /// Production values: window 600, 5 slots (one every 120 s), at least 3 filled, void grace 1800, max age 20, max confidence 50 bp.
-    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32, pub claim_deadline_secs: u32,
+    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32, pub claim_deadline_secs: u32, pub long_adj_bps: i16, pub short_adj_bps: i16,
 }
 
 #[derive(Accounts)]

@@ -43,7 +43,8 @@ pub struct Market {
     pub max_age_secs: u32,       // oracle freshness required for trades and creation
     pub max_conf_bps: u32,       // widest oracle confidence interval accepted, in basis points of price
     pub claim_deadline_secs: u32, // claims close this long after expiry; the admin may then sweep the whole vault
-    pub reserved: u32,
+    pub long_adj_bps: i16,       // added to the fee on long positions (trend surcharge or discount), set by the keeper per market
+    pub short_adj_bps: i16,
     pub sample_prices: [u64; MAX_SAMPLES], // indexed by slot
     pub sample_ts: [i64; MAX_SAMPLES],     // publish time of the sample in each slot
     pub liab: [u64; GRID],     // pool liability if the market settles at node k, micro-USDC, rounded up

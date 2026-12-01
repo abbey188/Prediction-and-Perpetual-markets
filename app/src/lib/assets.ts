@@ -8,5 +8,5 @@ export const ASSETS: Record<string, { feed: string; product: string; name: strin
   HYPE: { feed: "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b", product: "HYPE-USD", name: "Hyperliquid" },
   BNB: { feed: "2f95862b045670cd22bee3114c39763a4a08beeb663b145d283c31d7d1101c4f", product: "BNB-USD", name: "BNB" },
 };
-export const EPOCHS = { "4h": { hours: 4, kernel: 2, label: "4 hours" }, "24h": { hours: 24, kernel: 0, label: "24 hours" }, "7d": { hours: 168, kernel: 3, label: "7 days" } } as const;
+export const EPOCHS = { "4h": { hours: 4, kernel: 2, label: "4 hours" }, "24h": { hours: 24, kernel: 0, label: "24 hours" }, "3d": { hours: 72, kernel: 4, label: "3 days" } } as const;
 export type EpochKey = keyof typeof EPOCHS;

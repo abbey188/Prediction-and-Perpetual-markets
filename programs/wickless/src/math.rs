@@ -1,5 +1,5 @@
 //! Fixed-point pricing and ladder arithmetic. Prices and probabilities are i128 scaled by SC = 1e12; money is u64 micro-USDC.
-use crate::kernel_data::{PAIR_24H, SINGLE_24H, SINGLE_4H, SINGLE_7D};
+use crate::kernel_data::{PAIR_24H, SINGLE_24H, SINGLE_3D, SINGLE_4H, SINGLE_7D};
 
 pub const SC: i128 = 1_000_000_000_000;
 pub const GRID: usize = 65;
@@ -11,9 +11,10 @@ pub const KERNEL_SINGLE_24H: u8 = 0;
 pub const KERNEL_PAIR_24H: u8 = 1;
 pub const KERNEL_SINGLE_4H: u8 = 2;
 pub const KERNEL_SINGLE_7D: u8 = 3;
+pub const KERNEL_SINGLE_3D: u8 = 4;
 
 pub fn kernel(id: u8) -> Option<&'static [i64; 2049]> {
-    match id { KERNEL_SINGLE_24H => Some(&SINGLE_24H), KERNEL_PAIR_24H => Some(&PAIR_24H), KERNEL_SINGLE_4H => Some(&SINGLE_4H), KERNEL_SINGLE_7D => Some(&SINGLE_7D), _ => None }
+    match id { KERNEL_SINGLE_24H => Some(&SINGLE_24H), KERNEL_PAIR_24H => Some(&PAIR_24H), KERNEL_SINGLE_4H => Some(&SINGLE_4H), KERNEL_SINGLE_7D => Some(&SINGLE_7D), KERNEL_SINGLE_3D => Some(&SINGLE_3D), _ => None }
 }
 
 /// L(d) = E[(z + d)+], d scaled SC, linear interpolation in the table. Beyond the table L(d) ~ max(d, 0).
