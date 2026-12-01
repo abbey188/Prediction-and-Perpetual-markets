@@ -5,8 +5,9 @@ import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, getAccount } from "@solana/spl-token";
 import BN from "bn.js";
 import { FEEDS } from "./feeds.js";
+import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { quote as tsQuote } from "../../app/src/lib/engine/quote.js";
-import { SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
+import { PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
 // real sponsored price accounts cloned from devnet by the validator command
@@ -52,47 +53,115 @@ async function main() {
   const balOrZero = async (a: PublicKey) => { try { return await bal(a); } catch { return 0n; } };
 
   sh("1. initialize and faucet");
-  await program.methods.initialize(admin.publicKey, 150, 300).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc();
+  await program.methods.initialize(admin.publicKey, 150, 300, 900, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc();
   let cfg: any = await (program.account as any).config.fetch(config);
   expectEq("config admin", cfg.admin.toBase58(), admin.publicKey.toBase58()); expectEq("base fee bps", cfg.baseFeeBps, 150); expectEq("next market id", cfg.nextMarketId.toString(), "0");
-  check("a second initialize is refused", (await errName(program.methods.initialize(admin.publicKey, 1, 1).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc())) !== null);
+  check("a second initialize is refused", (await errName(program.methods.initialize(admin.publicKey, 1, 1, 900, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc())) !== null);
   const faucet = async (k: Keypair) => asUser(k).methods.faucet().accountsPartial({ user: k.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, userUsdc: ata(k), faucetState: pda([Buffer.from("faucet"), k.publicKey.toBuffer()]), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
   for (const k of [admin, alice, bob]) await faucet(k);
   expectEq("alice has 1,000 test USDC", await bal(ata(alice)), 1_000_000_000n);
   expectEq("second faucet claim is refused", await errName(faucet(alice)), "FaucetCooldown");
   const minted = 3_000_000_000n;
 
-  sh("2. create two epoch markets from the real SOL price");
+  sh("2. pricing tables and asset configuration live on-chain as data");
+  const sym = (s: string) => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
+  const KSIZE = 8 + 16440; // discriminator + 2049 points + fit statistics
+  const kernelRent = await conn.getMinimumBalanceForRentExemption(KSIZE);
+  const srcTable: bigint[] = KERNELS[5]; // SOL 24h table: the same data the app prices with
+  const newKernel = async (asset: string, hours: number, who = admin) => {
+    const kp = Keypair.generate();
+    const sig = await asUser(who).methods.initKernel(sym(asset), hours).accountsPartial({ admin: who.publicKey, config, kernel: kp.publicKey })
+      .preInstructions([SystemProgram.createAccount({ fromPubkey: who.publicKey, newAccountPubkey: kp.publicKey, lamports: kernelRent, space: KSIZE, programId: PROGRAM_ID })]).signers([who, kp]).rpc();
+    return { kp, pk: kp.publicKey, sig };
+  };
+  const writeK = (pk: PublicKey, offset: number, vals: bigint[], who = admin) => asUser(who).methods.writeKernel(offset, vals.map((v) => new BN(v.toString()))).accountsPartial({ admin: who.publicKey, config, kernel: pk }).signers([who]).rpc();
+  const fill = async (pk: PublicKey, table: bigint[], from = 0, to = 2049) => { for (let o = from; o < to; o += 100) await writeK(pk, o, table.slice(o, Math.min(o + 100, to))); };
+  const finalizeK = (pk: PublicKey, who = admin) => asUser(who).methods.finalizeKernel(new BN(15525), 950, 20500, new BN(1_764_000_000)).accountsPartial({ admin: who.publicKey, config, kernel: pk }).signers([who]).rpc();
+  const A = await newKernel("SOL", 24);
+  expectEq("non-admin cannot start a table", await errName(newKernel("SOL", 24, bob)), "Unauthorized");
+  check("a started table cannot be started again", (await errName(asUser(admin).methods.initKernel(sym("SOL"), 24).accountsPartial({ admin: admin.publicKey, config, kernel: A.pk }).signers([admin]).rpc())) !== null);
+  expectEq("an empty table cannot be finalised", await errName(finalizeK(A.pk)), "KernelNotFinal");
+  expectEq("writes must start where the last one ended", await errName(writeK(A.pk, 100, srcTable.slice(100, 200))), "BadParams");
+  expectEq("a chunk over 100 points is refused", await errName(writeK(A.pk, 0, srcTable.slice(0, 101))), "BadParams");
+  expectEq("non-admin cannot write a table", await errName(writeK(A.pk, 0, srcTable.slice(0, 100), bob)), "Unauthorized");
+  await cuOf(conn, "write_kernel (100 points)", await writeK(A.pk, 0, srcTable.slice(0, 100)));
+  await fill(A.pk, srcTable, 100, 1000);
+  expectEq("a half-written table cannot be finalised", await errName(finalizeK(A.pk)), "KernelNotFinal");
+  await fill(A.pk, srcTable, 1000, 2049);
+  expectEq("writing past the end of the table is refused", await errName(writeK(A.pk, 2049, [1n])), "BadParams");
+  expectEq("non-admin cannot finalise", await errName(finalizeK(A.pk, bob)), "Unauthorized");
+  await cuOf(conn, "finalize_kernel (validates 2049 points)", await finalizeK(A.pk));
+  expectEq("a finalised table cannot be finalised again", await errName(finalizeK(A.pk)), "KernelFinal");
+  expectEq("a finalised table cannot be changed", await errName(writeK(A.pk, 2049, [])), "KernelFinal");
+  const kA: any = await (program.account as any).kernel.fetch(A.pk);
+  const kernelTable: bigint[] = kA.table.map((x: any) => BigInt(x.toString()));
+  check("the on-chain table equals the source table, all 2049 points", kernelTable.length === 2049 && kernelTable.every((v, i) => v === srcTable[i]));
+  expectEq("table is marked finalised, asset SOL, horizon 24h", `${kA.finalised} ${Buffer.from(kA.asset).toString().replace(/\0+$/, "")} ${kA.horizonHours}`, "1 SOL 24");
+  // a table that is not a loss function (a non-convex bump) is written in full but refused at finalisation
+  const C = await newKernel("SOL", 24); const bumpy = srcTable.slice(); bumpy[1000] += 40_000_000_000n;
+  await fill(C.pk, bumpy);
+  expectEq("a non-convex table is refused at finalisation", await errName(finalizeK(C.pk)), "KernelInvalid");
+  // a table pooled across assets is accepted for any asset
+  const P = await newKernel("POOLED", 24); await fill(P.pk, srcTable); await finalizeK(P.pk);
+
+  const epoch = (over: any = {}) => ({ enabled: true, kernel: A.pk, horizonHours: 24, durationSecs: 150, entrySecs: 100, settleWindowSecs: 120, nSlots: 1, minSamples: 1, longAdjBps: 0, shortAdjBps: 0,
+    sigmaMin: new BN("20000000000"), sigmaMax: new BN("80000000000"), smax: new BN("200000000000"), ...over });
+  const off = epoch({ enabled: false, kernel: PublicKey.default });
+  const assetPda = (s: string) => pda([Buffer.from("asset"), Buffer.from(sym(s))]);
+  const setAsset = (s: string, epochs: any[], who = admin, feed = hex(s === "ETH" ? FEEDS.ETH : FEEDS.SOL), kind = 0) =>
+    asUser(who).methods.setAsset(sym(s), kind, feed, feed, epochs).accountsPartial({ admin: who.publicKey, config, asset: assetPda(s), systemProgram: SystemProgram.programId }).signers([who]).rpc();
+  const e1 = epoch({ nSlots: 2, minSamples: 2, longAdjBps: 200, shortAdjBps: -100 });
+  expectEq("non-admin cannot define an asset", await errName(setAsset("SOL", [epoch(), off, off, off], bob)), "Unauthorized");
+  expectEq("entry window over 75% of the epoch is refused", await errName(setAsset("SOL", [epoch({ entrySecs: 120 }), off, off, off])), "BadParams");
+  expectEq("volatility bounds in the wrong order are refused", await errName(setAsset("SOL", [epoch({ sigmaMin: new BN("90000000000") }), off, off, off])), "BadParams");
+  expectEq("more slots than the market can hold are refused", await errName(setAsset("SOL", [epoch({ nSlots: 9, minSamples: 3, settleWindowSecs: 120 }), off, off, off])), "BadParams");
+  expectEq("minimum samples above the slot count is refused", await errName(setAsset("SOL", [epoch({ minSamples: 2 }), off, off, off])), "BadParams");
+  expectEq("an all-zero feed id is refused", await errName(setAsset("SOL", [epoch(), off, off, off], admin, hex("00".repeat(32)))), "BadParams");
+  await setAsset("SOL", [epoch(), e1, epoch({ horizonHours: 4 }), epoch({ kernel: C.pk })]);
+  const asset: any = await (program.account as any).assetConfig.fetch(assetPda("SOL"));
+  expectEq("asset stores four epochs and the second one's fee adjustment", `${asset.epochs.length} ${asset.epochs[1].longAdjBps} ${asset.epochs[1].shortAdjBps}`, "4 200 -100");
+
+  sh("3. create two epoch markets from the real SOL price");
   const solRaw = parsePrice((await conn.getAccountInfo(SOL_ACC))!.data);
-  const params = (over: any = {}) => ({ kind: 0, kernelId: 0, feedIdA: hex(FEEDS.SOL), feedIdB: hex(FEEDS.SOL), entrySecs: new BN(100), durationSecs: new BN(150), sigma: new BN("40000000000"), smax: new BN("200000000000"),
-    settleWindowSecs: 120, nSlots: 1, minSamples: 1, voidGraceSecs: 60, maxAgeSecs: 900, maxConfBps: 50, claimDeadlineSecs: 3600, longAdjBps: 0, shortAdjBps: 0, ...over });
   const marketPda = (id: number) => pda([Buffer.from("market"), u64le(id)]);
   const vaultPda = (m: PublicKey) => pda([Buffer.from("vault"), m.toBuffer()]);
-  const create = (id: number, p: any, a = SOL_ACC, b = SOL_ACC, who = admin) => asUser(who).methods.createMarket(p).accountsPartial({ authority: who.publicKey, config, market: marketPda(id), vault: vaultPda(marketPda(id)), usdcMint: usdc, priceA: a, priceB: b, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
-  expectEq("non-keeper cannot create markets", await errName(create(0, params(), SOL_ACC, SOL_ACC, bob)), "Unauthorized");
-  expectEq("sigma of zero is refused", await errName(create(0, params({ sigma: new BN(0) }))), "BadParams");
-  expectEq("unknown kernel is refused", await errName(create(0, params({ kernelId: 99 }))), "BadParams");
-  expectEq("a real stale feed is refused at creation", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH), maxAgeSecs: 900 }), ETH_ACC, ETH_ACC)), "StaleOracle");
-  expectEq("wrong feed id for the account is refused", await errName(create(0, params({ feedIdA: hex(FEEDS.ETH), feedIdB: hex(FEEDS.ETH) }), SOL_ACC, SOL_ACC)), "BadOracle");
-  await cuOf(conn, "create_market", await create(0, params())); await create(1, params({ nSlots: 2, minSamples: 2, claimDeadlineSecs: 100, longAdjBps: 200, shortAdjBps: -100 }));
+  const create = (id: number, epochIdx: number, sigma: string, o: { kernel?: PublicKey; a?: PublicKey; b?: PublicKey; who?: Keypair; sym?: string } = {}) => {
+    const who = o.who ?? admin, a = o.a ?? SOL_ACC;
+    return asUser(who).methods.createMarket(epochIdx, new BN(sigma)).accountsPartial({ authority: who.publicKey, config, asset: assetPda(o.sym ?? "SOL"), kernel: o.kernel ?? A.pk, market: marketPda(id), vault: vaultPda(marketPda(id)), usdcMint: usdc, priceA: a, priceB: o.b ?? a, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+  };
+  expectEq("non-keeper cannot create markets", await errName(create(0, 0, "40000000000", { who: bob })), "Unauthorized");
+  expectEq("volatility below the epoch's bound is refused", await errName(create(0, 0, "10000000000")), "SigmaOutOfBounds");
+  expectEq("volatility above the epoch's bound is refused", await errName(create(0, 0, "90000000000")), "SigmaOutOfBounds");
+  expectEq("an epoch index beyond the four is refused", await errName(create(0, 4, "40000000000")), "BadParams");
+  expectEq("a table fitted for another horizon is refused", await errName(create(0, 2, "40000000000")), "KernelMismatch");
+  expectEq("an unfinalised table is refused", await errName(create(0, 3, "40000000000", { kernel: C.pk })), "KernelNotFinal");
+  expectEq("a table other than the epoch's is refused", await errName(create(0, 0, "40000000000", { kernel: P.pk })), "KernelMismatch");
+  await setAsset("ETH", [epoch(), off, off, off]);
+  expectEq("a table fitted for another asset is refused", await errName(create(0, 0, "40000000000", { sym: "ETH", a: ETH_ACC })), "KernelMismatch");
+  await setAsset("ETH", [epoch({ kernel: P.pk }), off, off, off]);
+  expectEq("a real stale feed is refused at creation", await errName(create(0, 0, "40000000000", { sym: "ETH", a: ETH_ACC, kernel: P.pk })), "StaleOracle");
+  expectEq("wrong feed id for the account is refused", await errName(create(0, 0, "40000000000", { sym: "ETH", a: SOL_ACC, kernel: P.pk })), "BadOracle");
+  await cuOf(conn, "create_market", await create(0, 0, "40000000000")); await create(1, 1, "40000000000");
   const m1pk = marketPda(0), m2pk = marketPda(1), v1 = vaultPda(m1pk), v2 = vaultPda(m2pk);
   let m1: any = await (program.account as any).market.fetch(m1pk);
   const ref = BigInt(m1.refPrice.toString()); const lo = BigInt(m1.gridLo.toString()), hi = BigInt(m1.gridHi.toString());
   check("reference price equals the real cloned SOL price", Math.abs(Number(ref - solRaw.price)) <= 1_000, `ref ${Number(ref) / 1e12} real ${Number(solRaw.price) / 1e12}`);
   const half = (ref * 40_000_000_000n * 4n) / SC; expectEq("grid low = ref - 4 sd", lo, ref - half); expectEq("grid high = ref + 4 sd", hi, ref + half);
-  expectEq("market 0 open", m1.state, 0); expectEq("expiry - open = 150s", (m1.expiryTs.sub(m1.openTs)).toString(), "150");
+  expectEq("market 0 open", m1.state, 0);
+  expectEq("market 0 points at the table of its epoch", m1.kernel.toBase58(), A.pk.toBase58());
+  expectEq("market 0 stores the asset-level limits", `${m1.smax} ${m1.settleWindowSecs} ${m1.voidGraceSecs} ${m1.claimDeadlineSecs}`, "200000000000 120 60 150"); expectEq("expiry - open = 150s", (m1.expiryTs.sub(m1.openTs)).toString(), "150");
   const expiry = Number(m1.expiryTs.toString());
 
-  sh("3. seed vaults and open positions");
+  sh("4. seed vaults and open positions");
   const seed = (pk: PublicKey, v: PublicKey, amt: bigint, who = admin) => asUser(who).methods.seedVault(new BN(amt.toString())).accountsPartial({ admin: who.publicKey, config, market: pk, vault: v, adminUsdc: ata(who), tokenProgram: TOKEN_PROGRAM_ID }).signers([who]).rpc();
   expectEq("non-admin cannot seed", await errName(seed(m1pk, v1, 1n, bob)), "Unauthorized");
   await seed(m1pk, v1, 600_000_000n); await seed(m2pk, v2, 300_000_000n);
   expectEq("vault 1 holds 600 USDC", await bal(v1), 600_000_000n);
   const posPda = (m: PublicKey, k: Keypair, n: number) => pda([Buffer.from("pos"), m.toBuffer(), k.publicKey.toBuffer(), u64le(n)]);
-  const open = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n, a = SOL_ACC) =>
-    asUser(k).methods.openPosition(new BN(n), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ user: k.publicKey, config, market: pk, vault: v, userUsdc: ata(k), position: posPda(pk, k, n), priceA: a, priceB: a, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
+  const open = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n, a = SOL_ACC, kernelAcc = A.pk) =>
+    asUser(k).methods.openPosition(new BN(n), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ user: k.publicKey, config, market: pk, vault: v, userUsdc: ata(k), position: posPda(pk, k, n), kernel: kernelAcc, priceA: a, priceB: a, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
   // the app's TypeScript engine must charge exactly what the program charges
-  const toState = (a: any) => ({ gridLo: BigInt(a.gridLo.toString()), gridHi: BigInt(a.gridHi.toString()), sigma: BigInt(a.sigma.toString()), refPrice: BigInt(a.refPrice.toString()), openTs: BigInt(a.openTs.toString()), expiryTs: BigInt(a.expiryTs.toString()), kernelId: a.kernelId, smax: BigInt(a.smax.toString()), liab: a.liab.map((x: any) => BigInt(x.toString())), longAdjBps: BigInt(a.longAdjBps), shortAdjBps: BigInt(a.shortAdjBps) });
+  const toState = (a: any) => ({ gridLo: BigInt(a.gridLo.toString()), gridHi: BigInt(a.gridHi.toString()), sigma: BigInt(a.sigma.toString()), refPrice: BigInt(a.refPrice.toString()), openTs: BigInt(a.openTs.toString()), expiryTs: BigInt(a.expiryTs.toString()), table: kernelTable, smax: BigInt(a.smax.toString()), liab: a.liab.map((x: any) => BigInt(x.toString())), longAdjBps: BigInt(a.longAdjBps), shortAdjBps: BigInt(a.shortAdjBps) });
   const openChecked = async (name: string, pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => {
     const mAcc: any = await (program.account as any).market.fetch(pk); const cfgAcc: any = await (program.account as any).config.fetch(config);
     const vb = await bal(v); const before = await bal(ata(k));
@@ -132,7 +201,24 @@ async function main() {
   okLiab = true; for (let k = 0; k < GRID; k++) { const want = fullBook.reduce((s, [ia, ib, u, sh_]) => s + contrib(ia as number, ib as number, u as bigint, sh_ as boolean, k), 0n); if (BigInt(m1.liab[k].toString()) !== want) okLiab = false; }
   check("ladder matches the independent ladder with six positions", okLiab);
 
-  sh("4. rejections");
+  const solvency = async (name: string, pk: PublicKey, v: PublicKey, want?: bigint) => {
+    const r: any = await program.methods.checkSolvency().accountsPartial({ market: pk, vault: v }).simulate();
+    const ev = (r.events ?? []).find((e: any) => e.name.toLowerCase() === "solvency");
+    const held = BigInt(ev.data.held.toString()), required = BigInt(ev.data.required.toString());
+    check(`check_solvency passes: ${name}`, held >= required, `vault ${held} covers ${required}`);
+    if (want !== undefined) expectEq(`check_solvency requirement equals the independent ladder: ${name}`, required, want);
+  };
+  const worstOf = (b: ReadonlyArray<readonly [number, number, bigint, boolean]>) => { let mx = 0n; for (let k = 0; k < GRID; k++) { const s = b.reduce((q, [ia, ib, u, sh_]) => q + contrib(ia, ib, u, sh_, k), 0n); if (s > mx) mx = s; } return mx; };
+  await solvency("open market with six positions", m1pk, v1, worstOf(fullBook as any));
+  await solvency("market with no positions yet", m2pk, v2, 0n);
+
+  // updating an asset changes future markets only; the live one keeps the values it copied
+  await setAsset("SOL", [epoch({ enabled: false, kernel: PublicKey.default }), e1, off, off]);
+  expectEq("a disabled epoch cannot open a market", await errName(create(2, 0, "40000000000")), "EpochDisabled");
+  const m1after: any = await (program.account as any).market.fetch(m1pk);
+  expectEq("market 0 is unchanged by the asset update", `${m1after.sigma} ${m1after.smax} ${m1after.settleWindowSecs} ${m1after.kernel.toBase58()}`, `${m1.sigma} ${m1.smax} ${m1.settleWindowSecs} ${A.pk.toBase58()}`);
+
+  sh("5. rejections");
   const vaultBeforeRejections = await bal(v1);
   expectEq("range narrower than 4 steps", await errName(open(m1pk, v1, alice, 10, 24, 27, U, false)), "BadRange");
   expectEq("floor not below cap", await errName(open(m1pk, v1, alice, 11, 30, 30, U, false)), "BadRange");
@@ -143,18 +229,19 @@ async function main() {
   expectEq("slope cap on a narrow range", await errName(open(m1pk, v1, alice, 15, 30, 34, 8_000_000_000n, false)), "SlopeCap");
   expectEq("collateral on a wide range", await errName(open(m1pk, v1, alice, 16, 8, 56, 30_000_000_000n, false, 100_000_000_000n)), "Collateral");
   expectEq("cost above the user's maximum", await errName(open(m1pk, v1, alice, 17, 24, 40, U, false, 1n)), "CostTooHigh");
+  expectEq("a pricing table other than the market's is refused", await errName(open(m1pk, v1, alice, 22, 24, 40, U, false, 1_000_000_000n, SOL_ACC, P.pk)), "KernelMismatch");
   expectEq("price account for the wrong feed", await errName(open(m1pk, v1, alice, 18, 24, 40, U, false, 1_000_000_000n, PYTH_ACC)), "BadOracle");
   expectEq("non-admin cannot pause", (await errName(asUser(bob).methods.setPaused(true).accountsPartial({ admin: bob.publicKey, config }).signers([bob]).rpc())) !== null, true);
   await program.methods.setPaused(true).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
   expectEq("paused protocol refuses positions", await errName(open(m1pk, v1, alice, 19, 24, 40, U, false)), "Paused");
   await program.methods.setPaused(false).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
   expectEq("rejections moved no funds", await bal(v1), vaultBeforeRejections);
-  if (process.env.STOP_AFTER === "4") process.exit(summary() ? 0 : 1);
+  if (process.env.STOP_AFTER === "5") process.exit(summary() ? 0 : 1);
   expectEq("claim before settlement", await errName(asUser(alice).methods.claim().accountsPartial({ user: alice.publicKey, market: m1pk, vault: v1, userUsdc: ata(alice), position: posPda(m1pk, alice, 1), owner: alice.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([alice]).rpc()), "NotSettled");
   const settle = (pk: PublicKey) => program.methods.settle().accountsPartial({ caller: admin.publicKey, market: pk }).signers([admin]).rpc();
   expectEq("settle before expiry", await errName(settle(m1pk)), "NotExpired");
 
-  sh("5. a position on market 2 (void path), then wait for expiry");
+  sh("6. a position on market 2 (void path), then wait for expiry");
   const a2Before = await bal(ata(alice));
   await openChecked("long 24-40 on market 1 (+200 bps adjustment)", m2pk, v2, alice, 1, 24, 40, U, false);
   const prem2 = a2Before - (await bal(ata(alice)));
@@ -165,7 +252,7 @@ async function main() {
   expectEq("entry window is closed after the window", await errName(open(m1pk, v1, alice, 20, 24, 40, U, false)), "NotOpen");
   expectEq("settle with no samples", await errName(settle(m1pk)), "NotEnoughSamples");
 
-  sh("6. settlement on the real price");
+  sh("7. settlement on the real price");
   const sample = (pk: PublicKey, slot = 0) => program.methods.recordSample(slot).accountsPartial({ caller: admin.publicKey, market: pk, priceA: SOL_ACC, priceB: SOL_ACC }).signers([admin]).rpc();
   await cuOf(conn, "record_sample", await sample(m1pk));
   expectEq("a slot that is already filled is refused", await errName(sample(m1pk)), "BadSample");
@@ -180,8 +267,9 @@ async function main() {
   const owed = BigInt(m1.owed.toString());
   check("owed covers the independent payout total and exceeds it by rounding dust only", owed >= exact && owed <= exact + 8n, `owed ${owed} exact ${exact}`);
   expectEq("settle twice is refused", await errName(settle(m1pk)), "AlreadyFinal");
+  await solvency("settled market, nothing claimed yet", m1pk, v1, owed);
 
-  sh("7. claims, conservation of funds, sweep");
+  sh("8. claims, conservation of funds, sweep");
   const claim = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, as = k) => asUser(as).methods.claim().accountsPartial({ user: as.publicKey, market: pk, vault: v, userUsdc: ata(as), position: posPda(pk, k, n), owner: as.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([as]).rpc();
   const a0 = await bal(ata(alice)); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
   expectEq("alice's claim equals the independent payout", (await bal(ata(alice))) - a0, payout(lo, hi, 24, 40, U, false, x));
@@ -203,12 +291,13 @@ async function main() {
   expectEq("a range entirely below the price pays in full", (await bal(ata(alice))) - a3x, 30_000_000n);
   const b2 = await bal(ata(bob)); await claim(m1pk, v1, bob, 2);
   expectEq("a short of a range entirely above the price pays in full", (await bal(ata(bob))) - b2, 30_000_000n);
+  await solvency("settled market after every claim", m1pk, v1);
   const adm0 = await bal(ata(admin));
   await program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: m1pk, vault: v1, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
   console.log(`  admin swept ${(Number(await bal(ata(admin)) - adm0) / 1e6).toFixed(6)} USDC of surplus; vault 0 now holds ${Number(await bal(v1))} micro-USDC`);
   check("vault dust after all claims and sweep is below 1 micro-USDC per position", (await bal(v1)) <= 3n);
 
-  sh("8. void path on market 2");
+  sh("9. void path on market 2");
   expectEq("void before the grace period", await errName(program.methods.voidMarket().accountsPartial({ caller: admin.publicKey, market: m2pk }).signers([admin]).rpc()), "NotExpired");
   await sample(m2pk, 0); // one slot filled, but this market needs two
   expectEq("settle with too few samples", await errName(settle(m2pk)), "NotEnoughSamples");
@@ -218,11 +307,12 @@ async function main() {
   expectEq("void refunds the full premium including the fee", (await bal(ata(alice))) - a3, prem2);
   const sweep = (pk: PublicKey, v: PublicKey) => program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: pk, vault: v, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
   const closeMarket = (pk: PublicKey, v: PublicKey, who = admin) => asUser(who).methods.closeMarket().accountsPartial({ admin: who.publicKey, config, market: pk, vault: v, tokenProgram: TOKEN_PROGRAM_ID }).signers([who]).rpc();
+  await solvency("voided market", m2pk, v2);
   await sweep(m2pk, v2);
   expectEq("a void sweep leaves exactly the unrefunded premium in the vault", await bal(v2), prem2b);
   expectEq("a market with funds in its vault cannot be closed", await errName(closeMarket(m2pk, v2)), "VaultNotEmpty");
   expectEq("non-admin cannot close a market", await errName(closeMarket(m2pk, v2, bob)), "Unauthorized");
-  while (Date.now() / 1000 < expiry + 101) await sleep(2000);
+  while (Date.now() / 1000 < expiry + 151) await sleep(2000);
   await sleep(2500);
   expectEq("claiming after the claim deadline is refused", await errName(claim(m2pk, v2, bob, 1)), "ClaimExpired");
   await sweep(m2pk, v2);
@@ -231,14 +321,15 @@ async function main() {
   await closeMarket(m2pk, v2);
   check("closing the market removes the market and its vault", (await conn.getAccountInfo(m2pk)) === null && (await conn.getAccountInfo(v2)) === null);
   check("closing returns the rent to the admin", (await conn.getBalance(admin.publicKey)) - admSol0 > 2_000_000, `+${((await conn.getBalance(admin.publicKey)) - admSol0) / 1e9} SOL`);
+  await sweep(m1pk, v1);
   await closeMarket(m1pk, v1);
   check("market 0 is closed too after its sweep", (await conn.getAccountInfo(m1pk)) === null);
 
-  sh("9. conservation of funds");
+  sh("10. conservation of funds");
   const total = (await bal(ata(admin))) + (await bal(ata(alice))) + (await bal(ata(bob))) + (await balOrZero(v1)) + (await balOrZero(v2));
   console.log(`  admin + alice + bob = ${Number(total) / 1e6} USDC (bob's forfeited premium went to the admin); minted ${Number(minted) / 1e6}; both vaults closed`);
   expectEq("every micro-USDC accounted for", total, minted);
-  sh("10. compute units from transaction metadata (real runtime, Anchor, token transfers)");
+  sh("11. compute units from transaction metadata (real runtime, Anchor, token transfers)");
   for (const [k, v] of Object.entries(cuLog)) { console.log(`  ${k.padEnd(24)} ${v.join(", ")} CU`); check(`${k} under the 200,000 default`, v.every((x) => x > 0 && x < 200_000)); }
   process.exit(summary() ? 0 : 1);
 }

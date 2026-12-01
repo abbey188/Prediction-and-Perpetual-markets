@@ -8,6 +8,49 @@
   },
   "instructions": [
     {
+      "name": "check_solvency",
+      "docs": [
+        "Anyone can call this at any time: it fails unless the vault covers the worst case while open, or everything still owed once final."
+      ],
+      "discriminator": [
+        143,
+        80,
+        66,
+        232,
+        187,
+        126,
+        101,
+        195
+      ],
+      "accounts": [
+        {
+          "name": "market"
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "claim",
       "discriminator": [
         62,
@@ -198,6 +241,9 @@
     },
     {
       "name": "create_market",
+      "docs": [
+        "Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds."
+      ],
       "discriminator": [
         103,
         226,
@@ -232,6 +278,31 @@
               }
             ]
           }
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.symbol",
+                "account": "AssetConfig"
+              }
+            ]
+          }
+        },
+        {
+          "name": "kernel"
         },
         {
           "name": "market",
@@ -299,12 +370,12 @@
       ],
       "args": [
         {
-          "name": "p",
-          "type": {
-            "defined": {
-              "name": "MarketParams"
-            }
-          }
+          "name": "epoch_idx",
+          "type": "u8"
+        },
+        {
+          "name": "sigma",
+          "type": "u64"
         }
       ]
     },
@@ -501,6 +572,127 @@
       "args": []
     },
     {
+      "name": "finalize_kernel",
+      "docs": [
+        "Check the table is a valid loss function and freeze it for good. Fit statistics are recorded for anyone who wants to audit it."
+      ],
+      "discriminator": [
+        67,
+        182,
+        126,
+        132,
+        2,
+        199,
+        118,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "kernel",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "samples",
+          "type": "u64"
+        },
+        {
+          "name": "std_milli",
+          "type": "u32"
+        },
+        {
+          "name": "kurt_milli",
+          "type": "u32"
+        },
+        {
+          "name": "fit_ts",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "init_kernel",
+      "docs": [
+        "Start a pricing table. The client creates the account (program-owned, 8 + size_of::<Kernel>() bytes, zeroed) in the same transaction."
+      ],
+      "discriminator": [
+        59,
+        84,
+        157,
+        49,
+        215,
+        26,
+        51,
+        63
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "kernel",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "asset",
+          "type": {
+            "array": [
+              "u8",
+              8
+            ]
+          }
+        },
+        {
+          "name": "horizon_hours",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "initialize",
       "discriminator": [
         175,
@@ -596,6 +788,22 @@
         {
           "name": "surcharge_max_bps",
           "type": "u16"
+        },
+        {
+          "name": "max_age_secs",
+          "type": "u32"
+        },
+        {
+          "name": "max_conf_bps",
+          "type": "u32"
+        },
+        {
+          "name": "void_grace_secs",
+          "type": "u32"
+        },
+        {
+          "name": "claim_deadline_secs",
+          "type": "u32"
         }
       ]
     },
@@ -638,6 +846,9 @@
         {
           "name": "market",
           "writable": true
+        },
+        {
+          "name": "kernel"
         },
         {
           "name": "vault",
@@ -855,6 +1066,120 @@
       ]
     },
     {
+      "name": "set_asset",
+      "docs": [
+        "Define or update an asset: its feeds and, for each epoch, the pricing table and every limit a market must respect.",
+        "Markets copy these values when created, so an update never changes a market that already exists."
+      ],
+      "discriminator": [
+        243,
+        216,
+        48,
+        30,
+        63,
+        58,
+        91,
+        239
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "symbol"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "symbol",
+          "type": {
+            "array": [
+              "u8",
+              8
+            ]
+          }
+        },
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "feed_id_a",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "feed_id_b",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "epochs",
+          "type": {
+            "array": [
+              {
+                "defined": {
+                  "name": "EpochCfg"
+                }
+              },
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "set_paused",
       "discriminator": [
         91,
@@ -1024,9 +1349,78 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "write_kernel",
+      "docs": [
+        "Append points to a pricing table, in order. Anyone can read the result; only the admin can write, and only before it is finalised."
+      ],
+      "discriminator": [
+        182,
+        110,
+        104,
+        16,
+        225,
+        5,
+        237,
+        126
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "kernel",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "values",
+          "type": {
+            "vec": "i64"
+          }
+        }
+      ]
     }
   ],
   "accounts": [
+    {
+      "name": "AssetConfig",
+      "discriminator": [
+        57,
+        112,
+        247,
+        166,
+        247,
+        64,
+        140,
+        23
+      ]
+    },
     {
       "name": "Config",
       "discriminator": [
@@ -1051,6 +1445,19 @@
         12,
         178,
         23
+      ]
+    },
+    {
+      "name": "Kernel",
+      "discriminator": [
+        129,
+        229,
+        155,
+        177,
+        91,
+        9,
+        63,
+        148
       ]
     },
     {
@@ -1105,6 +1512,19 @@
         117,
         101,
         121
+      ]
+    },
+    {
+      "name": "Solvency",
+      "discriminator": [
+        229,
+        24,
+        148,
+        213,
+        5,
+        91,
+        56,
+        98
       ]
     }
   ],
@@ -1221,11 +1641,107 @@
     },
     {
       "code": 6022,
+      "name": "KernelNotFinal",
+      "msg": "The pricing table is not finalised"
+    },
+    {
+      "code": 6023,
+      "name": "KernelFinal",
+      "msg": "The pricing table is already finalised"
+    },
+    {
+      "code": 6024,
+      "name": "KernelInvalid",
+      "msg": "The pricing table is not a valid loss function"
+    },
+    {
+      "code": 6025,
+      "name": "KernelMismatch",
+      "msg": "The pricing table does not match this market"
+    },
+    {
+      "code": 6026,
+      "name": "SigmaOutOfBounds",
+      "msg": "Volatility is outside the bounds set for this epoch"
+    },
+    {
+      "code": 6027,
+      "name": "EpochDisabled",
+      "msg": "This epoch is not enabled for the asset"
+    },
+    {
+      "code": 6028,
+      "name": "BadAsset",
+      "msg": "Asset configuration does not match"
+    },
+    {
+      "code": 6029,
+      "name": "Insolvent",
+      "msg": "The vault does not cover the amount owed"
+    },
+    {
+      "code": 6030,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
     }
   ],
   "types": [
+    {
+      "name": "AssetConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "symbol",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "feed_id_a",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "feed_id_b",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "epochs",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "EpochCfg"
+                  }
+                },
+                4
+              ]
+            }
+          }
+        ]
+      }
+    },
     {
       "name": "Config",
       "type": {
@@ -1266,6 +1782,85 @@
           {
             "name": "next_market_id",
             "type": "u64"
+          },
+          {
+            "name": "max_age_secs",
+            "type": "u32"
+          },
+          {
+            "name": "max_conf_bps",
+            "type": "u32"
+          },
+          {
+            "name": "void_grace_secs",
+            "type": "u32"
+          },
+          {
+            "name": "claim_deadline_secs",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EpochCfg",
+      "docs": [
+        "One epoch of an asset (for example 4 hours): the pricing table and every limit a market of that epoch must respect."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "enabled",
+            "type": "bool"
+          },
+          {
+            "name": "kernel",
+            "type": "pubkey"
+          },
+          {
+            "name": "horizon_hours",
+            "type": "u32"
+          },
+          {
+            "name": "duration_secs",
+            "type": "u32"
+          },
+          {
+            "name": "entry_secs",
+            "type": "u32"
+          },
+          {
+            "name": "settle_window_secs",
+            "type": "u32"
+          },
+          {
+            "name": "n_slots",
+            "type": "u8"
+          },
+          {
+            "name": "min_samples",
+            "type": "u8"
+          },
+          {
+            "name": "long_adj_bps",
+            "type": "i16"
+          },
+          {
+            "name": "short_adj_bps",
+            "type": "i16"
+          },
+          {
+            "name": "sigma_min",
+            "type": "u64"
+          },
+          {
+            "name": "sigma_max",
+            "type": "u64"
+          },
+          {
+            "name": "smax",
+            "type": "u64"
           }
         ]
       }
@@ -1278,6 +1873,77 @@
           {
             "name": "last_claim",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Kernel",
+      "docs": [
+        "A pricing table as data. Created by the client with the right size and owner, then filled in chunks and finalised.",
+        "Finalising validates the table and freezes it; a refit is a new Kernel account and a pointer change in the asset config."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": {
+              "array": [
+                "i64",
+                2049
+              ]
+            }
+          },
+          {
+            "name": "samples",
+            "type": "u64"
+          },
+          {
+            "name": "fit_ts",
+            "type": "i64"
+          },
+          {
+            "name": "std_milli",
+            "type": "u32"
+          },
+          {
+            "name": "kurt_milli",
+            "type": "u32"
+          },
+          {
+            "name": "horizon_hours",
+            "type": "u32"
+          },
+          {
+            "name": "written",
+            "type": "u32"
+          },
+          {
+            "name": "asset",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "finalised",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                7
+              ]
+            }
           }
         ]
       }
@@ -1425,8 +2091,8 @@
             }
           },
           {
-            "name": "kernel_id",
-            "type": "u8"
+            "name": "kernel",
+            "type": "pubkey"
           },
           {
             "name": "kind",
@@ -1455,95 +2121,10 @@
           {
             "name": "bump",
             "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "MarketParams",
-      "type": {
-        "kind": "struct",
-        "fields": [
+          },
           {
-            "name": "kind",
+            "name": "_pad",
             "type": "u8"
-          },
-          {
-            "name": "kernel_id",
-            "type": "u8"
-          },
-          {
-            "name": "feed_id_a",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "feed_id_b",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          },
-          {
-            "name": "entry_secs",
-            "type": "i64"
-          },
-          {
-            "name": "duration_secs",
-            "type": "i64"
-          },
-          {
-            "name": "sigma",
-            "type": "u64"
-          },
-          {
-            "name": "smax",
-            "type": "u64"
-          },
-          {
-            "name": "settle_window_secs",
-            "docs": [
-              "Production values: window 600, 5 slots (one every 120 s), at least 3 filled, void grace 1800, max age 20, max confidence 50 bp."
-            ],
-            "type": "u32"
-          },
-          {
-            "name": "n_slots",
-            "type": "u8"
-          },
-          {
-            "name": "min_samples",
-            "type": "u8"
-          },
-          {
-            "name": "void_grace_secs",
-            "type": "u32"
-          },
-          {
-            "name": "max_age_secs",
-            "type": "u32"
-          },
-          {
-            "name": "max_conf_bps",
-            "type": "u32"
-          },
-          {
-            "name": "claim_deadline_secs",
-            "type": "u32"
-          },
-          {
-            "name": "long_adj_bps",
-            "type": "i16"
-          },
-          {
-            "name": "short_adj_bps",
-            "type": "i16"
           }
         ]
       }
@@ -1659,6 +2240,30 @@
           },
           {
             "name": "spot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Solvency",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "state",
+            "type": "u8"
+          },
+          {
+            "name": "held",
+            "type": "u64"
+          },
+          {
+            "name": "required",
             "type": "u64"
           }
         ]

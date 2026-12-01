@@ -1,6 +1,5 @@
 // Exact integer port of the program's pricing and admission arithmetic (programs/wickless/src/math.rs and open_position).
 // Same formulas, same rounding, so a quote equals the premium the program charges for the same state.
-import { KERNELS } from "./kernels";
 
 export const SC = 1_000_000_000_000n;
 export const GRID = 65;
@@ -29,7 +28,7 @@ export function contrib(ia: number, ib: number, units: bigint, short: boolean, k
 }
 
 export interface MarketState {
-  gridLo: bigint; gridHi: bigint; sigma: bigint; refPrice: bigint; openTs: bigint; expiryTs: bigint; kernelId: number;
+  gridLo: bigint; gridHi: bigint; sigma: bigint; refPrice: bigint; openTs: bigint; expiryTs: bigint; table: bigint[];
   smax: bigint; liab: bigint[]; longAdjBps?: bigint; shortAdjBps?: bigint;
 }
 export interface FeeConfig { baseFeeBps: bigint; surchargeMaxBps: bigint }
@@ -47,7 +46,7 @@ export function quote(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint,
   const sqrtSc = isqrt(remSc * SC);
   const sPrice = (((spot * m.sigma) / SC) * sqrtSc) / SC;
   if (sPrice <= 0n) return fail("BadParams");
-  const t = KERNELS[m.kernelId];
+  const t = m.table;
   const a = nodePrice(m.gridLo, m.gridHi, ia), b = nodePrice(m.gridLo, m.gridHi, ib);
   const pLong = rangePrice(t, spot, sPrice, a, b);
   const pSide = short ? SC - pLong : pLong;

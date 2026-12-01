@@ -1,5 +1,4 @@
 //! Fixed-point pricing and ladder arithmetic. Prices and probabilities are i128 scaled by SC = 1e12; money is u64 micro-USDC.
-use crate::kernel_data::*;
 
 pub const SC: i128 = 1_000_000_000_000;
 pub const GRID: usize = 65;
@@ -7,17 +6,17 @@ pub const INTERVALS: usize = GRID - 1;
 const DMAX: i128 = 8;
 const TABLE_N: i128 = 2048;
 
-/// Kernel ids: 0 pooled 24h, 1 pair 24h, 2 pooled 4h, 3 pooled 3d; then own tables per launch asset (4h, 24h, 3d):
-/// SOL 4-6, BTC 7-9, ETH 10-12, DOGE 13-15.
-pub const KERNEL_COUNT: u8 = 16;
+/// Number of points in a pricing table: d in [-8, 8] in steps of 1/128.
+pub const KERNEL_LEN: usize = 2049;
 
-pub fn kernel(id: u8) -> Option<&'static [i64; 2049]> {
-    Some(match id {
-        0 => &SINGLE_24H, 1 => &PAIR_24H, 2 => &SINGLE_4H, 3 => &SINGLE_3D,
-        4 => &SOL_4H, 5 => &SOL_24H, 6 => &SOL_3D, 7 => &BTC_4H, 8 => &BTC_24H, 9 => &BTC_3D,
-        10 => &ETH_4H, 11 => &ETH_24H, 12 => &ETH_3D, 13 => &DOGE_4H, 14 => &DOGE_24H, 15 => &DOGE_3D,
-        _ => return None,
-    })
+/// A table is a loss function L(d) = E[(z + d)+] of a mean-zero distribution: non-decreasing, convex, ~0 on the left, ~d on the right.
+pub fn validate_kernel(t: &[i64; KERNEL_LEN]) -> bool {
+    if t[0] < 0 || t[0] >= 100_000_000_000 { return false; }                              // below 0.1
+    if (t[2048] - 8_000_000_000_000).abs() >= 300_000_000_000 { return false; }           // L(8) near 8
+    if t[1024] <= 100_000_000_000 || t[1024] >= 1_000_000_000_000 { return false; }       // L(0) = E[z+] between 0.1 and 1
+    for k in 0..2048 { if t[k + 1] < t[k] { return false; } }
+    for k in 1..2048 { if t[k + 1] - t[k] < t[k] - t[k - 1] - 2 { return false; } }       // convex up to rounding
+    true
 }
 
 /// L(d) = E[(z + d)+], d scaled SC, linear interpolation in the table. Beyond the table L(d) ~ max(d, 0).

@@ -24,5 +24,13 @@ pub enum WickError {
     #[msg("Position is below the minimum size of 1 USDC")] TooSmall,
     #[msg("The claim period for this market has ended")] ClaimExpired,
     #[msg("The vault must be empty before the market can be closed")] VaultNotEmpty,
+    #[msg("The pricing table is not finalised")] KernelNotFinal,
+    #[msg("The pricing table is already finalised")] KernelFinal,
+    #[msg("The pricing table is not a valid loss function")] KernelInvalid,
+    #[msg("The pricing table does not match this market")] KernelMismatch,
+    #[msg("Volatility is outside the bounds set for this epoch")] SigmaOutOfBounds,
+    #[msg("This epoch is not enabled for the asset")] EpochDisabled,
+    #[msg("Asset configuration does not match")] BadAsset,
+    #[msg("The vault does not cover the amount owed")] Insolvent,
     #[msg("Arithmetic overflow")] Overflow,
 }

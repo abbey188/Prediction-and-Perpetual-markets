@@ -50,7 +50,7 @@ export default function Home() {
     const q = quote(m, CFG, spot, now, PREVIEW_VAULT, a, b, units, short);
     const sPrice = (((spot * m.sigma) / SC)); // sd of the epoch outcome in price
     const floorP = nodePrice(m.gridLo, m.gridHi, a), capP = nodePrice(m.gridLo, m.gridHi, b);
-    const pFloor = probAbove(m.kernelId, spot, sPrice, floorP), pCap = probAbove(m.kernelId, spot, sPrice, capP);
+    const pFloor = probAbove(m.table, spot, sPrice, floorP), pCap = probAbove(m.table, spot, sPrice, capP);
     const columns = Array.from({ length: 22 }, (_, c) => nodeWeights(m, spot, 0.04 + (0.96 * (c + 1)) / 22));
     return { m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
   }, [data, epoch, lens, leverage, stake, short, ia, ib]);

@@ -5,7 +5,6 @@ use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 
 pub mod errors;
-pub mod kernel_data;
 pub mod math;
 pub mod oracle;
 pub mod state;
@@ -23,6 +22,8 @@ const SETTLE_GRACE_SECS: i64 = 90;      // with slots still empty, wait this lon
 const PAIR_SKEW_SECS: i64 = 5;
 const FAUCET_AMOUNT: u64 = 1_000_000_000; // 1,000 test USDC
 const FAUCET_COOLDOWN_SECS: i64 = 6 * 3600;
+const WRITE_CHUNK: usize = 100;          // table points per write_kernel call
+const POOLED: [u8; 8] = *b"POOLED\0\0";
 
 fn market_seeds<'a>(id: &'a [u8; 8], bump: &'a [u8; 1]) -> [&'a [u8]; 3] { [b"market", id, bump] }
 
@@ -30,11 +31,15 @@ fn market_seeds<'a>(id: &'a [u8; 8], bump: &'a [u8; 1]) -> [&'a [u8]; 3] { [b"ma
 pub mod wickless {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>, keeper: Pubkey, base_fee_bps: u16, surcharge_max_bps: u16) -> Result<()> {
+    pub fn initialize(ctx: Context<Initialize>, keeper: Pubkey, base_fee_bps: u16, surcharge_max_bps: u16,
+                      max_age_secs: u32, max_conf_bps: u32, void_grace_secs: u32, claim_deadline_secs: u32) -> Result<()> {
+        require!(base_fee_bps <= 1000 && surcharge_max_bps <= 1000 && max_age_secs >= 5 && max_age_secs <= 3600
+            && max_conf_bps >= 1 && max_conf_bps <= 500 && void_grace_secs >= 30 && claim_deadline_secs >= 60, WickError::BadParams);
         let c = &mut ctx.accounts.config;
         c.admin = ctx.accounts.admin.key(); c.keeper = keeper; c.usdc_mint = ctx.accounts.usdc_mint.key();
         c.base_fee_bps = base_fee_bps; c.surcharge_max_bps = surcharge_max_bps; c.paused = false;
         c.bump = ctx.bumps.config; c.mint_auth_bump = ctx.bumps.mint_authority; c.next_market_id = 0;
+        c.max_age_secs = max_age_secs; c.max_conf_bps = max_conf_bps; c.void_grace_secs = void_grace_secs; c.claim_deadline_secs = claim_deadline_secs;
         Ok(())
     }
 
@@ -52,35 +57,88 @@ pub mod wickless {
             MintTo { mint: ctx.accounts.usdc_mint.to_account_info(), to: ctx.accounts.user_usdc.to_account_info(), authority: ctx.accounts.mint_authority.to_account_info() }, &[seeds]), FAUCET_AMOUNT)
     }
 
-    pub fn create_market(ctx: Context<CreateMarket>, p: MarketParams) -> Result<()> {
+    /// Start a pricing table. The client creates the account (program-owned, 8 + size_of::<Kernel>() bytes, zeroed) in the same transaction.
+    pub fn init_kernel(ctx: Context<InitKernel>, asset: [u8; 8], horizon_hours: u32) -> Result<()> {
+        require!(horizon_hours >= 1 && horizon_hours <= 24 * 30, WickError::BadParams);
+        let mut k = ctx.accounts.kernel.load_init()?;
+        k.asset = asset; k.horizon_hours = horizon_hours; k.written = 0; k.finalised = 0;
+        Ok(())
+    }
+
+    /// Append points to a pricing table, in order. Anyone can read the result; only the admin can write, and only before it is finalised.
+    pub fn write_kernel(ctx: Context<WriteKernel>, offset: u32, values: Vec<i64>) -> Result<()> {
+        let mut k = ctx.accounts.kernel.load_mut()?;
+        require!(k.finalised == 0, WickError::KernelFinal);
+        require!(offset == k.written && !values.is_empty() && values.len() <= WRITE_CHUNK && offset as usize + values.len() <= KERNEL_LEN, WickError::BadParams);
+        let o = offset as usize;
+        k.table[o..o + values.len()].copy_from_slice(&values);
+        k.written += values.len() as u32;
+        Ok(())
+    }
+
+    /// Check the table is a valid loss function and freeze it for good. Fit statistics are recorded for anyone who wants to audit it.
+    pub fn finalize_kernel(ctx: Context<WriteKernel>, samples: u64, std_milli: u32, kurt_milli: u32, fit_ts: i64) -> Result<()> {
+        let mut k = ctx.accounts.kernel.load_mut()?;
+        require!(k.finalised == 0, WickError::KernelFinal);
+        require!(k.written as usize == KERNEL_LEN, WickError::KernelNotFinal);
+        require!(validate_kernel(&k.table), WickError::KernelInvalid);
+        k.samples = samples; k.std_milli = std_milli; k.kurt_milli = kurt_milli; k.fit_ts = fit_ts; k.finalised = 1;
+        Ok(())
+    }
+
+    /// Define or update an asset: its feeds and, for each epoch, the pricing table and every limit a market must respect.
+    /// Markets copy these values when created, so an update never changes a market that already exists.
+    pub fn set_asset(ctx: Context<SetAsset>, symbol: [u8; 8], kind: u8, feed_id_a: [u8; 32], feed_id_b: [u8; 32], epochs: [EpochCfg; 4]) -> Result<()> {
+        require!(kind <= 1 && feed_id_a != [0u8; 32] && (kind == 0 || feed_id_b != [0u8; 32]), WickError::BadParams);
+        for e in epochs.iter().filter(|e| e.enabled) {
+            require!(e.horizon_hours >= 1 && e.duration_secs > 0 && e.entry_secs > 0 && (e.entry_secs as u64) * 4 <= (e.duration_secs as u64) * 3
+                && e.n_slots >= 1 && (e.n_slots as usize) <= MAX_SAMPLES && e.min_samples >= 1 && e.min_samples <= e.n_slots
+                && e.settle_window_secs >= 10 * e.n_slots as u32 && e.settle_window_secs <= e.duration_secs
+                && e.long_adj_bps >= -200 && e.long_adj_bps <= 1000 && e.short_adj_bps >= -200 && e.short_adj_bps <= 1000
+                && e.sigma_min > 0 && e.sigma_min <= e.sigma_max && (e.sigma_max as i128) < SC / 2 && e.smax > 0, WickError::BadParams);
+        }
+        let a = &mut ctx.accounts.asset;
+        a.symbol = symbol; a.kind = kind; a.bump = ctx.bumps.asset; a.feed_id_a = feed_id_a; a.feed_id_b = feed_id_b; a.epochs = epochs;
+        Ok(())
+    }
+
+    /// Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds.
+    pub fn create_market(ctx: Context<CreateMarket>, epoch_idx: u8, sigma: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
         let who = ctx.accounts.authority.key();
         require!(who == cfg.admin || who == cfg.keeper, WickError::Unauthorized);
         require!(!cfg.paused, WickError::Paused);
-        require!(kernel(p.kernel_id).is_some() && p.kind <= 1 && p.duration_secs > 0 && p.entry_secs > 0 && p.entry_secs < p.duration_secs
-            && p.sigma > 0 && p.sigma < SC as u64 / 2 && p.smax > 0
-            && p.n_slots >= 1 && (p.n_slots as usize) <= MAX_SAMPLES && p.min_samples >= 1 && p.min_samples <= p.n_slots
-            && p.settle_window_secs >= 10 * p.n_slots as u32 && (p.settle_window_secs as i64) <= p.duration_secs
-            && p.entry_secs * 4 <= p.duration_secs * 3   // entry only while at least a quarter of the epoch is left (validated range)
-            && p.long_adj_bps >= -200 && p.long_adj_bps <= 1000 && p.short_adj_bps >= -200 && p.short_adj_bps <= 1000 && p.claim_deadline_secs >= 60 && p.void_grace_secs >= 30 && p.max_age_secs >= 5 && p.max_age_secs <= 3600 && p.max_conf_bps >= 1 && p.max_conf_bps <= 500, WickError::BadParams);
-        let max_age = p.max_age_secs as i64;
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &p.feed_id_a, now, max_age, p.max_conf_bps as u128)?;
-        let spot = if p.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &p.feed_id_b, now, max_age, p.max_conf_bps as u128)?;
+        let asset = &ctx.accounts.asset;
+        require!((epoch_idx as usize) < asset.epochs.len(), WickError::BadParams);
+        let e = asset.epochs[epoch_idx as usize];
+        require!(e.enabled, WickError::EpochDisabled);
+        require!(sigma >= e.sigma_min && sigma <= e.sigma_max, WickError::SigmaOutOfBounds);
+        {
+            let k = ctx.accounts.kernel.load()?;
+            require!(ctx.accounts.kernel.key() == e.kernel, WickError::KernelMismatch);
+            require!(k.finalised == 1, WickError::KernelNotFinal);
+            require!(k.horizon_hours == e.horizon_hours && (k.asset == asset.symbol || k.asset == POOLED), WickError::KernelMismatch);
+        }
+        let max_age = cfg.max_age_secs as i64;
+        let conf_bps = cfg.max_conf_bps as u128;
+        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &asset.feed_id_a, now, max_age, conf_bps)?;
+        let spot = if asset.kind == 1 {
+            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &asset.feed_id_b, now, max_age, conf_bps)?;
             oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
         } else { pa };
         // grid spans +/- 4 sd of the horizon return around the opening price, never below 5% of it
-        let half = (spot.price as u128) * (p.sigma as u128) * 4 / SC as u128;
+        let half = (spot.price as u128) * (sigma as u128) * 4 / SC as u128;
         let lo = (spot.price as u128).saturating_sub(half).max(spot.price as u128 / 20);
         let hi = spot.price as u128 + half;
         let mut m = ctx.accounts.market.load_init()?;
         m.id = cfg.next_market_id;
-        m.open_ts = now; m.entry_close_ts = now + p.entry_secs; m.expiry_ts = now + p.duration_secs;
-        m.ref_price = spot.price; m.sigma = p.sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = p.smax;
-        m.feed_id_a = p.feed_id_a; m.feed_id_b = p.feed_id_b; m.kernel_id = p.kernel_id; m.kind = p.kind;
-        m.settle_window_secs = p.settle_window_secs; m.void_grace_secs = p.void_grace_secs; m.max_conf_bps = p.max_conf_bps; m.claim_deadline_secs = p.claim_deadline_secs; m.long_adj_bps = p.long_adj_bps; m.short_adj_bps = p.short_adj_bps;
-        m.max_age_secs = p.max_age_secs; m.min_samples = p.min_samples; m.n_slots = p.n_slots;
+        m.open_ts = now; m.entry_close_ts = now + e.entry_secs as i64; m.expiry_ts = now + e.duration_secs as i64;
+        m.ref_price = spot.price; m.sigma = sigma; m.grid_lo = lo as u64; m.grid_hi = hi as u64; m.smax = e.smax;
+        m.feed_id_a = asset.feed_id_a; m.feed_id_b = asset.feed_id_b; m.kernel = ctx.accounts.kernel.key(); m.kind = asset.kind;
+        m.settle_window_secs = e.settle_window_secs; m.min_samples = e.min_samples; m.n_slots = e.n_slots;
+        m.long_adj_bps = e.long_adj_bps; m.short_adj_bps = e.short_adj_bps;
+        m.void_grace_secs = cfg.void_grace_secs; m.max_conf_bps = cfg.max_conf_bps; m.claim_deadline_secs = cfg.claim_deadline_secs; m.max_age_secs = cfg.max_age_secs;
         m.state = STATE_OPEN; m.bump = ctx.bumps.market;
         cfg.next_market_id += 1;
         Ok(())
@@ -112,12 +170,15 @@ pub mod wickless {
         let sqrt_sc = isqrt(rem_sc * SC as u128);
         let s_price = (spot.price as u128) * (m.sigma as u128) / SC as u128 * sqrt_sc / SC as u128;
         require!(s_price > 0, WickError::BadParams);
-        let t = kernel(m.kernel_id).ok_or(WickError::BadParams)?;
+        require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
+        let kern = ctx.accounts.kernel.load()?;
+        let t = &kern.table;
         let (a, b) = (node_price(m.grid_lo, m.grid_hi, ia as usize), node_price(m.grid_lo, m.grid_hi, ib as usize));
         let p_long = range_price(t, spot.price as i128, s_price as i128, a as i128, b as i128);
         let p_side = if short { SC - p_long } else { p_long };
         require!(p_side >= SC / 4 && p_side <= SC, WickError::PayoutCap);
         let fair = ceil_div((p_side as u128) * (units as u128), SC as u128);
+        drop(kern);
 
         // 2. admission: netted worst case and per-interval slope cap, streaming over the ladder
         let c = Contrib::new(ia, ib, units, short);
@@ -245,6 +306,22 @@ pub mod wickless {
         Ok(())
     }
 
+    /// Anyone can call this at any time: it fails unless the vault covers the worst case while open, or everything still owed once final.
+    pub fn check_solvency(ctx: Context<CheckSolvency>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let m = ctx.accounts.market.load()?;
+        let held = ctx.accounts.vault.amount;
+        let required = match m.state {
+            STATE_OPEN => m.liab.iter().copied().max().unwrap_or(0),
+            _ if now >= m.expiry_ts + m.claim_deadline_secs as i64 => 0, // claims are closed
+            STATE_SETTLED => m.owed.saturating_sub(m.claimed_total),
+            _ => m.premium_total.saturating_sub(m.refunded_total),
+        };
+        emit!(Solvency { market: ctx.accounts.market.key(), state: m.state, held, required });
+        require!(held >= required, WickError::Insolvent);
+        Ok(())
+    }
+
     /// Close a finished market whose vault is empty and return the rent of the market and its vault to the admin.
     pub fn close_market(ctx: Context<CloseMarket>) -> Result<()> {
         let m = ctx.accounts.market.load()?;
@@ -259,15 +336,8 @@ pub mod wickless {
 }
 
 #[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64 }
+#[event] pub struct Solvency { pub market: Pubkey, pub state: u8, pub held: u64, pub required: u64 }
 #[event] pub struct MarketSettled { pub market: Pubkey, pub price: u64, pub owed: u64, pub samples: u8 }
-
-#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
-pub struct MarketParams {
-    pub kind: u8, pub kernel_id: u8, pub feed_id_a: [u8; 32], pub feed_id_b: [u8; 32],
-    pub entry_secs: i64, pub duration_secs: i64, pub sigma: u64, pub smax: u64,
-    /// Production values: window 600, 5 slots (one every 120 s), at least 3 filled, void grace 1800, max age 20, max confidence 50 bp.
-    pub settle_window_secs: u32, pub n_slots: u8, pub min_samples: u8, pub void_grace_secs: u32, pub max_age_secs: u32, pub max_conf_bps: u32, pub claim_deadline_secs: u32, pub long_adj_bps: i16, pub short_adj_bps: i16,
-}
 
 #[derive(Accounts)]
 pub struct Initialize<'info> {
@@ -304,6 +374,8 @@ pub struct Faucet<'info> {
 pub struct CreateMarket<'info> {
     #[account(mut)] pub authority: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [b"asset", asset.symbol.as_ref()], bump = asset.bump)] pub asset: Box<Account<'info, AssetConfig>>,
+    pub kernel: AccountLoader<'info, Kernel>,
     #[account(init, payer = authority, space = 8 + core::mem::size_of::<Market>(), seeds = [b"market", config.next_market_id.to_le_bytes().as_ref()], bump)] pub market: AccountLoader<'info, Market>,
     #[account(init, payer = authority, token::mint = usdc_mint, token::authority = market, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
     #[account(address = config.usdc_mint)] pub usdc_mint: Box<Account<'info, Mint>>,
@@ -331,6 +403,7 @@ pub struct OpenPosition<'info> {
     #[account(mut)] pub user: Signer<'info>,
     #[account(seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
     #[account(mut)] pub market: AccountLoader<'info, Market>,
+    pub kernel: AccountLoader<'info, Kernel>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
     #[account(init, payer = user, space = 8 + Position::INIT_SPACE, seeds = [b"pos", market.key().as_ref(), user.key().as_ref(), nonce.to_le_bytes().as_ref()], bump)] pub position: Box<Account<'info, Position>>,
@@ -394,4 +467,33 @@ pub struct Sweep<'info> {
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct InitKernel<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(zero)] pub kernel: AccountLoader<'info, Kernel>,
+}
+
+#[derive(Accounts)]
+pub struct WriteKernel<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut)] pub kernel: AccountLoader<'info, Kernel>,
+}
+
+#[derive(Accounts)]
+#[instruction(symbol: [u8; 8])]
+pub struct SetAsset<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = admin, space = 8 + AssetConfig::INIT_SPACE, seeds = [b"asset", symbol.as_ref()], bump)] pub asset: Account<'info, AssetConfig>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CheckSolvency<'info> {
+    pub market: AccountLoader<'info, Market>,
+    #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
 }

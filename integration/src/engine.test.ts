@@ -1,10 +1,11 @@
 // Tests of the app's pricing engine (exact integer port of the program) and the perp-style mapping. No chain needed.
 import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID } from "../../app/src/lib/engine/quote.js";
 import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
+import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { check, summary } from "./util.js";
 
 const spot = 100n * SC;
-const m: MarketState = { gridLo: 60n * SC, gridHi: 140n * SC, sigma: 50_000_000_000n, refPrice: spot, openTs: 1_000n, expiryTs: 87_400n, kernelId: 0, smax: 10n ** 15n, liab: Array(GRID).fill(0n) };
+const m: MarketState = { gridLo: 60n * SC, gridHi: 140n * SC, sigma: 50_000_000_000n, refPrice: spot, openTs: 1_000n, expiryTs: 87_400n, table: KERNELS[0], smax: 10n ** 15n, liab: Array(GRID).fill(0n) };
 const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n };
 const vault = 5_000_000_000n, now = 1_100n;
 
