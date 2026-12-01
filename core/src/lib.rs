@@ -10,6 +10,10 @@
 pub mod table_design;
 pub mod table_empirical;
 pub mod table_normal;
+pub mod table_pair24;
+pub mod table_pair24_design;
+pub mod table_single4;
+pub mod table_single4_design;
 
 pub const SC: i128 = 1_000_000_000_000;
 pub const GRID: usize = 65;
@@ -21,9 +25,15 @@ pub const MICRO: i128 = 1_000_000; // USDC has 6 decimals; SC / MICRO = 1e6
 pub struct Kernel { loss: &'static [i64], n: i128, dmax: i128 }
 pub const EMPIRICAL: Kernel = Kernel { loss: &table_empirical::LOSS, n: table_empirical::N as i128, dmax: table_empirical::DMAX };
 pub const DESIGN: Kernel = Kernel { loss: &table_design::LOSS, n: table_design::N as i128, dmax: table_design::DMAX };
+pub const PAIR_24H: Kernel = Kernel { loss: &table_pair24::LOSS, n: table_pair24::N as i128, dmax: table_pair24::DMAX };
+pub const PAIR_24H_DESIGN: Kernel = Kernel { loss: &table_pair24_design::LOSS, n: table_pair24_design::N as i128, dmax: table_pair24_design::DMAX };
+pub const SINGLE_4H: Kernel = Kernel { loss: &table_single4::LOSS, n: table_single4::N as i128, dmax: table_single4::DMAX };
+pub const SINGLE_4H_DESIGN: Kernel = Kernel { loss: &table_single4_design::LOSS, n: table_single4_design::N as i128, dmax: table_single4_design::DMAX };
 pub const NORMAL: Kernel = Kernel { loss: &table_normal::LOSS, n: table_normal::N as i128, dmax: table_normal::DMAX };
 
 impl Kernel {
+    /// Kernel id stored in a market: 0 single-token 24h, 1 token/SOL pair 24h, 2 single-token 4h.
+    pub fn by_id(id: u8) -> Option<Kernel> { match id { 0 => Some(EMPIRICAL), 1 => Some(PAIR_24H), 2 => Some(SINGLE_4H), _ => None } }
     pub fn loss(&self, d: i128) -> i128 {
         let dm = self.dmax * SC;
         if d <= -dm { return self.loss[0] as i128; }

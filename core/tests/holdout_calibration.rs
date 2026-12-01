@@ -1,8 +1,9 @@
-//! Cross-language replication of the audit finding: on real held-out 1-day outcomes (after 1 Jul 2025) the Normal kernel
-//! misprices one-sided ranges and leaves a public shape-trading edge; a kernel fitted on the design period does not.
+//! Cross-language replication of the audit and heavy-test findings. On real held-out outcomes (after 1 Jul 2025) the Normal
+//! kernel misprices one-sided ranges and leaves a public shape-trading edge; kernels fitted on the design period do not.
+//! Singles (24h), token/SOL pairs (24h) and singles (4h) each have their own kernel.
 use wickless_core::*;
-fn load() -> Vec<(f64, f64)> {
-    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/hold.csv")).unwrap().lines()
+fn load(file: &str) -> Vec<(f64, f64)> {
+    std::fs::read_to_string(format!("{}/tests/{}", env!("CARGO_MANIFEST_DIR"), file)).unwrap().lines()
         .map(|l| { let mut it = l.split(','); (it.next().unwrap().parse().unwrap(), it.next().unwrap().parse().unwrap()) }).collect()
 }
 fn fx(v: f64) -> i128 { (v * SC as f64).round() as i128 }
@@ -28,12 +29,27 @@ fn shape_edge(k: &Kernel, d: &[(f64, f64)]) -> f64 {
     }
     sum / n * 100.0
 }
+fn report(name: &str, d: &[(f64, f64)], ks: &[(&str, &Kernel)]) -> Vec<(f64, f64)> {
+    let r: Vec<_> = ks.iter().map(|(_, k)| (mean_abs_err(k, d), shape_edge(k, d))).collect();
+    for ((n, _), (e, s)) in ks.iter().zip(&r) { println!("{name} ({} samples) {n:22} mean|err| {e:.2} pts, shape-trader edge {s:+.2}%", d.len()); }
+    r
+}
 #[test]
-fn design_fit_kernel_beats_normal_on_holdout() {
-    let d = load();
-    let (en, ed) = (mean_abs_err(&NORMAL, &d), mean_abs_err(&DESIGN, &d));
-    let (sn, sd) = (shape_edge(&NORMAL, &d), shape_edge(&DESIGN, &d));
-    println!("holdout {} samples: mean|err| normal {:.2} pts, design-fit {:.2} pts; shape-trader edge normal {:+.2}%, design-fit {:+.2}%", d.len(), en, ed, sn, sd);
-    assert!(en > 3.0 && ed < 0.6);
-    assert!(sn > 5.0 && sd.abs() < 1.0);
+fn singles_24h() {
+    let d = load("hold.csv"); let r = report("singles 24h", &d, &[("Normal", &NORMAL), ("design-fit", &DESIGN)]);
+    assert!(r[0].0 > 3.0 && r[1].0 < 0.6); assert!(r[0].1 > 5.0 && r[1].1.abs() < 1.0);
+}
+#[test]
+fn pairs_24h_need_their_own_kernel() {
+    let d = load("hold_pair24.csv"); let r = report("pairs 24h", &d, &[("Normal", &NORMAL), ("singles kernel", &DESIGN), ("pair design-fit", &PAIR_24H_DESIGN)]);
+    assert!(r[0].0 > 4.0 && r[0].1 > 8.0);
+    assert!(r[2].0 < 1.0 && r[2].1.abs() < 1.0);
+    assert!(r[1].0 > r[2].0 && r[1].1 > r[2].1, "the singles kernel must be worse on pairs");
+}
+#[test]
+fn singles_4h_need_their_own_kernel() {
+    let d = load("hold_single4.csv"); let r = report("singles 4h", &d, &[("Normal", &NORMAL), ("24h kernel", &DESIGN), ("4h design-fit", &SINGLE_4H_DESIGN)]);
+    assert!(r[0].0 > 4.0 && r[0].1 > 8.0);
+    assert!(r[2].0 < 0.6 && r[2].1.abs() < 1.2);
+    assert!(r[1].0 > r[2].0);
 }
