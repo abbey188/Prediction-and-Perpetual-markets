@@ -78,7 +78,7 @@ async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<
 }
 
 async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<typeof readDeployment>, markets: any[]) {
-  const t = now(); const cfg = await c.program.account.config.fetch(P.config);
+  const t = now();
   for (const spec of KEEP) {
     const [asset, idxS] = spec.split(":"); const idx = Number(idxS);
     const ac = await c.program.account.assetConfig.fetchNullable(P.asset(asset)); if (!ac || !ac.epochs[idx].enabled) continue;
@@ -88,6 +88,7 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
     const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);
     const sigma = Math.min(Math.max(await forecastSigma(asset, dur / 3600), Number(toBig(e.sigmaMin)) / 1e12), Number(toBig(e.sigmaMax)) / 1e12);
+    const cfg = await c.program.account.config.fetch(P.config);   // read fresh: an earlier create in this pass has taken the previous id
     const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
     const sig = await withPrices(c, feeds, stale ? "push" : "existing", async (get) => [
