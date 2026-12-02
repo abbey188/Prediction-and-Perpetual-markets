@@ -21,6 +21,9 @@ function fitStats(name: string) {
   return { samples: Number(m[1]), stdMilli: Math.round(Number(m[2]) * 1000), kurtMilli: Math.round(Number(m[3]) * 1000) };
 }
 
+// The horizon a table was fitted for, from its name (SOL_4H, SOL_24H, SOL_3D). Not endsWith("4H"): "24H" ends with it too.
+const tableHours = (name: string) => name.endsWith("_4H") ? 4 : name.endsWith("_24H") ? 24 : 72;
+
 async function main() {
   const c: Ctx = setup(); const { program, connection, kp } = c; const P = pdas(c.programId);
   const spent0 = await connection.getBalance(kp.publicKey);
@@ -44,7 +47,7 @@ async function main() {
   const rent = await connection.getMinimumBalanceForRentExemption(KSIZE);
   for (const [name, id] of Object.entries(KERNEL_IDS)) {
     if (dep.kernels[name] && (await connection.getAccountInfo(new PublicKey(dep.kernels[name])))) { log("table", name, "exists", dep.kernels[name]); continue; }
-    const kp2 = Keypair.generate(); const asset = name.split("_")[0]; const hours = name.endsWith("4H") ? 4 : name.endsWith("24H") ? 24 : 72;
+    const kp2 = Keypair.generate(); const asset = name.split("_")[0]; const hours = tableHours(name);
     await retry(() => program.methods.initKernel(sym(asset), hours).accountsPartial({ admin: kp.publicKey, config: P.config, kernel: kp2.publicKey })
       .preInstructions([SystemProgram.createAccount({ fromPubkey: kp.publicKey, newAccountPubkey: kp2.publicKey, lamports: rent, space: KSIZE, programId: c.programId })]).signers([kp2]).rpc());
     const t = KERNELS[id];
@@ -59,7 +62,7 @@ async function main() {
   for (const asset of ASSETS_TO_SETUP) {
     const mk = async (kernel: string, hours: number, duration: number, entry: number) => {
       const f = await forecastSigma(asset, hours);
-      return { enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: kernel.endsWith("4H") ? 4 : kernel.endsWith("24H") ? 24 : 72, durationSecs: duration, entrySecs: entry,
+      return { enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: tableHours(kernel), durationSecs: duration, entrySecs: entry,
         settleWindowSecs: 600, nSlots: 5, minSamples: 3, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(Math.round(f * 0.5 * 1e12)), sigmaMax: bn(Math.round(f * 2 * 1e12)), smax: bn(200_000_000_000) };
     };
     const epochs = [await mk(`${asset}_4H`, 4, 14400, 10800), await mk(`${asset}_4H`, 0.5, 1800, 1200), await mk(`${asset}_24H`, 24, 86400, 64800), await mk(`${asset}_3D`, 72, 259200, 194400)];

@@ -33,8 +33,22 @@ async function withPrices(c: Ctx, feeds: string[], mode: "existing" | "push" | {
   // updated shard accounts live at fixed addresses; posted ephemeral accounts are looked up through the builder
   await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await build(mode === "push" ? shard : (f: string) => get(f.startsWith("0x") ? f : "0x" + f))).map((instruction) => ({ instruction, signers: [] })));
   const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: 20_000 });
-  const sigs = await c.receiver.provider.sendAll(txs, { skipPreflight: true, commitment: "confirmed" } as any);
-  return sigs[sigs.length - 1] ?? sigs[0];
+  // Send in order and wait for each, so a failure names the real reason (the SDK's own sender hides it behind a versioned-transaction lookup error).
+  let last = "";
+  for (const { tx, signers } of txs) {
+    if (signers.length) tx.sign(signers);
+    const signed = await c.wallet.signTransaction(tx);
+    const sig = await c.connection.sendRawTransaction(signed.serialize(), { skipPreflight: true });
+    for (let i = 0; ; i++) {
+      const st = (await c.connection.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
+      if (st?.err) { const full = await c.connection.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => null); throw new Error(`transaction ${sig} failed: ${JSON.stringify(st.err)} ${(full?.meta?.logMessages ?? []).slice(-4).join(" | ")}`); }
+      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) break;
+      if (i > 60) throw new Error(`transaction ${sig} not confirmed in 60 s`);
+      await sleep(1000);
+    }
+    last = sig;
+  }
+  return last;
 }
 
 async function shardAgeSecs(c: Ctx, feed: string): Promise<number> {
