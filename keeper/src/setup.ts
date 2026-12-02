@@ -4,18 +4,24 @@ import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } 
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { readFileSync } from "node:fs";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
-import { Ctx, bn, forecastSigma, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
+import { Ctx, PAIRS, bn, forecastSigma, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
 
 // Table ids in app/src/lib/engine/kernels.ts: per asset, 4h then 24h then 3d.
 const FIRST_ID: Record<string, number> = { SOL: 4, BTC: 7, ETH: 10, DOGE: 13 };
-const ASSETS_TO_SETUP = (process.env.ASSETS ?? "SOL").split(",").map((s) => s.trim()).filter(Boolean);
-const KERNEL_IDS: Record<string, number> = Object.fromEntries(ASSETS_TO_SETUP.flatMap((a) => [[`${a}_4H`, FIRST_ID[a]], [`${a}_24H`, FIRST_ID[a] + 1], [`${a}_3D`, FIRST_ID[a] + 2]]));
+const ASSETS_TO_SETUP = (process.env.ASSETS ?? "SOL").split(",").map((s) => s.trim()).filter(Boolean).filter((a) => !PAIRS[a]);
+const PAIRS_TO_SETUP = (process.env.PAIR_ASSETS ?? "").split(",").map((s) => s.trim()).filter((a) => PAIRS[a]);
+const KERNEL_IDS: Record<string, number> = {
+  ...Object.fromEntries(ASSETS_TO_SETUP.flatMap((a) => [[`${a}_4H`, FIRST_ID[a]], [`${a}_24H`, FIRST_ID[a] + 1], [`${a}_3D`, FIRST_ID[a] + 2]])),
+  ...Object.fromEntries(PAIRS_TO_SETUP.flatMap((a) => [[`${a}_4H`, PAIRS[a].first], [`${a}_24H`, PAIRS[a].first + 1]])),   // pair tables: 4h and 24h only; 3 day pair markets stay off
+};
 const KSIZE = 8 + 16472;
 
 async function retry<T>(f: () => Promise<T>, tries = 5): Promise<T> {
   for (let i = 0; ; i++) { try { return await f(); } catch (e: any) { if (i >= tries - 1 || !/429|timed out|blockhash|fetch failed|Too Many/i.test(String(e?.message ?? e))) throw e; await sleep(1500 * (i + 1)); } }
 }
-function fitStats(name: string) {
+function fitStats(tableName: string) {
+  // pair tables are listed in the data file as ETH_BTC_4H while the on-chain asset symbol is ETHBTC
+  const [sym0, hz] = tableName.split("_"); const name = PAIRS[sym0] ? `${PAIRS[sym0].a}_${PAIRS[sym0].b}_${hz}` : tableName;
   const src = readFileSync(new URL("../../programs/wickless/tests/kernel_data.rs", import.meta.url), "utf8");
   const m = new RegExp(`// ${name}: (\\d+) samples, std ([\\d.]+), kurtosis ([\\d.]+)`).exec(src)!;
   return { samples: Number(m[1]), stdMilli: Math.round(Number(m[2]) * 1000), kurtMilli: Math.round(Number(m[3]) * 1000) };
@@ -69,6 +75,16 @@ async function main() {
     const sig = await retry(() => program.methods.setAsset(sym(asset), 0, hexBytes(FEEDS[asset]), hexBytes(FEEDS[asset]), epochs).accountsPartial({ admin: kp.publicKey, config: P.config, asset: P.asset(asset), systemProgram: SystemProgram.programId }).rpc());
     log(asset, "asset defined", sig);
     for (const [i, d] of [14400, 1800, 86400, 259200].entries()) dep.epochs[`${asset}:${i}`] = d;
+  }
+  // pair assets: a ratio of two feeds, 4h and 24h tables, the 30-minute test epoch on the 4h table, no 3 day epoch
+  for (const asset of PAIRS_TO_SETUP) {
+    const pr = PAIRS[asset];
+    const mk = async (kernel: string, hours: number, duration: number, entry: number) => { const f = await forecastSigma(asset, hours);
+      return { enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: tableHours(kernel), durationSecs: duration, entrySecs: entry, settleWindowSecs: 600, nSlots: 5, minSamples: 3, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(Math.round(f * 0.5 * 1e12)), sigmaMax: bn(Math.round(f * 2 * 1e12)), smax: bn(200_000_000_000) }; };
+    const off = { enabled: false, kernel: PublicKey.default, horizonHours: 0, durationSecs: 0, entrySecs: 0, settleWindowSecs: 0, nSlots: 0, minSamples: 0, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(0), sigmaMax: bn(0), smax: bn(0) };
+    const epochs = [await mk(`${asset}_4H`, 4, 14400, 10800), await mk(`${asset}_4H`, 0.5, 1800, 1200), await mk(`${asset}_24H`, 24, 86400, 64800), off];
+    const sig = await retry(() => program.methods.setAsset(sym(asset), 1, hexBytes(FEEDS[pr.a]), hexBytes(FEEDS[pr.b]), epochs).accountsPartial({ admin: kp.publicKey, config: P.config, asset: P.asset(asset), systemProgram: SystemProgram.programId }).rpc());
+    log(asset, "pair asset defined", sig); for (const [i, d] of [14400, 1800, 86400].entries()) dep.epochs[`${asset}:${i}`] = d;
   }
   writeDeployment(dep);
   const spent1 = await connection.getBalance(kp.publicKey);

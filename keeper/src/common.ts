@@ -21,6 +21,10 @@ export const FEEDS: Record<string, string> = {
   ETH: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
   DOGE: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c",
 };
+/** Pair assets: the ratio of two feeds. `product` is the Coinbase product used for the volatility forecast, `coeffKey` the HAR coefficient set, `first` the id of its 4h table (24h follows). */
+export const PAIRS: Record<string, { a: string; b: string; product: string; coeffKey: string; first: number }> = {
+  ETHBTC: { a: "ETH", b: "BTC", product: "ETH-BTC", coeffKey: "ETH/BTC", first: 20 },
+};
 export const sym = (s: string): number[] => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
 export const hexBytes = (h: string): number[] => Array.from(Buffer.from(h, "hex"));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -105,11 +109,12 @@ async function candles(product: string, hours: number): Promise<{ t: number; c: 
   return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([t, c]) => ({ t, c }));
 }
 export async function forecastSigma(asset: string, horizonHours: number): Promise<number> {
-  const cs = await candles(`${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
+  const pair = PAIRS[asset];
+  const cs = await candles(pair ? pair.product : `${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
   const lr = c.slice(1).map((x, i) => Math.log(x / c[i])); // lr[i] is the return into candle i+1
   const rv = (w: number) => lr.slice(-w).reduce((s, x) => s + x * x, 0) / w;
   const sd = (w: number) => { const x = lr.slice(-w); const m = x.reduce((s, y) => s + y, 0) / w; return Math.sqrt(Math.max(x.reduce((s, y) => s + y * y, 0) / w - m * m, 1e-14)); };
-  const coeffs = JSON.parse(readFileSync(new URL("../../tools/har_coeffs.json", import.meta.url), "utf8"))[asset]?.[String(horizonHours)];
+  const coeffs = JSON.parse(readFileSync(new URL("../../tools/har_coeffs.json", import.meta.url), "utf8"))[pair ? pair.coeffKey : asset]?.[String(horizonHours)];
   if (coeffs && n > 730) { const f = [1, Math.log(rv(24)), Math.log(rv(168)), Math.log(rv(720))]; const v = Math.exp(f.reduce((s, x, i) => s + x * coeffs.beta[i], 0)) * coeffs.smear; return Math.sqrt(v * horizonHours); }
   return Math.max(sd(168), sd(336), sd(720)) * Math.sqrt(horizonHours);
 }

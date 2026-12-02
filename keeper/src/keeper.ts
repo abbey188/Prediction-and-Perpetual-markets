@@ -97,7 +97,7 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const [asset, idxS] = spec.split(":"); const idx = Number(idxS);
     const ac = await c.program.account.assetConfig.fetchNullable(P.asset(asset)); if (!ac || !ac.epochs[idx].enabled) continue;
     const e = ac.epochs[idx]; const feedA = hex(ac.feedIdA); const dur = e.durationSecs as number;
-    const live = markets.some((mk) => mk.account.state === 0 && hex(mk.account.feedIdA) === feedA && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    const live = markets.some((mk) => mk.account.state === 0 && mk.account.kind === ac.kind && hex(mk.account.feedIdA) === feedA && (ac.kind === 0 || hex(mk.account.feedIdB) === hex(ac.feedIdB)) && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
     if (live) continue;
     const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
     const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);
@@ -113,17 +113,17 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
   }
 }
 
-const lastPush = new Map<string, number>();
-/** Trades read the sponsored Pyth price account, which Pyth refreshes only for some feeds on devnet. Refresh the feeds of markets that are open for entry. */
+let lastPush = 0;
+/** Trades read the sponsored Pyth price accounts, which Pyth refreshes only for some feeds on devnet. When any feed of a market open for entry is older than 30 s,
+ *  refresh them ALL in one batch: a pair market needs its two prices published within 5 s of each other, and one batch keeps every feed within about a second. */
 async function keepPricesFresh(c: Ctx, markets: any[]) {
   const t = now(); const feeds = new Set<string>();
   for (const mk of markets) { const m = mk.account; if (m.state === 0 && Number(m.entryCloseTs) > t) { feeds.add(hex(m.feedIdA)); if (m.kind === 1) feeds.add(hex(m.feedIdB)); } }
-  for (const f of feeds) {
-    if (t - (lastPush.get(f) ?? 0) < 25) continue;
-    if ((await shardAgeSecs(c, f)) <= 30) continue;
-    lastPush.set(f, t);
-    try { const sig = await withPrices(c, [f], "push", async () => []); record("push_price", f.slice(0, 8), sig); } catch (e: any) { log("price push failed:", String(e?.message ?? e).slice(0, 160)); }
-  }
+  if (!feeds.size || t - lastPush < 25) return;
+  const ages = await Promise.all([...feeds].map((f) => shardAgeSecs(c, f)));
+  if (Math.max(...ages) <= 30) return;
+  lastPush = t;
+  try { const sig = await withPrices(c, [...feeds], "push", async () => []); record("push_price", [...feeds].length + " feeds", sig); } catch (e: any) { log("price push failed:", String(e?.message ?? e).slice(0, 200)); }
 }
 
 async function pass(c: Ctx) {
