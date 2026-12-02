@@ -947,6 +947,149 @@
       ]
     },
     {
+      "name": "open_shape_position",
+      "docs": [
+        "A position with any payoff shape on the 65-node grid: g[k] / 255 of the units if the price settles at node k, linear between nodes."
+      ],
+      "discriminator": [
+        77,
+        40,
+        171,
+        177,
+        116,
+        231,
+        1,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "kernel"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "price_a"
+        },
+        {
+          "name": "price_b"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "shape",
+          "type": {
+            "array": [
+              "u8",
+              65
+            ]
+          }
+        },
+        {
+          "name": "units",
+          "type": "u64"
+        },
+        {
+          "name": "short",
+          "type": "bool"
+        },
+        {
+          "name": "max_cost",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "record_sample",
       "docs": [
         "Anyone may fill settlement slot `slot` with the first Pyth update published at or after the slot time. The proof (publish time at",
@@ -1176,6 +1319,61 @@
               4
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "set_fees",
+      "docs": [
+        "Tune the fee schedule (admin only, within fixed bounds). Markets read these when a position opens."
+      ],
+      "discriminator": [
+        137,
+        178,
+        49,
+        58,
+        0,
+        245,
+        242,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "base_fee_bps",
+          "type": "u16"
+        },
+        {
+          "name": "surcharge_max_bps",
+          "type": "u16"
+        },
+        {
+          "name": "inv_k_bps",
+          "type": "u32"
         }
       ]
     },
@@ -1681,6 +1879,11 @@
     },
     {
       "code": 6030,
+      "name": "BadShape",
+      "msg": "A shape must peak at 50% or more and vary by at least 25%"
+    },
+    {
+      "code": 6031,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
     }
@@ -1797,6 +2000,10 @@
           },
           {
             "name": "claim_deadline_secs",
+            "type": "u32"
+          },
+          {
+            "name": "inv_k_bps",
             "type": "u32"
           }
         ]
@@ -2197,6 +2404,19 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "shape",
+            "type": {
+              "array": [
+                "u8",
+                65
+              ]
+            }
           }
         ]
       }

@@ -61,6 +61,70 @@ impl Contrib {
     }
 }
 
+/// Anything that adds a liability to every node of the ladder.
+pub trait Ladder { fn at(&self, k: usize) -> u64; }
+impl Ladder for Contrib { #[inline] fn at(&self, k: usize) -> u64 { Contrib::at(self, k) } }
+
+/// A position whose payoff at node k is g[k] / 255 of the units (any shape on the same 65-node grid). Rounded up for longs, like ranges.
+#[derive(Clone, Copy)]
+pub struct ShapeContrib { g: [u8; GRID], units: u64, short: bool }
+impl ShapeContrib { pub fn new(g: &[u8; GRID], units: u64, short: bool) -> Self { ShapeContrib { g: *g, units, short } } }
+impl Ladder for ShapeContrib {
+    #[inline]
+    fn at(&self, k: usize) -> u64 {
+        let v = self.units as u128 * self.g[k] as u128;
+        if self.short { self.units - (v / 255) as u64 } else { ((v + 254) / 255) as u64 }
+    }
+}
+/// Either kind of position, so one admission path serves both.
+#[derive(Clone, Copy)]
+pub enum Contribution { Range(Contrib), Shape(ShapeContrib) }
+impl Ladder for Contribution {
+    #[inline]
+    fn at(&self, k: usize) -> u64 { match self { Contribution::Range(c) => c.at(k), Contribution::Shape(s) => s.at(k) } }
+}
+
+/// P(price ends above a point at distance d from the money) = the slope of the loss table there, d scaled SC.
+fn prob_above_sc(t: &[i64; 2049], d: i128) -> i64 {
+    let dm = DMAX * SC;
+    if d >= dm { return SC as i64; }
+    if d <= -dm { return 0; }
+    let j = (((d + dm) as i64 / (SC as i64 / 128)) as usize).min(2047);
+    ((t[j + 1] - t[j]) * 128).clamp(0, SC as i64)
+}
+
+/// Expected payoff of a shape per unit, scaled SC * 255: sum over grid cells of P(cell) * g, written as g0 + sum of P(price above cell edge k) * (g[k+1] - g[k]).
+/// Every cell edge sits half a grid step above its node; the distance to the edge moves by a fixed amount per cell, so one division gives all 64.
+pub fn shape_price_raw(t: &[i64; 2049], spot: u64, s_price: u64, lo: u64, hi: u64, g: &[u8; GRID]) -> i64 {
+    let s = (s_price as i128).max(1);
+    let edge0 = lo as i128 + (hi as i128 - lo as i128) / 128;
+    let d0 = (spot as i128 - edge0) * SC / s;
+    let delta = (hi as i128 - lo as i128) * SC / (64 * s);
+    let mut acc: i64 = g[0] as i64 * SC as i64;
+    for k in 0..INTERVALS {
+        let pa = prob_above_sc(t, d0 - delta * k as i128);
+        acc += pa * (g[k + 1] as i64 - g[k] as i64);
+    }
+    acc
+}
+/// Price of the shape per unit, scaled SC, in [0, SC].
+pub fn shape_price(t: &[i64; 2049], spot: u64, s_price: u64, lo: u64, hi: u64, g: &[u8; GRID]) -> i128 {
+    (shape_price_raw(t, spot, s_price, lo, hi, g) / 255).clamp(0, SC as i64) as i128
+}
+
+/// Payout of a shape position at settlement price x: the payoff is linear between nodes, like the ladder, rounded down.
+pub fn shape_payout(lo: u64, hi: u64, g: &[u8; GRID], units: u64, short: bool, x: u64) -> u64 {
+    let gx: i128 = if x <= lo { g[0] as i128 * SC } else if x >= hi { g[INTERVALS] as i128 * SC } else {
+        let step = (hi as u128 - lo as u128) / INTERVALS as u128;
+        let k = (((x as u128 - lo as u128) / step.max(1)) as usize).min(INTERVALS - 1);
+        let (xa, xb) = (node_price(lo, hi, k) as i128, node_price(lo, hi, k + 1) as i128);
+        let (ga, gb) = (g[k] as i128, g[k + 1] as i128);
+        (ga * SC + (gb - ga) * SC * (x as i128 - xa) / (xb - xa).max(1)).clamp(0, 255 * SC)
+    };
+    let f = if short { 255 * SC - gx } else { gx };
+    (units as u128 * f as u128 / (255 * SC) as u128) as u64
+}
+
 /// Payout in micro-USDC at settlement price x for a position on grid indices (ia, ib), rounded down.
 pub fn payout(lo: u64, hi: u64, ia: u8, ib: u8, units: u64, short: bool, x: u64) -> u64 {
     let (a, b) = (node_price(lo, hi, ia as usize), node_price(lo, hi, ib as usize));
@@ -85,7 +149,7 @@ pub fn owed_at(liab: &[u64; GRID], lo: u64, hi: u64, x: u64) -> u64 {
 }
 
 /// Streaming trial of adding a position to the ladder: returns (worst-case liability, slope cap respected). None on overflow.
-pub fn trial(liab: &[u64; GRID], c: &Contrib, cap: u128) -> Option<(u64, bool)> {
+pub fn trial<L: Ladder>(liab: &[u64; GRID], c: &L, cap: u128) -> Option<(u64, bool)> {
     let (mut worst, mut slope_ok, mut prev) = (0u64, true, 0u64);
     for k in 0..GRID {
         let v = liab[k].checked_add(c.at(k))?;

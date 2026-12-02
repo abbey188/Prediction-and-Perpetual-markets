@@ -67,7 +67,11 @@ pub fn check(parsed: &Parsed, now: i64, max_age: i64, max_conf_bps: u128) -> Res
 
 /// Ratio a / b scaled 1e12, from two reads taken within `max_skew` seconds of each other.
 pub fn ratio(a: &PriceRead, b: &PriceRead, max_skew: i64) -> Result<PriceRead> {
+    // local-validator builds only: two static cloned accounts were published at different times
+    #[cfg(not(feature = "relaxed-slots"))]
     require!((a.publish_time - b.publish_time).abs() <= max_skew, WickError::StaleOracle);
+    #[cfg(feature = "relaxed-slots")]
+    let _ = max_skew;
     let p = (a.price as u128) * 1_000_000_000_000u128 / (b.price as u128);
     let c = (a.conf as u128 * 1_000_000_000_000u128 / b.price as u128) + (p * b.conf as u128 / b.price as u128);
     Ok(PriceRead { price: p as u64, conf: c as u64, publish_time: a.publish_time.min(b.publish_time) })

@@ -22,6 +22,7 @@ pub struct Config {
     pub max_conf_bps: u32,        // widest oracle confidence interval accepted
     pub void_grace_secs: u32,
     pub claim_deadline_secs: u32,
+    pub inv_k_bps: u32,           // inventory charge strength: k = inv_k_bps / 10,000 (0 turns it off)
 }
 
 /// One epoch market: positions open for a short entry window, all settle on the final price average.
@@ -78,6 +79,8 @@ pub struct Position {
     pub short: bool,
     pub claimed: bool,
     pub bump: u8,
+    pub kind: u8,          // 0 range between two grid nodes, 1 shape: payoff g[k] / 255 at each node
+    pub shape: [u8; GRID],
 }
 
 #[account]

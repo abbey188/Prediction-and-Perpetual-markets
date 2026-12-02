@@ -32,5 +32,6 @@ pub enum WickError {
     #[msg("This epoch is not enabled for the asset")] EpochDisabled,
     #[msg("Asset configuration does not match")] BadAsset,
     #[msg("The vault does not cover the amount owed")] Insolvent,
+    #[msg("A shape must peak at 50% or more and vary by at least 25%")] BadShape,
     #[msg("Arithmetic overflow")] Overflow,
 }

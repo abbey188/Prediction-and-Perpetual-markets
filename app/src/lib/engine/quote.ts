@@ -31,15 +31,40 @@ export interface MarketState {
   gridLo: bigint; gridHi: bigint; sigma: bigint; refPrice: bigint; openTs: bigint; expiryTs: bigint; table: bigint[];
   smax: bigint; liab: bigint[]; longAdjBps?: bigint; shortAdjBps?: bigint;
 }
-export interface FeeConfig { baseFeeBps: bigint; surchargeMaxBps: bigint }
+export interface FeeConfig { baseFeeBps: bigint; surchargeMaxBps: bigint; invKBps?: bigint }
 export interface Quote {
   ok: boolean; reason?: string; pLong: bigint; pSide: bigint; fair: bigint; feeBps: bigint; premium: bigint; worst: bigint;
 }
 
-/** What open_position would charge, given the market, the live spot (scaled 1e12), the clock, and the vault balance (micro-USDC). */
-export function quote(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vaultBalance: bigint, ia: number, ib: number, units: bigint, short: boolean): Quote {
+// ---- shape positions: any payoff g[k] / 255 on the 65 nodes (exact port of shape_price_raw and ShapeContrib in the program)
+const probAboveSc = (t: bigint[], d: bigint): bigint => {
+  const dm = DMAX * SC;
+  if (d >= dm) return SC;
+  if (d <= -dm) return 0n;
+  let j = (d + dm) / (SC / 128n); if (j > 2047n) j = 2047n;
+  const v = (t[Number(j) + 1] - t[Number(j)]) * 128n;
+  return v < 0n ? 0n : v > SC ? SC : v;
+};
+export function shapePrice(t: bigint[], spot: bigint, sPrice: bigint, lo: bigint, hi: bigint, g: number[]): bigint {
+  const s = sPrice > 0n ? sPrice : 1n;
+  const edge0 = lo + (hi - lo) / 128n, d0 = ((spot - edge0) * SC) / s, delta = ((hi - lo) * SC) / (64n * s);
+  let acc = BigInt(g[0]) * SC;
+  for (let k = 0; k < INTERVALS; k++) acc += probAboveSc(t, d0 - delta * BigInt(k)) * BigInt(g[k + 1] - g[k]);
+  const p = acc / 255n;
+  return p < 0n ? 0n : p > SC ? SC : p;
+}
+export type Spec = { kind: "range"; ia: number; ib: number } | { kind: "shape"; g: number[] };
+export function contribAt(spec: Spec, units: bigint, short: boolean, k: number): bigint {
+  if (spec.kind === "range") return contrib(spec.ia, spec.ib, units, short, k);
+  const v = units * BigInt(spec.g[k]);
+  return short ? units - v / 255n : (v + 254n) / 255n;
+}
+
+/** What open_position (or open_shape_position) would charge, given the market, the live spot (scaled 1e12), the clock, and the vault balance (micro-USDC). */
+export function quoteSpec(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vaultBalance: bigint, spec: Spec, units: bigint, short: boolean): Quote {
   const fail = (reason: string): Quote => ({ ok: false, reason, pLong: 0n, pSide: 0n, fair: 0n, feeBps: 0n, premium: 0n, worst: 0n });
-  if (!(ia < ib && ib <= INTERVALS && ib - ia >= MIN_WIDTH)) return fail("BadRange");
+  if (spec.kind === "range") { if (!(spec.ia < spec.ib && spec.ib <= INTERVALS && spec.ib - spec.ia >= MIN_WIDTH)) return fail("BadRange"); }
+  else { const mx = Math.max(...spec.g), mn = Math.min(...spec.g); if (!(spec.g.length === GRID && mx >= 128 && mx - mn >= 64)) return fail("BadShape"); }
   if (units < 1_000_000n) return fail("TooSmall");
   if (now < m.openTs || now > m.expiryTs) return fail("NotOpen");
   const remSc = ((m.expiryTs - now) * SC) / (m.expiryTs - m.openTs);
@@ -47,20 +72,25 @@ export function quote(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint,
   const sPrice = (((spot * m.sigma) / SC) * sqrtSc) / SC;
   if (sPrice <= 0n) return fail("BadParams");
   const t = m.table;
-  const a = nodePrice(m.gridLo, m.gridHi, ia), b = nodePrice(m.gridLo, m.gridHi, ib);
-  const pLong = rangePrice(t, spot, sPrice, a, b);
+  const pLong = spec.kind === "range" ? rangePrice(t, spot, sPrice, nodePrice(m.gridLo, m.gridHi, spec.ia), nodePrice(m.gridLo, m.gridHi, spec.ib)) : shapePrice(t, spot, sPrice, m.gridLo, m.gridHi, spec.g);
   const pSide = short ? SC - pLong : pLong;
   if (pSide < SC / 4n || pSide > SC) return { ...fail("PayoutCap"), pLong, pSide };
   const fair = ceilDiv(pSide * units, SC);
-  let worst = 0n;
-  for (let k = 0; k < GRID; k++) { const v = m.liab[k] + contrib(ia, ib, units, short, k); if (v > worst) worst = v; }
+  let worstBefore = 0n, worst = 0n;
+  for (let k = 0; k < GRID; k++) { if (m.liab[k] > worstBefore) worstBefore = m.liab[k]; const v = m.liab[k] + contribAt(spec, units, short, k); if (v > worst) worst = v; }
   const utilBps = (() => { const u = (worst * 10_000n) / (vaultBalance + fair || 1n); return u > 10_000n ? 10_000n : u; })();
   const adj = short ? (m.shortAdjBps ?? 0n) : (m.longAdjBps ?? 0n);
   let feeBps = cfg.baseFeeBps + (cfg.surchargeMaxBps * utilBps * utilBps) / 100_000_000n + adj;
   if (feeBps < 0n) feeBps = 0n;
-  const premium = fair + ceilDiv(fair * feeBps, 10_000n);
+  const invK = cfg.invKBps ?? 0n;
+  const inv = invK > 0n && worst > worstBefore ? ceilDiv((worst - worstBefore) * (worst + worstBefore) * invK, 2n * (vaultBalance + fair || 1n) * 10_000n) : 0n;
+  const premium = fair + ceilDiv(fair * feeBps, 10_000n) + inv;
   return { ok: true, pLong, pSide, fair, feeBps, premium, worst };
 }
+export const quote = (m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vault: bigint, ia: number, ib: number, units: bigint, short: boolean): Quote =>
+  quoteSpec(m, cfg, spot, now, vault, { kind: "range", ia, ib }, units, short);
+export const quoteShape = (m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vault: bigint, g: number[], units: bigint, short: boolean): Quote =>
+  quoteSpec(m, cfg, spot, now, vault, { kind: "shape", g }, units, short);
 
 /** Largest payout (units) whose all-in cost does not exceed the stake, found by bisection on the quote. */
 export function unitsForStake(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vault: bigint, ia: number, ib: number, short: boolean, stake: bigint): bigint {
