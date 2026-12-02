@@ -5,6 +5,13 @@
 - Admin / keeper / upgrade authority wallet: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only; keypair held by the project owner, never in this repo).
 - Market 0 settled and paid out; evidence in `docs/devnet-evidence.md`. Market 1 (30-minute epoch) was left to finish; the keeper was stopped from opening new markets because each locks a 3,000 USDC vault for 7 days.
 
+## Live markets and schedule (as of 2 Dec 18:44 UTC)
+All four assets (SOL, BTC, ETH, DOGE) are defined on devnet with their own 4h, 24h and 3d tables (the 24h tables were re-uploaded with the correct horizon label after a setup bug).
+- 4h markets 11-14 expire 22:38 UTC today; 24h markets 15-18 expire 3 Dec 18:41 UTC; 3-day markets 19 (SOL) and 20 (BTC) expire 5 Dec 18:41 UTC.
+- The keeper runs in finish-only mode (`KEEP=""`): it samples, settles and refreshes prices but opens nothing new. Burn is about 0.015 SOL an hour.
+- Wake-ups are scheduled 15 minutes before each settlement window (22:25 today, 3 Dec 18:25, 5 Dec 18:25 UTC) to check the keeper and record results.
+- Tested live so far: 30-minute epochs (all four assets), range and shape positions through the browser, claims, the price-push path for stale feeds.
+
 ## Infrastructure to put in place
 1. **RPC:** Helius devnet. The key goes in the environment's network secrets (host `devnet.helius-rpc.com`, header `x-api-key`) if Helius accepts the header, otherwise in a server-side secret holding the full URL. Never in the repo or a browser bundle. WebSockets are not used anywhere; confirmation is by polling.
 2. **App:** Next.js on Vercel with a server-side route that forwards JSON-RPC, so the key stays on the server.
