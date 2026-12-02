@@ -71,3 +71,16 @@ What the new build adds, checked live on devnet with `keeper/src/quote.ts`:
 - Four new positions were opened against the SOL 24h market (market 15) on the upgraded program: [long range](https://explorer.solana.com/tx/3Zg8Ro1w1a1Uhf8QonZ3R8VAPtF1FGPL2v3kXj2RuMVkXrRU9eFMcyv42ngVfbNLVKh56FVdsUSjm2Ae5FJLovvK?cluster=devnet), [short range](https://explorer.solana.com/tx/45orTxtJdqtQR67qXiKAraG2dQr8LXafv3aZbaroMRVEsg3SFiDTacAVo4uVZ8zXy71nK6rMCJDTnnVycTPtUgwh?cluster=devnet), [bell](https://explorer.solana.com/tx/3G9HQCSEnAuZoZYmsNFhha3fJFz7ZCXZBLEE7WgZqmRcAxyvhr2MFBDixBedZ9i7biot6PP7DD7oVL1i5pGc9fmb?cluster=devnet), [big move](https://explorer.solana.com/tx/x8mUDw3KG3SiVqRaBRANpQKohfSW7Ww6vVv5Pc5XCbrkV7sKNEMeTa9ejYDaBHrczue7JxoXNqLivT83jKw1NNo?cluster=devnet). They settle 3 Dec 18:41 UTC; the results will be added here after claiming.
 
 Regression on the deployed bytecode format: the full local suite (213 checks, real cloned Pyth accounts) and the program-level fuzz (seeds 1, 2 and 3, 10 checks each, funds conserved) were rerun against the v3 build on a validator running the Agave 4.4.2 release. All passed.
+
+## 4-hour epochs on four assets (2 Dec 2026, settled 22:38 UTC)
+
+Markets 11 to 14 (SOL, BTC, ETH, DOGE) opened 18:38 UTC with 2,000 USDC vaults, ran their full 4-hour epoch on the upgraded program, and settled without anyone intervening except the keeper's permissionless calls. Each recorded 5 of 5 settlement slots, every sample being the first Pyth update at the slot time (publish time minus slot time 0 s). `keeper/src/verify.ts` recomputed each median from the stored samples and it matched the on-chain settlement price exactly.
+
+| Market | Asset | Settlement price (USD) |
+| --- | --- | --- |
+| 11 | SOL | 71.526685 |
+| 12 | BTC | 59,254.490076 |
+| 13 | ETH | 1,660.114508 |
+| 14 | DOGE | 0.058263 |
+
+No trader positions were opened on these four markets, so no payouts are shown; payouts on 30-minute, 4-hour-style and pair markets are in the sections above, and the 24-hour market 15 holds four live positions that settle on 3 Dec.
