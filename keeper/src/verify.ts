@@ -13,7 +13,8 @@ function payout(lo: bigint, hi: bigint, s: any, units: bigint, x: bigint): bigin
   let gx: bigint; if (x <= lo) gx = BigInt(s.g[0]) * SC; else if (x >= hi) gx = BigInt(s.g[64]) * SC; else { const step = (hi - lo) / 64n; let k = Number((x - lo) / step); if (k > 63) k = 63; const xa = nodePrice(lo, hi, k), xb = nodePrice(lo, hi, k + 1); gx = BigInt(s.g[k]) * SC + ((BigInt(s.g[k + 1]) - BigInt(s.g[k])) * SC * (x - xa)) / (xb - xa); }
   return (units * (s.short ? 255n * SC - gx : gx)) / (255n * SC);
 }
-const mk = process.argv[2] ? new (await import("@solana/web3.js")).PublicKey(process.argv[2]) : P.market(0);
+// a market id (a short number) or a market address
+const arg = process.argv[2]; const mk = !arg ? P.market(0) : /^\d+$/.test(arg) ? P.market(Number(arg)) : new (await import("@solana/web3.js")).PublicKey(arg);
 const m = await c.program.account.market.fetch(mk);
 const lo = toBig(m.gridLo), hi = toBig(m.gridHi); const prices: bigint[] = []; const times: number[] = [];
 for (let j = 0; j < m.nSlots; j++) if ((m.slotMask >> j) & 1) { prices.push(toBig(m.samplePrices[j])); times.push(Number(m.sampleTs[j])); }
