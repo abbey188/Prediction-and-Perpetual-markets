@@ -10,6 +10,11 @@
 2. **App:** Next.js on Vercel with a server-side route that forwards JSON-RPC, so the key stays on the server.
 3. **Keeper:** an always-on runner (not a chat session). It needs the admin keypair, the RPC URL and the Hermes key as secrets. Slot proofs can be recorded any time before settlement, so a one-minute loop is enough. Run `KEEP=SOL:1 SEED_USDC=3000 pnpm run` from `keeper/` with `KEYPAIR`, `RPC_URL`, `HERMES_API_KEY` and `NODE_USE_ENV_PROXY=1` only if the host needs a proxy.
 
+## First thing in a new session
+- `HELIUS_RPC_URL` (full https devnet URL) is saved in the environment settings; the keeper reads it automatically when `RPC_URL` is not set. Check it is present without printing it: `[ -n "$HELIUS_RPC_URL" ] && echo set`.
+- The keeper reads its key from `KEYPAIR_JSON` (the wallet file's contents, as a secret) or the file at `KEYPAIR`.
+- Test connectivity and a full 30-minute settlement cycle on it before anything else.
+
 ## Next steps (plan)
 - Verify the RPC key works, then rerun a full settlement cycle on it.
 - Wire the app to the live markets with a wallet; remove local preview markets.

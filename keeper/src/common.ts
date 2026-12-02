@@ -7,7 +7,8 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 
-export const RPC_URL = process.env.RPC_URL ?? "https://api.devnet.solana.com";
+// RPC_URL wins, then HELIUS_RPC_URL (a full https URL held in the environment, never in the repo), then the public devnet endpoint.
+export const RPC_URL = process.env.RPC_URL ?? process.env.HELIUS_RPC_URL ?? "https://api.devnet.solana.com";
 // Hermes price service. The API key is supplied by the environment (HERMES_API_KEY) or by an egress proxy that adds it; it is never stored in this repository.
 export const HERMES_URL = process.env.HERMES_URL ?? "https://pyth.dourolabs.app/hermes";
 export const KEYPAIR_PATH = (process.env.KEYPAIR ?? `${homedir()}/.config/solana/id.json`).replace(/^~/, homedir());
@@ -26,7 +27,8 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const now = () => Math.floor(Date.now() / 1000);
 export const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
-export function loadKeypair(path = KEYPAIR_PATH): Keypair { return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8")))); }
+// The admin/keeper key: KEYPAIR_JSON (the key file's contents, a devnet-only key held as a secret) or the file at KEYPAIR.
+export function loadKeypair(path = KEYPAIR_PATH): Keypair { const raw = process.env.KEYPAIR_JSON ?? readFileSync(path, "utf8"); return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw))); }
 export function makeWallet(kp: Keypair) {
   const sign = async (tx: any) => { if ("partialSign" in tx) tx.partialSign(kp); else tx.sign([kp]); return tx; };
   return { publicKey: kp.publicKey, payer: kp, signTransaction: sign, signAllTransactions: async (txs: any[]) => Promise.all(txs.map(sign)) };
