@@ -20,6 +20,7 @@ const lo = toBig(m.gridLo), hi = toBig(m.gridHi); const prices: bigint[] = []; c
 for (let j = 0; j < m.nSlots; j++) if ((m.slotMask >> j) & 1) { prices.push(toBig(m.samplePrices[j])); times.push(Number(m.sampleTs[j])); }
 const sorted = [...prices].sort((a, b) => (a < b ? -1 : 1)); const median = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2n;
 console.log("state", m.state, "(1 = settled); slots filled", prices.length, "of", m.nSlots);
+if (prices.length === 0) { console.log("no settlement samples recorded yet: nothing to verify"); process.exit(0); }
 console.log("sample prices (USD):", prices.map((p) => (Number(p) / 1e12).toFixed(4)).join(", "));
 const slotT = (j: number) => Number(m.expiryTs) - Number(m.settleWindowSecs) + Math.floor((Number(m.settleWindowSecs) * (j + 1)) / m.nSlots);
 console.log("sample publish times minus slot times (s):", times.map((t, j) => t - slotT(j)).join(", "), " (each must be 0 to 30)");

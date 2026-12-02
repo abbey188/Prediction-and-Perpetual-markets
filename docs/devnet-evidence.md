@@ -35,3 +35,26 @@ Claims were made by the trader wallet after settlement; each claim and the closi
 - Hermes needs the `/hermes` path prefix on the keyed host, and Node's built-in `fetch` must be told to use the egress proxy (`NODE_USE_ENV_PROXY=1`).
 - The SDK keys posted price accounts by `0x` plus the feed id.
 - The price-push path for stale shard accounts needs the shard account address, not the SDK's ephemeral lookup. Both bugs were found and fixed on the first live runs; see the keeper commit history.
+
+## ETH/BTC pair market (market 21): a ratio of two real prices
+
+A pair market settles on the ratio of two Pyth prices. Every settlement slot needed two verified updates (ETH and BTC) published at the slot time, and the program also requires the two prices to be within 5 seconds of each other. 30-minute epoch, 2,000 USDC vault, volatility forecast 0.20%.
+
+Checked independently: the median of the five ratio samples (0.028067) equals the on-chain settlement price; each sample was published exactly at its slot time; every claim equals an independently computed payout to the micro-USDC; the payouts sum to 86.090596 USDC against 86.090601 recorded as owed (5 micro-USDC of rounding up).
+
+| Step | Transaction |
+| --- | --- |
+| create market and seed vault | [z7QwCkcjv2…](https://explorer.solana.com/tx/z7QwCkcjv2SA5v7PK2dzphi7C9pptkw7JGhn3JQ9GVDySLKYqhTMo6QSNF1YsGA8xanNmo3j3VkbGQBrvmAkwgH?cluster=devnet) |
+| settlement slot 0 | [49tucTYmZv…](https://explorer.solana.com/tx/49tucTYmZvNZdYANWZR3WcU1AvPqvE7LFM6KdaM7btof5xDbScV7Qyc29LafZxTeN4Z52r3XvXXkYfHBpAYqMet9?cluster=devnet) |
+| settlement slot 1 | [5cZh7s9tpJ…](https://explorer.solana.com/tx/5cZh7s9tpJGf9bceeZpCHuX9jY9ZHnkTApPq7BbG6c74CfrACCHxptPp3RLc5ddwddXTdTRB7D6dRH1g7xqu5Jm9?cluster=devnet) |
+| settlement slot 2 | [38tiqfk92k…](https://explorer.solana.com/tx/38tiqfk92kp95qXXquTySjqPsdrD47XSRF9RFvsvzxHYKK9fX8wznQQ4TwwZooGKDPi7VWRCtBqYKHdzTgR6P3Kn?cluster=devnet) |
+| settlement slot 3 | [5bSRxgM41o…](https://explorer.solana.com/tx/5bSRxgM41ouBVVf2jS7CDeYd4EChqYzN5qkF5fvxLMSESQYEXwXTKjH6sLfA7x4Pyz1eqPv12SAbi7sgRWUXMbPf?cluster=devnet) |
+| settlement slot 4 | [pR6JUfBun2…](https://explorer.solana.com/tx/pR6JUfBun2pY9mwF7up1LA2nHiUHjGBxuKYpSWMwZLnvtJXwUNiJ4SCXXWjw5uq5GUh1CVdp9VWXguKeeLVPRSp?cluster=devnet) |
+| settle | [5i167XLLFp…](https://explorer.solana.com/tx/5i167XLLFprmX96Yb7cFCBCwKiTpkjyb41u675S9fi1atxWQF6Vk5rbyRyE6Z3k1CnB9aDpQRCJth453kXhmNKe?cluster=devnet) |
+
+| Position | Premium (USDC) | Payout (USDC) | Open | Claim |
+| --- | --- | --- | --- | --- |
+| long range 0.75-1.25 sd around spot | 25.000000 | 39.807720 | [26yWPWnskm…](https://explorer.solana.com/tx/26yWPWnskmmpekjHQS61AKvtJTBSrBj8Y5C3dqxJiKzevXZGXGtxMB9ffvwB4Ze5z7RXPeBppFymdHRygNDQJPCN?cluster=devnet) | [4yP2UayEWB…](https://explorer.solana.com/tx/4yP2UayEWB8iiNF7ipnpgyPefkZNzB53H9Ej2RqGrVbqu5yypT3X28hGr6zUBgNapvVHEGGGepS5NZR3Lxp51iZY?cluster=devnet) |
+| short range around spot | 25.000000 | 9.699718 | [bhTFqu1AEo…](https://explorer.solana.com/tx/bhTFqu1AEopjd1CNRJfdVPM5fdkWKWWWiJPzZL6EnmZUXBQWczpVc1fQdpKLg552NW5YGNKapJWMrTgQE4V22nc?cluster=devnet) | [3Lv2QZzn8q…](https://explorer.solana.com/tx/3Lv2QZzn8qq6z3iMkfJrNKvAM9Qfj8RjVoD4yMTt775Hq8MddtqgqFF3xnoo4xtCLxa5HAqVA72MjwTDaZ1ArPhb?cluster=devnet) |
+| bell-shaped payoff at spot | 20.000000 | 16.057309 | [4G76zRrfkg…](https://explorer.solana.com/tx/4G76zRrfkgCfeFeV88gLk8wuaGC1rLnwNHNRYH5DyLSiFvnFvNUBr4Hm4Vj82ZLFUSYSF9t7wPo94Hz7V2ZVyGEx?cluster=devnet) | [TNzSwLLTaL…](https://explorer.solana.com/tx/TNzSwLLTaLRpywELsv1yrXSL5HvpucZxgCdwovjHdC1n6P9t3V7sE1VBHF4koBSMmqUbWiTbwac9AHgGD6hYhLf?cluster=devnet) |
+| big move either way (V shape) | 20.000000 | 20.525849 | [3fiPQM3kNS…](https://explorer.solana.com/tx/3fiPQM3kNSvw5MLZhvAY5PXYTPWzHnSzoXQVt7yKMofZ2tr2BAiju9nt44XQzaPWdbn8jC6bBPLry9o8RXCzLa7c?cluster=devnet) | [WZKhjDV4cs…](https://explorer.solana.com/tx/WZKhjDV4csskMb5hxxhRoRNzmkstkAEhx9fMKZbQm9trKyCni5iknBxzoWXJysEp4Qt3cXzBnzVboj83zSXctWE?cluster=devnet) |
