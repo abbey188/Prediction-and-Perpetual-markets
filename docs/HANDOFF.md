@@ -1,7 +1,7 @@
 # Handoff: where we are and what to do next
 
 ## Live on devnet (program `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`)
-- Deployed (production build), initialised, 200,000 test USDC minted to the admin, SOL pricing tables for 4h, 24h and 3d finalised, SOL asset defined with four epochs (0 = 4 h, 1 = 30 min test, 2 = 24 h, 3 = 3 days).
+- Deployed (production build, upgraded 2 Dec to the newer bytecode format with quote views and the GuaranteedLoss refusal; upgrades need the Agave 4.x CLI), initialised, 200,000 test USDC minted to the admin, SOL pricing tables for 4h, 24h and 3d finalised, SOL asset defined with four epochs (0 = 4 h, 1 = 30 min test, 2 = 24 h, 3 = 3 days).
 - Admin / keeper / upgrade authority wallet: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only; keypair held by the project owner, never in this repo).
 - Market 0 settled and paid out; evidence in `docs/devnet-evidence.md`. Market 1 (30-minute epoch) was left to finish; the keeper was stopped from opening new markets because each locks a 3,000 USDC vault for 7 days.
 
@@ -10,6 +10,7 @@ All four assets (SOL, BTC, ETH, DOGE) are defined on devnet with their own 4h, 2
 - 4h markets 11-14 expire 22:38 UTC today; 24h markets 15-18 expire 3 Dec 18:41 UTC; 3-day markets 19 (SOL) and 20 (BTC) expire 5 Dec 18:41 UTC.
 - The keeper runs in finish-only mode (`KEEP=""`): it samples, settles and refreshes prices but opens nothing new. Burn is about 0.015 SOL an hour.
 - Wake-ups are scheduled 15 minutes before each settlement window (22:25 today, 3 Dec 18:25, 5 Dec 18:25 UTC) to check the keeper and record results.
+- The SOL 24h market (15) holds four test positions opened on the upgraded program; claim them after 18:41 UTC on 3 Dec with `DUR=86400 ASSET=SOL tsx src/trade.ts claim`.
 - Tested live so far: 30-minute epochs (all four assets), range and shape positions through the browser, claims, the price-push path for stale feeds.
 
 ## Infrastructure to put in place
