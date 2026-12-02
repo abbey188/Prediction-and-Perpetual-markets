@@ -6,11 +6,11 @@ import { GRID } from "@/lib/engine/quote";
 export interface Body { t: number; prev: number; avg: number; lo: number; hi: number }
 interface Props {
   bodies: Body[]; spot: number; gridLo: number; gridHi: number; floorIdx: number; capIdx: number; short: boolean;
-  columns: number[][]; liqLine?: number; showWicks: boolean; fmt: (x: number) => string; epochLabel: string;
+  columns: number[][]; shape?: number[]; liqLine?: number; showWicks: boolean; fmt: (x: number) => string; epochLabel: string;
 }
 const W = 900, H = 440, HIST = 520, PAD = 22;
 
-export default function Chart({ bodies, spot, gridLo, gridHi, floorIdx, capIdx, short, columns, liqLine, showWicks, fmt, epochLabel }: Props) {
+export default function Chart({ bodies, spot, gridLo, gridHi, floorIdx, capIdx, short, columns, shape, liqLine, showWicks, fmt, epochLabel }: Props) {
   const y = (p: number) => PAD + (H - 2 * PAD) * (1 - (p - gridLo) / (gridHi - gridLo));
   const node = (k: number) => gridLo + ((gridHi - gridLo) * k) / (GRID - 1);
   const floor = node(floorIdx), cap = node(capIdx);
@@ -24,8 +24,8 @@ export default function Chart({ bodies, spot, gridLo, gridHi, floorIdx, capIdx, 
       {/* grid */}
       {[0, 0.25, 0.5, 0.75, 1].map((f) => { const p = gridLo + (gridHi - gridLo) * f; return <g key={f}><line x1={0} x2={W} y1={y(p)} y2={y(p)} stroke="var(--line)" strokeWidth={1} /><text x={4} y={y(p) - 3} fontSize={10} fill="var(--mute)" className="num">{fmt(p)}</text></g>; })}
       {/* range band across history and field */}
-      <rect x={0} y={y(cap)} width={W} height={Math.max(1, y(floor) - y(cap))} fill="var(--b3)" opacity={0.1} />
-      {[[cap, "cap"], [floor, "floor"]].map(([p, l]) => <g key={l as string}><line x1={0} x2={W} y1={y(p as number)} y2={y(p as number)} stroke="var(--b4)" strokeWidth={1.2} strokeDasharray="5 4" /><text x={HIST - 4} y={y(p as number) - 4} fontSize={10} textAnchor="end" fill="var(--b4)" className="num">{l as string} {fmt(p as number)}</text></g>)}
+      {!shape && <rect x={0} y={y(cap)} width={W} height={Math.max(1, y(floor) - y(cap))} fill="var(--b3)" opacity={0.1} />}
+      {!shape && [[cap, "cap"], [floor, "floor"]].map(([p, l]) => <g key={l as string}><line x1={0} x2={W} y1={y(p as number)} y2={y(p as number)} stroke="var(--b4)" strokeWidth={1.2} strokeDasharray="5 4" /><text x={HIST - 4} y={y(p as number) - 4} fontSize={10} textAnchor="end" fill="var(--b4)" className="num">{l as string} {fmt(p as number)}</text></g>)}
       {liqLine !== undefined && <g><line x1={0} x2={W} y1={y(liqLine)} y2={y(liqLine)} stroke="var(--down)" strokeWidth={1.2} strokeDasharray="2 4" /><text x={8} y={y(liqLine) - 5} fontSize={10} fill="var(--down)" className="num">a perp would be liquidated at {fmt(liqLine)}</text></g>}
       {/* history: wickless bodies */}
       {bodies.map((b, i) => { const x = 20 + i * bw, up = b.avg >= b.prev, c = up ? "var(--up)" : "var(--down)"; const top = Math.min(y(b.avg), y(b.prev)), h = Math.max(1.5, Math.abs(y(b.avg) - y(b.prev)));
@@ -42,7 +42,8 @@ export default function Chart({ bodies, spot, gridLo, gridHi, floorIdx, capIdx, 
       <text x={fieldX} y={H - 6} fontSize={9} fill="var(--mute)" className="num">now</text>
       <text x={fieldX + fieldW / 2} y={H - 6} fontSize={9} textAnchor="middle" fill="var(--mute)" className="num">{epochLabel}</text>
       {/* the position as a candle body at expiry, shaded by the payoff ramp */}
-      {Array.from({ length: Math.max(0, capIdx - floorIdx) }, (_, i) => { const k = floorIdx + i; const t = (i + 0.5) / (capIdx - floorIdx); const lv = Math.round((short ? 1 - t : t) * 5); return <rect key={k} x={bodyX} y={y(node(k + 1))} width={18} height={Math.max(1, y(node(k)) - y(node(k + 1)) - 1)} rx={1} fill={`var(--b${lv})`} stroke="var(--b4)" strokeWidth={0.5} />; })}
+      {shape && Array.from({ length: GRID - 1 }, (_, k) => { const f = (shape[k] + shape[k + 1]) / 510; const lv = Math.round((short ? 1 - f : f) * 5); return <rect key={`s${k}`} x={bodyX} y={y(node(k + 1))} width={18} height={Math.max(1, y(node(k)) - y(node(k + 1)))} fill={`var(--b${lv})`} stroke="var(--b4)" strokeWidth={0.3} />; })}
+      {!shape && Array.from({ length: Math.max(0, capIdx - floorIdx) }, (_, i) => { const k = floorIdx + i; const t = (i + 0.5) / (capIdx - floorIdx); const lv = Math.round((short ? 1 - t : t) * 5); return <rect key={k} x={bodyX} y={y(node(k + 1))} width={18} height={Math.max(1, y(node(k)) - y(node(k + 1)) - 1)} rx={1} fill={`var(--b${lv})`} stroke="var(--b4)" strokeWidth={0.5} />; })}
     </svg>
   );
 }

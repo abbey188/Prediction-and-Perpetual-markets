@@ -100,3 +100,12 @@ export function unitsForStake(m: MarketState, cfg: FeeConfig, spot: bigint, now:
   while (hi - lo > 1n) { const mid = (lo + hi) / 2n; const c = cost(mid); if (c !== null && c <= stake) lo = mid; else hi = mid; }
   return lo;
 }
+
+/** Largest payout whose all-in cost does not exceed the stake, for a range or a shape. */
+export function unitsForStakeSpec(m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vault: bigint, spec: Spec, short: boolean, stake: bigint): bigint {
+  let lo = 1_000_000n, hi = stake * 4n + 1_000_000n;
+  const cost = (u: bigint) => { const q = quoteSpec(m, cfg, spot, now, vault, spec, u, short); return q.ok ? q.premium : null; };
+  if (cost(lo) === null || cost(lo)! > stake) return 0n;
+  while (hi - lo > 1n) { const mid = (lo + hi) / 2n; const c = cost(mid); if (c !== null && c <= stake) lo = mid; else hi = mid; }
+  return lo;
+}

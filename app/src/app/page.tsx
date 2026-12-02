@@ -2,16 +2,23 @@
 import { useEffect, useMemo, useState } from "react";
 import Chart, { Body } from "@/components/Chart";
 import { ASSETS, EPOCHS, EpochKey } from "@/lib/assets";
-import { GRID, SC, nodePrice, quote, unitsForStake, INTERVALS, MIN_WIDTH } from "@/lib/engine/quote";
+import { GRID, SC, nodePrice, quote, quoteShape, unitsForStake, unitsForStakeSpec, INTERVALS, MIN_WIDTH } from "@/lib/engine/quote";
 import { leverageRange, perpSummary, perpToRange } from "@/lib/engine/perp";
 import { nodeWeights, previewMarket, probAbove, toNum } from "@/lib/model";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import Positions from "@/components/Positions";
-import { explorer, getTestUsdc, openRange, usdcBalance } from "@/lib/client";
+import { explorer, getTestUsdc, openRange, openShape, usdcBalance } from "@/lib/client";
 import { toMarketState, useKernel, useLive, usePositions } from "@/lib/live";
 
 type Lens = "trader" | "predictor" | "pro";
+type Payoff = "range" | "bell" | "stay" | "move";
+const vee = Array.from({ length: GRID }, (_, k) => Math.round(255 * Math.min(1, Math.abs(k - 32) / 16)));
+const SHAPES: Record<Exclude<Payoff, "range">, { label: string; g: number[]; text: string }> = {
+  bell: { label: "Bell", g: Array.from({ length: GRID }, (_, k) => Math.round(255 * Math.exp(-((k - 32) ** 2) / 32))), text: "Pays most if the price ends close to today's price, and fades quickly the further it ends." },
+  stay: { label: "Stay put", g: vee.map((x) => 255 - x), text: "Pays in full at today's price and nothing once it ends a full standard deviation away." },
+  move: { label: "Big move", g: vee, text: "Pays more the further the price ends from today's, up or down." },
+};
 interface Data { symbol: string; price: number; conf: number; publishTime: number; now: number; hourlyVol: number; history: [number, number, number, number, number, number][] }
 const fx = (x: number) => BigInt(Math.round(x * 1e12));
 const usd = (m: bigint) => (Number(m) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,7 +38,7 @@ const historyHours = (e: EpochKey) => Math.max(6, EPOCHS[e].hours);
 
 export default function Home() {
   const [symbol, setSymbol] = useState("SOL"); const [epoch, setEpoch] = useState<EpochKey>("30m"); const [lens, setLens] = useState<Lens>("trader");
-  const [short, setShort] = useState(false); const [leverage, setLeverage] = useState(5); const [stake, setStake] = useState(100);
+  const [short, setShort] = useState(false); const [payoff, setPayoff] = useState<Payoff>("range"); const [leverage, setLeverage] = useState(5); const [stake, setStake] = useState(100);
   const [ia, setIa] = useState(24); const [ib, setIb] = useState(40); const [wicks, setWicks] = useState(false);
   const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState<string | null>(null);
   const live = useLive(); const wallet = useWallet(); const { connection } = useConnection(); const owner = wallet.publicKey?.toBase58() ?? null;
@@ -61,23 +68,24 @@ export default function Home() {
     let a = lens === "trader" ? view.ia : ia, b = lens === "trader" ? view.ib : ib;
     if (b - a < MIN_WIDTH) b = Math.min(INTERVALS, a + MIN_WIDTH), a = b - MIN_WIDTH;
     const stakeMicro = BigInt(Math.round(stake * 1e6));
-    const units = unitsForStake(m, cfg, spot, now, vaultBal, a, b, short, stakeMicro);
-    const q = quote(m, cfg, spot, now, vaultBal, a, b, units, short);
+    const shape = lens === "pro" && payoff !== "range" ? SHAPES[payoff].g : null;
+    const units = shape ? unitsForStakeSpec(m, cfg, spot, now, vaultBal, { kind: "shape", g: shape }, short, stakeMicro) : unitsForStake(m, cfg, spot, now, vaultBal, a, b, short, stakeMicro);
+    const q = shape ? quoteShape(m, cfg, spot, now, vaultBal, shape, units, short) : quote(m, cfg, spot, now, vaultBal, a, b, units, short);
     const sPrice = (((spot * m.sigma) / SC)); // sd of the epoch outcome in price
     const floorP = nodePrice(m.gridLo, m.gridHi, a), capP = nodePrice(m.gridLo, m.gridHi, b);
     const pFloor = probAbove(m.table, spot, sPrice, floorP), pCap = probAbove(m.table, spot, sPrice, capP);
     const columns = Array.from({ length: 22 }, (_, c) => nodeWeights(m, spot, 0.04 + (0.96 * (c + 1)) / 22));
-    return { isLive, maxLev, m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
-  }, [data, epoch, lens, leverage, stake, short, ia, ib, liveMarket, table, live.live]);
+    return { shape, isLive, maxLev, m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
+  }, [data, epoch, lens, leverage, stake, short, ia, ib, payoff, liveMarket, table, live.live]);
 
   const age = data ? Math.max(0, data.now - data.publishTime) : null;
-  const summary = model && model.q.ok ? perpSummary(model.spot, { ...model.view, ia: model.a, ib: model.b, floor: model.floorP, cap: model.capP }, model.units, model.q.premium, short) : null;
+  const summary = model && model.q.ok && !model.shape ? perpSummary(model.spot, { ...model.view, ia: model.a, ib: model.b, floor: model.floorP, cap: model.capP }, model.units, model.q.premium, short) : null;
   const chip = "rounded border border-line px-2.5 py-1 text-xs num";
   const friendly = (e: any) => { const s = String(e?.message ?? e); return /rejected/i.test(s) ? "Cancelled in the wallet." : /StaleOracle|stale/i.test(s) ? "The on-chain Pyth price is momentarily stale. The keeper refreshes it every few seconds; try again." : /CostTooHigh/.test(s) ? "The price moved while you were signing. Try again." : /insufficient (funds|lamports)|0x1\b/i.test(s) ? "Not enough devnet SOL for fees. Get some at faucet.solana.com." : /Collateral/.test(s) ? "The vault cannot cover this position right now. Try a smaller stake." : /SlopeCap/.test(s) ? "This position is too large for its range. Try a smaller stake or a wider range." : /NotOpen/.test(s) ? "Entry for this market has closed." : s.slice(0, 200); };
   const onOpen = async () => {
     if (!model || !model.isLive || !wallet.publicKey || !model.q.ok || !liveMarket) return;
     setBusy("Confirm in your wallet…"); setNotice(null);
-    try { const sig = await openRange(connection, wallet as any, liveMarket, model.a, model.b, model.units, short, (model.q.premium * 103n) / 100n); setNotice({ text: "Position opened", sig }); setPosTick((x) => x + 1); live.refresh(); }
+    try { const maxCost = (model.q.premium * 103n) / 100n; const sig = model.shape ? await openShape(connection, wallet as any, liveMarket, model.shape, model.units, short, maxCost) : await openRange(connection, wallet as any, liveMarket, model.a, model.b, model.units, short, maxCost); setNotice({ text: "Position opened", sig }); setPosTick((x) => x + 1); live.refresh(); }
     catch (e: any) { setNotice({ text: friendly(e) }); } finally { setBusy(null); }
   };
   const onFaucet = async () => { setBusy("Requesting test USDC…"); setNotice(null); try { const sig = await getTestUsdc(connection, wallet as any); setNotice({ text: "1,000 test USDC added", sig }); setPosTick((x) => x + 1); } catch (e: any) { setNotice({ text: /Cooldown/i.test(String(e)) ? "The faucet allows one claim every 6 hours." : friendly(e) }); } finally { setBusy(null); } };
@@ -113,7 +121,7 @@ export default function Home() {
             <label className="flex items-center gap-2 text-xs text-mute"><input type="checkbox" checked={wicks} onChange={(e) => setWicks(e.target.checked)} />Show the ghost wicks we leave out</label>
           </div>
           {err && <p className="mt-3 rounded border border-warn p-3 text-sm text-warn">Market data unavailable: {err}</p>}
-          {data && model && <Chart bodies={bodies(data.history, bucketSecs(epoch))} spot={data.price} gridLo={toNum(model.m.gridLo)} gridHi={toNum(model.m.gridHi)} floorIdx={model.a} capIdx={model.b} short={short} columns={model.columns} liqLine={lens === "trader" ? toNum(short ? model.capP : model.floorP) : undefined} showWicks={wicks} fmt={fmtPrice} epochLabel={`expiry in ${EPOCHS[epoch].label}`} />}
+          {data && model && <Chart bodies={bodies(data.history, bucketSecs(epoch))} spot={data.price} gridLo={toNum(model.m.gridLo)} gridHi={toNum(model.m.gridHi)} floorIdx={model.a} capIdx={model.b} short={short} columns={model.columns} shape={model.shape ?? undefined} liqLine={lens === "trader" ? toNum(short ? model.capP : model.floorP) : undefined} showWicks={wicks} fmt={fmtPrice} epochLabel={`expiry in ${EPOCHS[epoch].label}`} />}
           <p className="mt-2 text-xs text-mute">Each body is an average of the price over {bucketSecs(epoch) / 60} minutes, the kind of quantity every position settles on (the median of final-window samples). The pixel field is the model&apos;s weight for where the price ends, widening toward expiry. The bar at the right is your position, shaded by what it pays.</p>
         </section>
 
@@ -126,7 +134,12 @@ export default function Home() {
               <input id="lev" type="range" min={Math.ceil(model.lr.min * 10) / 10} max={model.maxLev} step={0.5} value={model.lev} onChange={(e) => setLeverage(Number(e.target.value))} className="w-full accent-[var(--blue)]" />
               <p className="mt-1 text-xs text-mute">This {EPOCHS[epoch].label} epoch offers {model.lr.min.toFixed(1)}x to {model.maxLev.toFixed(0)}x. Shorter epochs have a narrower price grid, so low leverage is not available.</p>
             </div>}
-            {lens !== "trader" && <div className="flex flex-col gap-3">
+            {lens === "pro" && <div>
+              <div className="label mb-1">Payoff</div>
+              <div className="grid grid-cols-4 gap-1" role="group" aria-label="Payoff">{(["range", "bell", "stay", "move"] as Payoff[]).map((k) => <button key={k} onClick={() => setPayoff(k)} className={`rounded border border-line py-1.5 text-xs ${payoff === k ? "bg-surface text-ink border-[var(--blue)]" : "text-mute"}`}>{k === "range" ? "Range" : SHAPES[k].label}</button>)}</div>
+              {payoff !== "range" && <p className="mt-1 text-xs text-mute">{SHAPES[payoff].text}</p>}
+            </div>}
+            {lens !== "trader" && !model.shape && <div className="flex flex-col gap-3">
               <div><div className="flex items-baseline justify-between"><label htmlFor="fl" className="label">Floor</label><span className="num">{fmtPrice(toNum(model.floorP))}</span></div><input id="fl" type="range" min={0} max={INTERVALS - MIN_WIDTH} value={Math.min(ia, INTERVALS - MIN_WIDTH)} onChange={(e) => { const v = Number(e.target.value); setIa(v); if (ib < v + MIN_WIDTH) setIb(v + MIN_WIDTH); }} className="w-full accent-[var(--blue)]" /></div>
               <div><div className="flex items-baseline justify-between"><label htmlFor="cp" className="label">Cap</label><span className="num">{fmtPrice(toNum(model.capP))}</span></div><input id="cp" type="range" min={MIN_WIDTH} max={INTERVALS} value={Math.max(ib, MIN_WIDTH)} onChange={(e) => { const v = Number(e.target.value); setIb(v); if (ia > v - MIN_WIDTH) setIa(v - MIN_WIDTH); }} className="w-full accent-[var(--blue)]" /></div>
             </div>}
