@@ -634,6 +634,73 @@
       ]
     },
     {
+      "name": "init_calibrator",
+      "docs": [
+        "Start a calibrator: a histogram of settled outcomes for one asset and horizon, from which fresh pricing tables are built."
+      ],
+      "discriminator": [
+        108,
+        140,
+        90,
+        107,
+        115,
+        235,
+        13,
+        92
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "calibrator",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "asset",
+          "type": {
+            "array": [
+              "u8",
+              8
+            ]
+          }
+        },
+        {
+          "name": "horizon_hours",
+          "type": "u32"
+        },
+        {
+          "name": "decay_ppm",
+          "type": "u32"
+        },
+        {
+          "name": "anchor_ppm",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "init_kernel",
       "docs": [
         "Start a pricing table. The client creates the account (program-owned, 8 + size_of::<Kernel>() bytes, zeroed) in the same transaction."
@@ -1090,6 +1157,89 @@
       ]
     },
     {
+      "name": "rebuild_kernel",
+      "docs": [
+        "Build a new frozen pricing table from the calibrator into an empty kernel account. New markets can use it; markets already open keep theirs."
+      ],
+      "discriminator": [
+        104,
+        204,
+        124,
+        169,
+        92,
+        64,
+        141,
+        172
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "calibrator",
+          "writable": true
+        },
+        {
+          "name": "kernel",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "record_outcome",
+      "docs": [
+        "Anyone may add a settled market's outcome to its calibrator, once. The outcome is the settlement move divided by the volatility the market used."
+      ],
+      "discriminator": [
+        130,
+        121,
+        6,
+        102,
+        151,
+        160,
+        252,
+        6
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "calibrator",
+          "writable": true
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "kernel"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "record_sample",
       "docs": [
         "Anyone may fill settlement slot `slot` with the first Pyth update published at or after the slot time. The proof (publish time at",
@@ -1446,6 +1596,48 @@
       "args": []
     },
     {
+      "name": "start_calibrator",
+      "discriminator": [
+        23,
+        183,
+        2,
+        229,
+        17,
+        126,
+        34,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "calibrator",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "sweep_surplus",
       "docs": [
         "After settlement or a void the admin may take whatever the vault holds above the amounts still owed to claimants.",
@@ -1549,6 +1741,66 @@
       "args": []
     },
     {
+      "name": "write_calibrator",
+      "docs": [
+        "Seed the calibrator with its history (admin only, before it goes live). `which`: 0 = the fixed prior, 1 = the online bins."
+      ],
+      "discriminator": [
+        193,
+        101,
+        243,
+        148,
+        145,
+        31,
+        51,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "calibrator",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "which",
+          "type": "u8"
+        },
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "values",
+          "type": {
+            "vec": "u64"
+          }
+        }
+      ]
+    },
+    {
       "name": "write_kernel",
       "docs": [
         "Append points to a pricing table, in order. Anyone can read the result; only the admin can write, and only before it is finalised."
@@ -1617,6 +1869,19 @@
         64,
         140,
         23
+      ]
+    },
+    {
+      "name": "Calibrator",
+      "discriminator": [
+        60,
+        48,
+        182,
+        73,
+        148,
+        144,
+        144,
+        10
       ]
     },
     {
@@ -1884,6 +2149,26 @@
     },
     {
       "code": 6031,
+      "name": "CalibratorNotLive",
+      "msg": "The calibrator is not live yet"
+    },
+    {
+      "code": 6032,
+      "name": "CalibratorLive",
+      "msg": "The calibrator is already live"
+    },
+    {
+      "code": 6033,
+      "name": "OutcomeRecorded",
+      "msg": "This market's outcome was already recorded"
+    },
+    {
+      "code": 6034,
+      "name": "TooSoon",
+      "msg": "A table was built from this calibrator too recently"
+    },
+    {
+      "code": 6035,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
     }
@@ -1939,6 +2224,87 @@
                   }
                 },
                 4
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Calibrator",
+      "docs": [
+        "A histogram of standardised outcomes (settlement move divided by the market's volatility), from which fresh pricing tables are built.",
+        "`prior` is the admin's seed history and never changes, so it always keeps a fixed share of the weight: a biased keeper can move",
+        "the table only inside the remaining share. `bins` decays a little with every recorded outcome, so the table follows the recent market."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "prior",
+            "type": {
+              "array": [
+                "u64",
+                256
+              ]
+            }
+          },
+          {
+            "name": "bins",
+            "type": {
+              "array": [
+                "u64",
+                256
+              ]
+            }
+          },
+          {
+            "name": "total_updates",
+            "type": "u64"
+          },
+          {
+            "name": "last_ts",
+            "type": "i64"
+          },
+          {
+            "name": "last_rebuild",
+            "type": "i64"
+          },
+          {
+            "name": "decay_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "anchor_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "horizon_hours",
+            "type": "u32"
+          },
+          {
+            "name": "state",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "asset",
+            "type": {
+              "array": [
+                "u8",
+                8
               ]
             }
           }
@@ -2151,6 +2517,15 @@
                 7
               ]
             }
+          },
+          {
+            "name": "source",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
@@ -2330,7 +2705,7 @@
             "type": "u8"
           },
           {
-            "name": "_pad",
+            "name": "outcome_recorded",
             "type": "u8"
           }
         ]

@@ -1,11 +1,13 @@
 // Integration test against a local validator that runs our compiled program and holds REAL Pyth accounts cloned from Solana devnet.
 // The independent TypeScript arithmetic below re-computes liabilities, payouts and fund conservation so the program is checked
 // against a second implementation, not against itself.
-import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, getAccount } from "@solana/spl-token";
 import BN from "bn.js";
 import { FEEDS } from "./feeds.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
+import { standardisedOutcome, outcomeBin, updateBins, rebuildTable } from "../../app/src/lib/engine/calibrator.js";
+import { readFileSync } from "node:fs";
 import { quote as tsQuote, quoteShape as tsQuoteShape } from "../../app/src/lib/engine/quote.js";
 import { PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
 
@@ -65,7 +67,7 @@ async function main() {
 
   sh("2. pricing tables and asset configuration live on-chain as data");
   const sym = (s: string) => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
-  const KSIZE = 8 + 16440; // discriminator + 2049 points + fit statistics
+  const KSIZE = 8 + 16472; // discriminator + 2049 points + fit statistics
   const kernelRent = await conn.getMinimumBalanceForRentExemption(KSIZE);
   const srcTable: bigint[] = KERNELS[5]; // SOL 24h table: the same data the app prices with
   const newKernel = async (asset: string, hours: number, who = admin) => {
@@ -354,6 +356,62 @@ async function main() {
   expectEq("settle twice is refused", await errName(settle(m1pk)), "AlreadyFinal");
   await solvency("settled market, nothing claimed yet", m1pk, v1, owed);
 
+  sh("7b. the calibrator: a pricing table rebuilt on-chain from settled outcomes");
+  const seedAll = JSON.parse(readFileSync(new URL("../../tools/calibrator_seeds.json", import.meta.url), "utf8")); const seedSol = seedAll.SOL_24H;
+  const CALSIZE = 8 + 4144; const calRent = await conn.getMinimumBalanceForRentExemption(CALSIZE);
+  const mkAcct = (who: Keypair, kp: Keypair, space: number, rent: number) => SystemProgram.createAccount({ fromPubkey: who.publicKey, newAccountPubkey: kp.publicKey, lamports: rent, space, programId: PROGRAM_ID });
+  const newCal = async (hours: number, decay: number, anchor: number, who = admin) => { const kp = Keypair.generate();
+    await asUser(who).methods.initCalibrator(sym("SOL"), hours, decay, anchor).accountsPartial({ admin: who.publicKey, config, calibrator: kp.publicKey }).preInstructions([mkAcct(who, kp, CALSIZE, calRent)]).signers([who, kp]).rpc(); return kp.publicKey; };
+  expectEq("non-admin cannot start a calibrator", await errName(newCal(24, seedSol.decay_ppm, 500_000, bob)), "Unauthorized");
+  expectEq("a decay below 90% per outcome is refused", await errName(newCal(24, 800_000, 500_000)), "BadParams");
+  expectEq("an anchor above 90% is refused", await errName(newCal(24, seedSol.decay_ppm, 950_000)), "BadParams");
+  expectEq("a zero horizon is refused", await errName(newCal(0, seedSol.decay_ppm, 500_000)), "BadParams");
+  const cal = await newCal(24, seedSol.decay_ppm, 500_000);
+  const writeC = (which: number, offset: number, vals: (number | bigint)[], who = admin) => asUser(who).methods.writeCalibrator(which, offset, vals.map((v) => new BN(v.toString()))).accountsPartial({ admin: who.publicKey, config, calibrator: cal }).signers([who]).rpc();
+  const startC = (who = admin) => asUser(who).methods.startCalibrator().accountsPartial({ admin: who.publicKey, config, calibrator: cal }).signers([who]).rpc();
+  const recordO = (mk: PublicKey, kernel = A.pk) => program.methods.recordOutcome().accountsPartial({ caller: admin.publicKey, calibrator: cal, market: mk, kernel }).signers([admin]).rpc();
+  expectEq("a calibrator with no history cannot go live", await errName(startC()), "BadParams");
+  expectEq("non-admin cannot write history", await errName(writeC(0, 0, seedSol.prior.slice(0, 64), bob)), "Unauthorized");
+  expectEq("a bad table selector is refused", await errName(writeC(2, 0, seedSol.prior.slice(0, 64))), "BadParams");
+  expectEq("a weight above 2^40 is refused", await errName(writeC(0, 0, [2 ** 41])), "BadParams");
+  expectEq("history past the 256 bins is refused", await errName(writeC(0, 200, seedSol.prior.slice(0, 64))), "BadParams");
+  for (const [which, arr] of [[0, seedSol.prior], [1, seedSol.bins]] as const) for (const off of [0, 64, 128, 192]) await writeC(which, off, arr.slice(off, off + 64));
+  expectEq("outcomes cannot be recorded before the calibrator is live", await errName(recordO(m1pk)), "CalibratorNotLive");
+  await startC();
+  expectEq("history cannot be rewritten once live", await errName(writeC(1, 0, seedSol.bins.slice(0, 64))), "CalibratorLive");
+  expectEq("an unsettled market's outcome cannot be recorded", await errName(recordO(m2pk)), "NotSettled");
+  expectEq("a market on another table's asset cannot be recorded", await errName(recordO(m4pk, P.pk)), "KernelMismatch");
+  expectEq("the wrong table account for a market is refused", await errName(recordO(m1pk, P.pk)), "KernelMismatch");
+  const calState = async () => { const c: any = await (program.account as any).calibrator.fetch(cal); return { prior: c.prior.map((x: any) => BigInt(x.toString())), bins: c.bins.map((x: any) => BigInt(x.toString())), n: BigInt(c.totalUpdates.toString()), decay: BigInt(c.decayPpm), anchor: BigInt(c.anchorPpm) }; };
+  const c0 = await calState(); expectEq("seeded history read back, prior and bins", `${c0.prior.every((v: bigint, i: number) => v === BigInt(seedSol.prior[i]))} ${c0.bins.every((v: bigint, i: number) => v === BigInt(seedSol.bins[i]))}`, "true true");
+  const mm1: any = await (program.account as any).market.fetch(m1pk);
+  const z1 = standardisedOutcome(BigInt(mm1.settlementPrice.toString()), BigInt(mm1.refPrice.toString()), BigInt(mm1.sigma.toString())); const b1 = outcomeBin(z1);
+  await cuOf(conn, "record_outcome", await recordO(m1pk));
+  const c1 = await calState(); const want1 = updateBins(c0.bins, c0.decay, b1);
+  check("recorded outcome equals the independent update: all 256 bins decayed, one bin gained", c1.bins.every((v: bigint, i: number) => v === want1[i]) && c1.n === 1n, `outcome z=${Number(z1) / 1e12} in bin ${b1}`);
+  check("the fixed prior is untouched by recording", c1.prior.every((v: bigint, i: number) => v === c0.prior[i]));
+  expectEq("the same market cannot be recorded twice", await errName(recordO(m1pk)), "OutcomeRecorded");
+  const mm3: any = await (program.account as any).market.fetch(m3pk);
+  await recordO(m3pk); const c2 = await calState(); const want2 = updateBins(want1, c0.decay, outcomeBin(standardisedOutcome(BigInt(mm3.settlementPrice.toString()), BigInt(mm3.refPrice.toString()), BigInt(mm3.sigma.toString()))));
+  check("a second outcome compounds the decay exactly", c2.bins.every((v: bigint, i: number) => v === want2[i]) && c2.n === 2n);
+  const KSIZE2 = 8 + 16472; const kRent2 = await conn.getMinimumBalanceForRentExemption(KSIZE2);
+  const rebuildK = (kp: Keypair, who = admin) => asUser(who).methods.rebuildKernel().accountsPartial({ authority: who.publicKey, config, calibrator: cal, kernel: kp.publicKey }).preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), mkAcct(who, kp, KSIZE2, kRent2)]).signers([who, kp]).rpc();
+  expectEq("only the admin or keeper can build a table", await errName(rebuildK(Keypair.generate(), bob)), "Unauthorized");
+  const K2 = Keypair.generate(); const rsig = await rebuildK(K2); await cuOf(conn, "rebuild_kernel (2049 points)", rsig);
+  expectEq("a second table within the hour is refused", await errName(rebuildK(Keypair.generate())), "TooSoon");
+  const k2: any = await (program.account as any).kernel.fetch(K2.publicKey); const t2: bigint[] = k2.table.map((x: any) => BigInt(x.toString()));
+  const ref2 = rebuildTable(c2.prior, c2.bins, c2.anchor);
+  check("the on-chain table equals the independent integer rebuild, all 2049 points", t2.length === 2049 && t2.every((v, i) => v === ref2.table[i]));
+  expectEq("it is finalised, for SOL at 24h, sourced from the calibrator, with the outcome count", `${k2.finalised} ${Buffer.from(k2.asset).toString().replace(/\0+$/, "")} ${k2.horizonHours} ${new PublicKey(k2.source).toBase58() === cal.toBase58()} ${k2.samples.toString()}`, "1 SOL 24 true 2");
+  const dev = t2.reduce((mx, v, i) => { const d = v > kernelTable[i] ? v - kernelTable[i] : kernelTable[i] - v; return d > mx ? d : mx; }, 0n);
+  check("the rebuilt table stays close to the fitted table it was seeded from (within 0.03)", dev < 30_000_000_000n, `largest difference ${Number(dev) / 1e12}`);
+  expectEq("a rebuilt table cannot be written to", await errName(writeK(K2.publicKey, 0, [1n])), "KernelFinal");
+  // the new table is usable: point the asset's epoch at it and open a market with it
+  await setAsset("SOL", [epoch({ kernel: K2.publicKey }), e1, off, off]);
+  expectEq("the old table is refused once the epoch points at the new one", await errName(create(4, 0, "40000000000", { kernel: A.pk })), "KernelMismatch");
+  await create(4, 0, "40000000000", { kernel: K2.publicKey });
+  const m5: any = await (program.account as any).market.fetch(marketPda(4)); expectEq("a market opened on the rebuilt table points at it", m5.kernel.toBase58(), K2.publicKey.toBase58());
+
   sh("8. claims, conservation of funds, sweep");
   const claim = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, as = k) => asUser(as).methods.claim().accountsPartial({ user: as.publicKey, market: pk, vault: v, userUsdc: ata(as), position: posPda(pk, k, n), owner: as.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([as]).rpc();
   const a0 = await bal(ata(alice)); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
@@ -433,7 +491,7 @@ async function main() {
   console.log(`  admin + alice + bob = ${Number(total) / 1e6} USDC (bob's forfeited premium went to the admin); minted ${Number(minted) / 1e6}; both vaults closed`);
   expectEq("every micro-USDC accounted for", total, minted);
   sh("11. compute units from transaction metadata (real runtime, Anchor, token transfers)");
-  for (const [k, v] of Object.entries(cuLog)) { console.log(`  ${k.padEnd(24)} ${v.join(", ")} CU`); check(`${k} under the 200,000 default`, v.every((x) => x > 0 && x < 200_000)); }
+  for (const [k, v] of Object.entries(cuLog)) { console.log(`  ${k.padEnd(24)} ${v.join(", ")} CU`); { const lim = k.startsWith("rebuild_kernel") ? 1_400_000 : 200_000; check(`${k} under ${lim === 200_000 ? "the 200,000 default" : "the 1,400,000 maximum (needs a raised limit)"}`, v.every((x) => x > 0 && x < lim)); } }
   process.exit(summary() ? 0 : 1);
 }
 main().catch((e) => { console.error(e); process.exit(2); });

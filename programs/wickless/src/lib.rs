@@ -94,6 +94,61 @@ pub mod wickless {
         Ok(())
     }
 
+    /// Start a calibrator: a histogram of settled outcomes for one asset and horizon, from which fresh pricing tables are built.
+    pub fn init_calibrator(ctx: Context<InitCalibrator>, asset: [u8; 8], horizon_hours: u32, decay_ppm: u32, anchor_ppm: u32) -> Result<()> {
+        require!(horizon_hours >= 1 && horizon_hours <= 24 * 30 && decay_ppm >= 900_000 && decay_ppm < 1_000_000 && anchor_ppm <= 900_000, WickError::BadParams);
+        let mut c = ctx.accounts.calibrator.load_init()?;
+        c.asset = asset; c.horizon_hours = horizon_hours; c.decay_ppm = decay_ppm; c.anchor_ppm = anchor_ppm; c.state = 0;
+        Ok(())
+    }
+
+    /// Seed the calibrator with its history (admin only, before it goes live). `which`: 0 = the fixed prior, 1 = the online bins.
+    pub fn write_calibrator(ctx: Context<WriteCalibrator>, which: u8, offset: u32, values: Vec<u64>) -> Result<()> {
+        let mut c = ctx.accounts.calibrator.load_mut()?;
+        require!(c.state == 0, WickError::CalibratorLive);
+        require!(which <= 1 && !values.is_empty() && values.len() <= WRITE_CHUNK && offset as usize + values.len() <= BINS && values.iter().all(|v| *v < (1u64 << 40)), WickError::BadParams);
+        let o = offset as usize;
+        if which == 0 { c.prior[o..o + values.len()].copy_from_slice(&values); } else { c.bins[o..o + values.len()].copy_from_slice(&values); }
+        Ok(())
+    }
+
+    pub fn start_calibrator(ctx: Context<WriteCalibrator>) -> Result<()> {
+        let mut c = ctx.accounts.calibrator.load_mut()?;
+        require!(c.state == 0, WickError::CalibratorLive);
+        require!(c.prior.iter().sum::<u64>() > 0 && c.bins.iter().sum::<u64>() > 0, WickError::BadParams);
+        c.state = 1; Ok(())
+    }
+
+    /// Anyone may add a settled market's outcome to its calibrator, once. The outcome is the settlement move divided by the volatility the market used.
+    pub fn record_outcome(ctx: Context<RecordOutcome>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let mut c = ctx.accounts.calibrator.load_mut()?; let mut m = ctx.accounts.market.load_mut()?; let k = ctx.accounts.kernel.load()?;
+        require!(c.state == 1, WickError::CalibratorNotLive);
+        require!(m.state == STATE_SETTLED, WickError::NotSettled);
+        require!(m.outcome_recorded == 0, WickError::OutcomeRecorded);
+        require!(ctx.accounts.kernel.key() == m.kernel && k.asset == c.asset && k.horizon_hours == c.horizon_hours, WickError::KernelMismatch);
+        let b = outcome_bin(standardised_outcome(m.settlement_price, m.ref_price, m.sigma));
+        let decay = c.decay_ppm as u64;
+        for i in 0..BINS { c.bins[i] = c.bins[i] * decay / 1_000_000; }
+        c.bins[b] += OUTCOME_WEIGHT; c.total_updates += 1; c.last_ts = now; m.outcome_recorded = 1;
+        Ok(())
+    }
+
+    /// Build a new frozen pricing table from the calibrator into an empty kernel account. New markets can use it; markets already open keep theirs.
+    pub fn rebuild_kernel(ctx: Context<RebuildKernel>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let cfg = &ctx.accounts.config; let who = ctx.accounts.authority.key();
+        require!(who == cfg.admin || who == cfg.keeper, WickError::Unauthorized);
+        let mut c = ctx.accounts.calibrator.load_mut()?; let mut k = ctx.accounts.kernel.load_init()?;
+        require!(c.state == 1, WickError::CalibratorNotLive);
+        require!(now - c.last_rebuild >= 3600, WickError::TooSoon);
+        let std_milli = rebuild_table(&c.prior, &c.bins, c.anchor_ppm, &mut k.table).ok_or(WickError::BadParams)?;
+        require!(validate_kernel(&k.table), WickError::KernelInvalid);
+        k.samples = c.total_updates; k.fit_ts = now; k.std_milli = std_milli; k.kurt_milli = 0; k.horizon_hours = c.horizon_hours; k.written = KERNEL_LEN as u32;
+        k.asset = c.asset; k.finalised = 1; k.source = ctx.accounts.calibrator.key().to_bytes(); c.last_rebuild = now;
+        Ok(())
+    }
+
     /// Define or update an asset: its feeds and, for each epoch, the pricing table and every limit a market must respect.
     /// Markets copy these values when created, so an update never changes a market that already exists.
     pub fn set_asset(ctx: Context<SetAsset>, symbol: [u8; 8], kind: u8, feed_id_a: [u8; 32], feed_id_b: [u8; 32], epochs: [EpochCfg; 4]) -> Result<()> {
@@ -524,4 +579,34 @@ pub struct SetAsset<'info> {
 pub struct CheckSolvency<'info> {
     pub market: AccountLoader<'info, Market>,
     #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
+}
+
+#[derive(Accounts)]
+pub struct InitCalibrator<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(zero)] pub calibrator: AccountLoader<'info, Calibrator>,
+}
+
+#[derive(Accounts)]
+pub struct WriteCalibrator<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut)] pub calibrator: AccountLoader<'info, Calibrator>,
+}
+
+#[derive(Accounts)]
+pub struct RecordOutcome<'info> {
+    pub caller: Signer<'info>,
+    #[account(mut)] pub calibrator: AccountLoader<'info, Calibrator>,
+    #[account(mut)] pub market: AccountLoader<'info, Market>,
+    pub kernel: AccountLoader<'info, Kernel>,
+}
+
+#[derive(Accounts)]
+pub struct RebuildKernel<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut)] pub calibrator: AccountLoader<'info, Calibrator>,
+    #[account(zero)] pub kernel: AccountLoader<'info, Kernel>,
 }

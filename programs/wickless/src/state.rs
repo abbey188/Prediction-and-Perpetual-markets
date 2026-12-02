@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use crate::math::{GRID, KERNEL_LEN};
+use crate::math::{BINS, GRID, KERNEL_LEN};
 
 pub const STATE_OPEN: u8 = 0;
 pub const STATE_SETTLED: u8 = 1;
@@ -63,7 +63,7 @@ pub struct Market {
     pub n_slots: u8,
     pub slot_mask: u8,         // bit j set once slot j holds its sample
     pub bump: u8,
-    pub _pad: u8,
+    pub outcome_recorded: u8,  // 1 once the market's standardised outcome has been added to its calibrator
 }
 
 #[account]
@@ -101,6 +101,7 @@ pub struct Kernel {
     pub asset: [u8; 8],     // symbol, or "POOLED" for a table pooled across assets
     pub finalised: u8,
     pub _pad: [u8; 7],
+    pub source: [u8; 32],   // the calibrator this table was built from, or zero for a table written by the admin
 }
 
 /// One epoch of an asset (for example 4 hours): the pricing table and every limit a market of that epoch must respect.
@@ -130,4 +131,22 @@ pub struct AssetConfig {
     pub feed_id_a: [u8; 32],
     pub feed_id_b: [u8; 32],
     pub epochs: [EpochCfg; 4],
+}
+
+/// A histogram of standardised outcomes (settlement move divided by the market's volatility), from which fresh pricing tables are built.
+/// `prior` is the admin's seed history and never changes, so it always keeps a fixed share of the weight: a biased keeper can move
+/// the table only inside the remaining share. `bins` decays a little with every recorded outcome, so the table follows the recent market.
+#[account(zero_copy)]
+pub struct Calibrator {
+    pub prior: [u64; BINS],
+    pub bins: [u64; BINS],
+    pub total_updates: u64,
+    pub last_ts: i64,        // last recorded outcome
+    pub last_rebuild: i64,
+    pub decay_ppm: u32,      // every recorded outcome multiplies the online bins by this / 1,000,000
+    pub anchor_ppm: u32,     // share of the table's weight held by the fixed prior, parts per million
+    pub horizon_hours: u32,
+    pub state: u8,           // 0 seeding, 1 live
+    pub _pad: [u8; 3],
+    pub asset: [u8; 8],
 }

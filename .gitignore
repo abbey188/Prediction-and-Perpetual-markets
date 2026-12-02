@@ -1,7 +1,9 @@
-target/
-*.so
-node_modules/
-.next/
 *.log
+*.pyc
+*.so
 .DS_Store
 .env*
+.next/
+__pycache__/
+node_modules/
+target/

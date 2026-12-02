@@ -178,3 +178,49 @@ pub fn settle_price(prices: &[u64; 8], mask: u8) -> Option<u64> {
     v[..n].sort_unstable();
     Some(if n % 2 == 1 { v[n / 2] } else { ((v[n / 2 - 1] as u128 + v[n / 2] as u128) / 2) as u64 })
 }
+
+// ---------------------------------------------------------------- calibrator: tables built from a histogram of settled outcomes
+pub const BINS: usize = 256;                  // standardised outcomes in [-8, 8], bins of width 1/16
+pub const OUTCOME_WEIGHT: u64 = 1 << 20;      // weight of one recorded outcome before decay
+
+/// Standardised outcome of a settled market, scaled SC: (settlement / reference - 1) / sigma.
+pub fn standardised_outcome(settle: u64, reference: u64, sigma: u64) -> i128 {
+    ((settle as i128 - reference as i128) * SC / reference.max(1) as i128) * SC / sigma.max(1) as i128
+}
+pub fn outcome_bin(z_sc: i128) -> usize { ((z_sc + 8 * SC) / (SC / 16)).clamp(0, BINS as i128 - 1) as usize }
+
+#[inline(never)]
+fn mix(prior: &[u64; BINS], bins: &[u64; BINS], anchor_ppm: u32, p: &mut [u64; BINS]) -> Option<()> {
+    let wp: u64 = prior.iter().sum(); let wo: u64 = bins.iter().sum();
+    if wp == 0 || wo == 0 { return None; }
+    let (rp, ro) = ((1u128 << 100) / wp as u128, (1u128 << 100) / wo as u128);   // reciprocals with plenty of precision, so no division inside the loops
+    let (a, b) = (anchor_ppm as u64, 1_000_000 - anchor_ppm as u64);
+    let mut t0 = 0u64;
+    for i in 0..BINS {
+        let pp = ((prior[i] as u128 * rp) >> 60) as u64; let po = ((bins[i] as u128 * ro) >> 60) as u64;
+        p[i] = (pp * a + po * b) / 1_000_000; t0 += p[i];
+    }
+    let rt = (1u128 << 102) / t0.max(1) as u128;
+    for i in 0..BINS { p[i] = ((p[i] as u128 * rt) >> 62) as u64; }   // now sums to about 2^40 (fractions of 2^40, fine enough for the smallest bins)
+    Some(())
+}
+
+/// Build a pricing table L(d) = E[(z + d)+] from the weighted histogram (fixed prior at `anchor_ppm` of the weight, online bins at the rest).
+/// Bin centres stand for the outcomes, the mean is removed, and one sweep over the sorted bins gives all 2049 points, with no division inside the loops.
+/// Returns the standard deviation of the standardised outcomes x 1000.
+#[inline(never)]
+pub fn rebuild_table(prior: &[u64; BINS], bins: &[u64; BINS], anchor_ppm: u32, out: &mut [i64; KERNEL_LEN]) -> Option<u32> {
+    let mut p = [0u64; BINS];
+    mix(prior, bins, anchor_ppm, &mut p)?;
+    let centre = |b: usize| -8 * SC + (2 * b as i128 + 1) * (SC / 32);
+    let mut m: i128 = 0; for b in 0..BINS { m += p[b] as i128 * centre(b); }
+    let mu = m >> 40;
+    let (mut j, mut s0, mut s1) = (BINS, 0u64, 0i128);
+    for k in 0..KERNEL_LEN {
+        let d = -8 * SC + k as i128 * (SC / 128);
+        while j > 0 && centre(j - 1) - mu > -d { j -= 1; s0 += p[j]; s1 += p[j] as i128 * (centre(j) - mu); }
+        out[k] = ((s1 + d * s0 as i128) >> 40).max(0) as i64;
+    }
+    let mut var: i128 = 0; for b in 0..BINS { let c = centre(b) - mu; var += p[b] as i128 * c * c; }
+    Some((isqrt((var >> 40) as u128) / 1_000_000_000) as u32)
+}

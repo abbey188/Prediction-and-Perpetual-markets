@@ -354,3 +354,69 @@ const PYTH_FEED: &str = "0bbf28e9a841a1cc788f6a361b17ca072d0ea3098a1e5df1c3922d0
     // the same account against itself is a ratio of exactly one
     assert_eq!(ratio(&a, &a, 0).unwrap().price as i128, SC);
 }
+
+// ---------------------------------------------------------------- calibrator: pricing tables rebuilt from a histogram of outcomes
+fn hist_of_table(t: &[i64; 2049], scale: u64) -> [u64; BINS] {
+    // P(z in bin) from the fitted table: P(z > u) is the slope of L at d = -u
+    let above = |u: f64| -> f64 { let d = -u; let j = (((d + 8.0) * 128.0) as usize).min(2047); ((t[j + 1] - t[j]) as f64 * 128.0 / SC as f64).clamp(0.0, 1.0) };
+    let mut h = [0u64; BINS];
+    for b in 0..BINS { let (lo, hi) = (-8.0 + b as f64 / 16.0, -8.0 + (b + 1) as f64 / 16.0); h[b] = ((above(lo) - above(hi)).max(0.0) * scale as f64) as u64; }
+    h
+}
+fn float_table(prior: &[u64; BINS], bins: &[u64; BINS], anchor: f64) -> Vec<f64> {
+    let (wp, wo) = (prior.iter().sum::<u64>() as f64, bins.iter().sum::<u64>() as f64);
+    let p: Vec<f64> = (0..BINS).map(|b| anchor * prior[b] as f64 / wp + (1.0 - anchor) * bins[b] as f64 / wo).collect();
+    let c: Vec<f64> = (0..BINS).map(|b| -8.0 + (b as f64 + 0.5) / 16.0).collect();
+    let mu: f64 = (0..BINS).map(|b| p[b] * c[b]).sum();
+    (0..KERNEL_LEN).map(|k| { let d = -8.0 + k as f64 / 128.0; (0..BINS).map(|b| p[b] * (c[b] - mu + d).max(0.0)).sum::<f64>() }).collect()
+}
+#[test] fn rebuilt_table_matches_a_floating_point_reference() {
+    let mut r = Rng(42);
+    for case in 0..12 {
+        let mut prior = [0u64; BINS]; let mut bins = [0u64; BINS];
+        for b in 0..BINS { let w = (-(( b as f64 - 128.0) / (20.0 + r.range(30) as f64)).powi(2) / 2.0).exp(); prior[b] = (w * 1e8) as u64 + r.range(1000); bins[b] = (w * 3e8) as u64 + r.range(1000); }
+        let anchor_ppm = [0u32, 250_000, 500_000, 750_000][case % 4]; let mut out = [0i64; KERNEL_LEN];
+        let std = rebuild_table(&prior, &bins, anchor_ppm, &mut out).unwrap();
+        let want = float_table(&prior, &bins, anchor_ppm as f64 / 1e6);
+        let worst = (0..KERNEL_LEN).map(|k| (out[k] as f64 / SC as f64 - want[k]).abs()).fold(0.0, f64::max);
+        assert!(worst < 2e-8, "case {case}: integer table within 2e-8 of the float reference, worst {worst}");
+        assert!(std > 400 && std < 3000, "std {std}");
+    }
+}
+#[test] fn a_fitted_table_survives_the_round_trip_through_a_histogram() {
+    for (name, t) in tables().into_iter().filter(|(n, _)| ["SOL_24H", "BTC_3D", "ETH_BTC_24H", "DOGE_SOL_24H", "SINGLE_24H"].contains(n)) {
+        let h = hist_of_table(t, 1_000_000_000); let mut out = [0i64; KERNEL_LEN];
+        rebuild_table(&h, &h, 500_000, &mut out).unwrap();
+        assert!(validate_kernel(&out), "{name}: rebuilt table passes the on-chain validator");
+        let worst = (0..KERNEL_LEN).map(|k| (out[k] - t[k]).abs()).max().unwrap();
+        assert!(worst < 25_000_000_000, "{name}: rebuilt within 0.025 of the fitted table, worst {worst}");
+        // prices of ranges around the money agree to well under a point
+        let (m, s) = (100 * SC, 5 * SC);
+        for (a, b) in [(-1i128, 1i128), (0, 2), (-2, 0)] {
+            let (pa, pb) = (range_price(t, m, s, m + a * s, m + b * s), range_price(&out, m, s, m + a * s, m + b * s));
+            assert!((pa - pb).abs() < SC / 100, "{name}: range price {pa} vs {pb}");
+        }
+    }
+}
+#[test] fn the_fixed_anchor_stops_a_biased_histogram_from_breaking_the_table() {
+    let prior = hist_of_table(&SOL_24H, 1_000_000_000);
+    let mut bad = [0u64; BINS]; bad[250] = 1_000_000_000; bad[251] = 1_000_000_000; // every recent outcome in the far right tail
+    let mut out = [0i64; KERNEL_LEN];
+    rebuild_table(&prior, &bad, 0, &mut out).unwrap();
+    assert!(!validate_kernel(&out), "with no anchor a captured histogram yields an invalid table, so the rebuild is refused");
+    let mut drift = [0i64; KERNEL_LEN];
+    rebuild_table(&prior, &bad, 500_000, &mut drift).unwrap();
+    // capture by a small share is survivable: with 90% of the weight fixed the table stays valid and close to the prior
+    let mut heavy = [0i64; KERNEL_LEN]; rebuild_table(&prior, &bad, 900_000, &mut heavy).unwrap();
+    assert!(validate_kernel(&heavy), "a 10% share of tail outcomes leaves a valid table");
+    // a mild bias moves the table a little, and never more with a bigger anchor
+    let mut mild = [0u64; BINS]; for b in 0..BINS { mild[b] = prior[b]; } for b in 150..180 { mild[b] += prior[b] * 2; }
+    let moved = |anchor: u32| { let mut o = [0i64; KERNEL_LEN]; rebuild_table(&prior, &mild, anchor, &mut o).unwrap(); (0..KERNEL_LEN).map(|k| (o[k] - SOL_24H[k]).abs()).max().unwrap() };
+    assert!(moved(0) >= moved(500_000) && moved(500_000) >= moved(900_000), "a larger anchor moves the table less: {} {} {}", moved(0), moved(500_000), moved(900_000));
+}
+#[test] fn outcomes_are_standardised_and_binned() {
+    let s = SC as u64;
+    assert_eq!(standardised_outcome(105 * s, 100 * s, 5 * s / 100), SC);                    // a 5% move at 5% volatility is one standard deviation
+    assert_eq!(outcome_bin(SC), 144); assert_eq!(outcome_bin(0), 128); assert_eq!(outcome_bin(-SC), 112);
+    assert_eq!(outcome_bin(100 * SC), BINS - 1); assert_eq!(outcome_bin(-100 * SC), 0);     // far tails land in the end bins
+}

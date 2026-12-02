@@ -33,5 +33,9 @@ pub enum WickError {
     #[msg("Asset configuration does not match")] BadAsset,
     #[msg("The vault does not cover the amount owed")] Insolvent,
     #[msg("A shape must peak at 50% or more and vary by at least 25%")] BadShape,
+    #[msg("The calibrator is not live yet")] CalibratorNotLive,
+    #[msg("The calibrator is already live")] CalibratorLive,
+    #[msg("This market's outcome was already recorded")] OutcomeRecorded,
+    #[msg("A table was built from this calibrator too recently")] TooSoon,
     #[msg("Arithmetic overflow")] Overflow,
 }
