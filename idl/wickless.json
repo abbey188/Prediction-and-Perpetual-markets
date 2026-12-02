@@ -8,6 +8,86 @@
   },
   "instructions": [
     {
+      "name": "admin_mint",
+      "docs": [
+        "Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds.",
+        "Devnet only: the admin mints test USDC to fund market vaults. The test mint has no value and belongs to this program."
+      ],
+      "discriminator": [
+        137,
+        144,
+        88,
+        222,
+        36,
+        159,
+        250,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc_mint",
+          "writable": true
+        },
+        {
+          "name": "mint_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "check_solvency",
       "docs": [
         "Anyone can call this at any time: it fails unless the vault covers the worst case while open, or everything still owed once final."
@@ -241,9 +321,6 @@
     },
     {
       "name": "create_market",
-      "docs": [
-        "Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds."
-      ],
       "discriminator": [
         103,
         226,

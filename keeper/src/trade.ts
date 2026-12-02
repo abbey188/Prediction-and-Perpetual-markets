@@ -1,0 +1,76 @@
+// A trader session against the live program, to produce real evidence: open positions in the newest open market, later claim them.
+//   tsx src/trade.ts open     (faucet, then a long range, a short range and a shape position, each priced by the program from the live Pyth price)
+//   tsx src/trade.ts claim    (claim every position whose market has settled, then close the position accounts)
+//   tsx src/trade.ts status
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { quote, quoteShape } from "../../app/src/lib/engine/quote.js";
+import { FEEDS, SC, bn, log, loadKeypair, now, pdas, setup, toBig } from "./common.js";
+
+const TRADER_FILE = new URL("../state/trader.json", import.meta.url).pathname;
+const DUR = Number(process.env.DUR ?? "1800"); const ASSET = process.env.ASSET ?? "SOL";
+const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
+const hex = (b: number[]) => Buffer.from(b).toString("hex");
+interface Saved { secret: number[]; positions: any[] }
+function loadSaved(): Saved { if (existsSync(TRADER_FILE)) return JSON.parse(readFileSync(TRADER_FILE, "utf8")); const kp = Keypair.generate(); return { secret: Array.from(kp.secretKey), positions: [] }; }
+function save(s: Saved) { mkdirSync(new URL("../state/", import.meta.url).pathname, { recursive: true }); writeFileSync(TRADER_FILE, JSON.stringify(s, null, 2)); }
+const bell = (c: number, w: number) => Array.from({ length: 65 }, (_, k) => Math.round(255 * Math.exp(-((k - c) ** 2) / (2 * w * w))));
+
+async function main() {
+  const cmd = process.argv[2] ?? "status"; const saved = loadSaved(); const kp = Keypair.fromSecretKey(Uint8Array.from(saved.secret));
+  const adminCtx = setup(); const c = setup(kp); const P = pdas(c.programId); const feed = FEEDS[ASSET];
+  const ata = getAssociatedTokenAddressSync(P.usdc, kp.publicKey);
+  log("trader", kp.publicKey.toBase58());
+  const markets = await c.program.account.market.all();
+
+  if (cmd === "open") {
+    if ((await c.connection.getBalance(kp.publicKey)) < 100_000_000) { const sig = await adminCtx.provider.sendAndConfirm(new (await import("@solana/web3.js")).Transaction().add(SystemProgram.transfer({ fromPubkey: adminCtx.kp.publicKey, toPubkey: kp.publicKey, lamports: 300_000_000 }))); log("funded the trader with 0.3 SOL for fees", explorer(sig)); }
+    const have = await c.connection.getTokenAccountBalance(ata).then((b) => BigInt(b.value.amount)).catch(() => 0n);
+    if (have < 100_000_000n) { const sig = await c.program.methods.faucet().accountsPartial({ user: kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, userUsdc: ata, faucetState: P.faucet(kp.publicKey), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).rpc(); log("faucet: 1,000 test USDC", explorer(sig)); }
+    const t = now(); const open = markets.filter((mk: any) => mk.account.state === 0 && hex(mk.account.feedIdA) === feed && Number(mk.account.expiryTs) - Number(mk.account.openTs) === DUR && Number(mk.account.entryCloseTs) > t + 25 && Number(mk.account.openTs) <= t);
+    if (!open.length) throw new Error("no open market with room to enter; is the keeper running?");
+    const mk = open.sort((a: any, b: any) => Number(b.account.id) - Number(a.account.id))[0]; const m = mk.account;
+    const kernel = await c.program.account.kernel.fetch(m.kernel); const table: bigint[] = kernel.table.map((x: any) => toBig(x));
+    const cfg = await c.program.account.config.fetch(P.config);
+    const vault = P.vault(mk.publicKey);
+    const readSpot = async () => { const info = (await c.connection.getAccountInfo(c.receiver.getPriceFeedAccountAddress(0, feed)))!; const d = info.data; let o = 8 + 32; o += d[o] === 0 ? 2 : 1; o += 32; const price = d.readBigInt64LE(o), expo = d.readInt32LE(o + 16); return { price: BigInt(price) * 10n ** BigInt(12 + expo), time: Number(d.readBigInt64LE(o + 20)) }; };
+    const plan = [
+      { name: "long range 0.75-1.25 sd around spot", spec: { kind: "range", ia: 24, ib: 40 } as any, short: false, stake: 25 },
+      { name: "short range around spot", spec: { kind: "range", ia: 24, ib: 40 } as any, short: true, stake: 25 },
+      { name: "bell-shaped payoff at spot", spec: { kind: "shape", g: bell(32, 4) } as any, short: false, stake: 20 },
+      { name: "big move either way (V shape)", spec: { kind: "shape", g: Array.from({ length: 65 }, (_, k) => Math.round(255 * Math.min(1, Math.abs(k - 32) / 16))) } as any, short: false, stake: 20 },
+    ];
+    for (const p of plan) {
+      const spot = await readSpot(); const fresh = now() - spot.time;
+      const state = { gridLo: toBig(m.gridLo), gridHi: toBig(m.gridHi), sigma: toBig(m.sigma), refPrice: toBig(m.refPrice), openTs: toBig(m.openTs), expiryTs: toBig(m.expiryTs), table, smax: toBig(m.smax), liab: (await c.program.account.market.fetch(mk.publicKey)).liab.map((x: any) => toBig(x)), longAdjBps: toBig(m.longAdjBps), shortAdjBps: toBig(m.shortAdjBps) };
+      const vb = BigInt((await c.connection.getTokenAccountBalance(vault)).value.amount); const cf = { baseFeeBps: toBig(cfg.baseFeeBps), surchargeMaxBps: toBig(cfg.surchargeMaxBps), invKBps: toBig(cfg.invKBps) };
+      const q = (units: bigint) => p.spec.kind === "range" ? quote(state, cf, spot.price, BigInt(now()), vb, p.spec.ia, p.spec.ib, units, p.short) : quoteShape(state, cf, spot.price, BigInt(now()), vb, p.spec.g, units, p.short);
+      let lo = 1_000_000n, hi = BigInt(p.stake) * 4_000_000n; const stake = BigInt(p.stake) * 1_000_000n;
+      while (hi - lo > 1n) { const mid = (lo + hi) / 2n; const r = q(mid); if (r.ok && r.premium <= stake) lo = mid; else hi = mid; }
+      const quoted = q(lo); if (!quoted.ok) { log("skipped", p.name, "-", quoted.reason); continue; }
+      const nonce = Date.now() % 1_000_000_000; const accs = { user: kp.publicKey, config: P.config, market: mk.publicKey, vault, userUsdc: ata, position: P.position(mk.publicKey, kp.publicKey, nonce), kernel: m.kernel, priceA: c.receiver.getPriceFeedAccountAddress(0, feed), priceB: c.receiver.getPriceFeedAccountAddress(0, feed), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId };
+      const maxCost = bn((quoted.premium * 103n) / 100n);
+      const sig = p.spec.kind === "range" ? await c.program.methods.openPosition(bn(nonce), p.spec.ia, p.spec.ib, bn(lo), p.short, maxCost).accountsPartial(accs).rpc() : await c.program.methods.openShapePosition(bn(nonce), p.spec.g, bn(lo), p.short, maxCost).accountsPartial(accs).rpc();
+      log(`${p.name}: pays up to ${Number(lo) / 1e6} USDC for ${Number(quoted.premium) / 1e6} USDC (oracle ${fresh}s old)`, explorer(sig));
+      saved.positions.push({ market: mk.publicKey.toBase58(), nonce, name: p.name, units: lo.toString(), premium: quoted.premium.toString(), sig }); save(saved);
+    }
+  }
+
+  if (cmd === "claim" || cmd === "status") {
+    for (const p of saved.positions) {
+      const mk = markets.find((x: any) => x.publicKey.toBase58() === p.market); if (!mk) { log(p.name, "market closed"); continue; }
+      const st = mk.account.state as number; const pos = P.position(mk.publicKey, kp.publicKey, p.nonce);
+      const acct = await c.program.account.position.fetchNullable(pos);
+      log(`${p.name}: market ${st === 0 ? "open" : st === 1 ? "settled at " + Number(toBig(mk.account.settlementPrice)) / 1e12 : "void"}; ${!acct ? "closed" : acct.claimed ? "claimed" : "unclaimed"}`);
+      if (cmd === "claim" && acct && !acct.claimed && st !== 0) {
+        const before = await c.connection.getTokenAccountBalance(ata).then((b) => BigInt(b.value.amount));
+        const sig = await c.program.methods.claim().accountsPartial({ user: kp.publicKey, market: mk.publicKey, vault: P.vault(mk.publicKey), userUsdc: ata, config: P.config, position: pos, owner: kp.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
+        const after = await c.connection.getTokenAccountBalance(ata).then((b) => BigInt(b.value.amount));
+        log(`  claimed ${Number(after - before) / 1e6} USDC against a premium of ${Number(p.premium) / 1e6}`, explorer(sig));
+        const s2 = await c.program.methods.closePosition().accountsPartial({ owner: kp.publicKey, position: pos }).rpc(); log("  position account closed, rent returned", explorer(s2));
+      }
+    }
+  }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

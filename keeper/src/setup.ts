@@ -1,0 +1,64 @@
+// One-time setup after the program is deployed: initialise, fund the admin with test USDC, upload the pricing tables and define the SOL asset.
+// Safe to re-run: every step checks what already exists.
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { readFileSync } from "node:fs";
+import { KERNELS } from "../../app/src/lib/engine/kernels.js";
+import { Ctx, bn, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
+
+const KERNEL_IDS: Record<string, number> = { SOL_4H: 4, SOL_24H: 5, SOL_3D: 6 };
+const KSIZE = 8 + 16472;
+
+async function retry<T>(f: () => Promise<T>, tries = 5): Promise<T> {
+  for (let i = 0; ; i++) { try { return await f(); } catch (e: any) { if (i >= tries - 1 || !/429|timed out|blockhash|fetch failed|Too Many/i.test(String(e?.message ?? e))) throw e; await sleep(1500 * (i + 1)); } }
+}
+function fitStats(name: string) {
+  const src = readFileSync(new URL("../../programs/wickless/tests/kernel_data.rs", import.meta.url), "utf8");
+  const m = new RegExp(`// ${name}: (\\d+) samples, std ([\\d.]+), kurtosis ([\\d.]+)`).exec(src)!;
+  return { samples: Number(m[1]), stdMilli: Math.round(Number(m[2]) * 1000), kurtMilli: Math.round(Number(m[3]) * 1000) };
+}
+
+async function main() {
+  const c: Ctx = setup(); const { program, connection, kp } = c; const P = pdas(c.programId);
+  const spent0 = await connection.getBalance(kp.publicKey);
+  log("admin", kp.publicKey.toBase58(), "balance", spent0 / 1e9, "SOL; program", c.programId.toBase58());
+  const dep = readDeployment();
+
+  // 1. initialise
+  if (!(await connection.getAccountInfo(P.config))) {
+    const sig = await retry(() => program.methods.initialize(kp.publicKey, 150, 300, 90, 50, 1800, 604800)
+      .accountsPartial({ admin: kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).rpc());
+    log("initialised", sig);
+  } else log("already initialised");
+
+  // 2. test USDC for the admin (funds market vaults)
+  const ata = getAssociatedTokenAddressSync(P.usdc, kp.publicKey);
+  if (!(await connection.getAccountInfo(ata))) await retry(() => c.provider.sendAndConfirm(new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, ata, kp.publicKey, P.usdc))));
+  const bal = Number((await connection.getTokenAccountBalance(ata)).value.amount);
+  if (bal < 50_000_000_000) { const sig = await retry(() => program.methods.adminMint(bn(200_000_000_000)).accountsPartial({ admin: kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc()); log("minted 200,000 test USDC to the admin", sig); }
+
+  // 3. pricing tables: written in chunks, then validated and frozen by the program
+  const rent = await connection.getMinimumBalanceForRentExemption(KSIZE);
+  for (const [name, id] of Object.entries(KERNEL_IDS)) {
+    if (dep.kernels[name] && (await connection.getAccountInfo(new PublicKey(dep.kernels[name])))) { log("table", name, "exists", dep.kernels[name]); continue; }
+    const kp2 = Keypair.generate(); const asset = name.split("_")[0]; const hours = name.endsWith("4H") ? 4 : name.endsWith("24H") ? 24 : 72;
+    await retry(() => program.methods.initKernel(sym(asset), hours).accountsPartial({ admin: kp.publicKey, config: P.config, kernel: kp2.publicKey })
+      .preInstructions([SystemProgram.createAccount({ fromPubkey: kp.publicKey, newAccountPubkey: kp2.publicKey, lamports: rent, space: KSIZE, programId: c.programId })]).signers([kp2]).rpc());
+    const t = KERNELS[id];
+    for (let o = 0; o < 2049; o += 100) await retry(() => program.methods.writeKernel(o, t.slice(o, Math.min(o + 100, 2049)).map((v) => bn(v))).accountsPartial({ admin: kp.publicKey, config: P.config, kernel: kp2.publicKey }).rpc());
+    const st = fitStats(name);
+    const sig = await retry(() => program.methods.finalizeKernel(bn(st.samples), st.stdMilli, st.kurtMilli, bn(Math.floor(Date.now() / 1000))).accountsPartial({ admin: kp.publicKey, config: P.config, kernel: kp2.publicKey }).rpc());
+    dep.kernels[name] = kp2.publicKey.toBase58(); writeDeployment(dep); log("table", name, "finalised", kp2.publicKey.toBase58(), sig);
+  }
+
+  // 4. the SOL asset: four epochs. Epoch 1 is a 30-minute test epoch on the 4h table so the whole lifecycle can be exercised live in under an hour.
+  const epoch = (kernel: string, hours: number, duration: number, entry: number, sMin: number, sMax: number) => ({ enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: hours, durationSecs: duration, entrySecs: entry,
+    settleWindowSecs: 600, nSlots: 5, minSamples: 3, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(Math.round(sMin * 1e12)), sigmaMax: bn(Math.round(sMax * 1e12)), smax: bn(200_000_000_000) });
+  const epochs = [epoch("SOL_4H", 4, 14400, 10800, 0.005, 0.06), epoch("SOL_4H", 4, 1800, 1200, 0.002, 0.03), epoch("SOL_24H", 24, 86400, 64800, 0.01, 0.12), epoch("SOL_3D", 72, 259200, 194400, 0.02, 0.2)];
+  const sig = await retry(() => program.methods.setAsset(sym("SOL"), 0, hexBytes(FEEDS.SOL), hexBytes(FEEDS.SOL), epochs).accountsPartial({ admin: kp.publicKey, config: P.config, asset: P.asset("SOL"), systemProgram: SystemProgram.programId }).rpc());
+  log("SOL asset defined", sig);
+  dep.epochs = { "SOL:0": 14400, "SOL:1": 1800, "SOL:2": 86400, "SOL:3": 259200 }; writeDeployment(dep);
+  const spent1 = await connection.getBalance(kp.publicKey);
+  log(`setup done. SOL used by this run: ${((spent0 - spent1) / 1e9).toFixed(4)}; balance ${(spent1 / 1e9).toFixed(4)}`);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

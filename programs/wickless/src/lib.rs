@@ -166,6 +166,15 @@ pub mod wickless {
     }
 
     /// Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds.
+    /// Devnet only: the admin mints test USDC to fund market vaults. The test mint has no value and belongs to this program.
+    pub fn admin_mint(ctx: Context<AdminMint>, amount: u64) -> Result<()> {
+        require!(amount > 0 && amount <= 1_000_000_000_000, WickError::BadParams);   // at most 1,000,000 test USDC per call
+        let bump = [ctx.accounts.config.mint_auth_bump];
+        let seeds: &[&[u8]] = &[b"mint_auth", &bump];
+        token::mint_to(CpiContext::new_with_signer(ctx.accounts.token_program.key(),
+            MintTo { mint: ctx.accounts.usdc_mint.to_account_info(), to: ctx.accounts.admin_usdc.to_account_info(), authority: ctx.accounts.mint_authority.to_account_info() }, &[seeds]), amount)
+    }
+
     pub fn create_market(ctx: Context<CreateMarket>, epoch_idx: u8, sigma: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
@@ -609,4 +618,15 @@ pub struct RebuildKernel<'info> {
     #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
     #[account(mut)] pub calibrator: AccountLoader<'info, Calibrator>,
     #[account(zero)] pub kernel: AccountLoader<'info, Kernel>,
+}
+
+#[derive(Accounts)]
+pub struct AdminMint<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, address = config.usdc_mint)] pub usdc_mint: Account<'info, Mint>,
+    /// CHECK: PDA that signs test-USDC mints
+    #[account(seeds = [b"mint_auth"], bump = config.mint_auth_bump)] pub mint_authority: UncheckedAccount<'info>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
 }

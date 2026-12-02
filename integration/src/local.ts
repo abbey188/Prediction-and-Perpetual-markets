@@ -63,7 +63,11 @@ async function main() {
   for (const k of [admin, alice, bob]) await faucet(k);
   expectEq("alice has 1,000 test USDC", await bal(ata(alice)), 1_000_000_000n);
   expectEq("second faucet claim is refused", await errName(faucet(alice)), "FaucetCooldown");
-  const minted = 3_000_000_000n;
+  expectEq("non-admin cannot mint test USDC", await errName(asUser(bob).methods.adminMint(new BN(1_000_000)).accountsPartial({ admin: bob.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, adminUsdc: ata(bob), tokenProgram: TOKEN_PROGRAM_ID }).signers([bob]).rpc()), "Unauthorized");
+  expectEq("a mint above 1,000,000 USDC is refused", await errName(program.methods.adminMint(new BN("1000000000001")).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc()), "BadParams");
+  const adm00 = await bal(ata(admin)); await program.methods.adminMint(new BN(500_000_000)).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+  expectEq("the admin mint adds exactly the requested test USDC", (await bal(ata(admin))) - adm00, 500_000_000n);
+  const minted = 3_500_000_000n;
 
   sh("2. pricing tables and asset configuration live on-chain as data");
   const sym = (s: string) => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));

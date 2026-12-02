@@ -1,0 +1,111 @@
+// The keeper: opens a market for each configured asset and epoch, fills each settlement slot with the first Pyth update at the slot time
+// (fetched from Hermes and posted with a verified proof), settles, voids, records outcomes for the calibrator and cleans up.
+// It holds no special power over prices: the program accepts only verified Pyth updates, and the keeper's only discretion is the volatility
+// it proposes, which the asset's configuration bounds.
+//   KEEP="SOL:1,SOL:0" tells it which asset:epoch pairs to run (default SOL:1, the 30-minute test epoch). ONCE=1 runs a single pass.
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { Ctx, SC, FEEDS, bn, forecastSigma, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
+
+const SEED_USDC = BigInt(process.env.SEED_USDC ?? "3000");
+const KEEP = (process.env.KEEP ?? "SOL:1").split(",").map((s) => s.trim()).filter(Boolean);
+const LOG_FILE = new URL("../state/actions.jsonl", import.meta.url).pathname;
+const hex = (b: number[]) => Buffer.from(b).toString("hex");
+const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
+
+function record(action: string, market: string, sig: string, extra: object = {}) {
+  mkdirSync(new URL("../state/", import.meta.url).pathname, { recursive: true });
+  appendFileSync(LOG_FILE, JSON.stringify({ t: now(), action, market, sig, ...extra }) + "\n"); log(action.padEnd(16), market.slice(0, 8), explorer(sig));
+}
+const feedOfSymbol = (s: string) => FEEDS[s];
+
+/** Send instructions that read Pyth price accounts, posting or pushing the updates they need in the same bundle. */
+async function withPrices(c: Ctx, feeds: string[], mode: "existing" | "push" | { at: number }, build: (get: (feed: string) => PublicKey) => Promise<TransactionInstruction[]>): Promise<string> {
+  const shard = (f: string) => c.receiver.getPriceFeedAccountAddress(0, f);
+  if (mode === "existing") { const ixs = await build(shard); return await c.provider.sendAndConfirm(new (await import("@solana/web3.js")).Transaction().add(...ixs)); }
+  const upd = mode === "push" ? await hermesLatest(feeds) : await hermesAt(feeds, mode.at);
+  if (typeof mode !== "string") {
+    for (const p of upd.parsed) { if (p.price.publish_time < mode.at || p.price.publish_time > mode.at + 30 || p.metadata.prev_publish_time >= mode.at) throw new Error(`no valid first update at ${mode.at} for ${p.id}: published ${p.price.publish_time}, previous ${p.metadata.prev_publish_time}`); }
+  }
+  const b = c.receiver.newTransactionBuilder({ closeUpdateAccounts: true });
+  if (mode === "push") await b.addUpdatePriceFeed(upd.data, 0); else await b.addPostPriceUpdates(upd.data);
+  await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await build(get)).map((instruction) => ({ instruction, signers: [] })));
+  const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: 20_000 });
+  const sigs = await c.receiver.provider.sendAll(txs, { skipPreflight: true, commitment: "confirmed" } as any);
+  return sigs[sigs.length - 1] ?? sigs[0];
+}
+
+async function shardAgeSecs(c: Ctx, feed: string): Promise<number> {
+  const info = await c.connection.getAccountInfo(c.receiver.getPriceFeedAccountAddress(0, feed)); if (!info) return Infinity;
+  const d = info.data; let o = 8 + 32; o += d[o] === 0 ? 2 : 1; o += 32; return now() - Number(d.readBigInt64LE(o + 20));
+}
+
+async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<typeof readDeployment>, mk: any) {
+  const m = mk.account; const key: PublicKey = mk.publicKey; const t = now();
+  const feedA = hex(m.feedIdA), feedB = hex(m.feedIdB); const feeds = m.kind === 1 ? [feedA, feedB] : [feedA];
+  const expiry = Number(m.expiryTs), window = Number(m.settleWindowSecs), n = m.nSlots as number;
+  if (m.state === 0) {
+    for (let j = 0; j < n; j++) {
+      if ((m.slotMask >> j) & 1) continue; const Tj = slotTime(expiry, window, n, j);
+      if (t < Tj + 2) continue;           // the update is published at the slot second; give Hermes a moment
+      try {
+        const sig = await withPrices(c, feeds, { at: Tj }, async (get) => [await c.program.methods.recordSample(j).accountsPartial({ caller: c.kp.publicKey, market: key, priceA: get(feedA), priceB: get(m.kind === 1 ? feedB : feedA) }).instruction()]);
+        record("record_sample", key.toBase58(), sig, { slot: j, slotTime: Tj });
+      } catch (e: any) { log("slot", j, "not recorded:", String(e?.message ?? e).slice(0, 160)); }
+      return; // one action per market per pass keeps the logs readable
+    }
+    if (t >= expiry) {
+      const have = popcount(m.slotMask), full = have === n;
+      if (have >= m.minSamples && (full || t >= expiry + 90)) { const sig = await c.program.methods.settle().accountsPartial({ caller: c.kp.publicKey, market: key }).rpc(); record("settle", key.toBase58(), sig, { samples: have }); }
+      else if (t >= expiry + Number(m.voidGraceSecs) && have < m.minSamples) { const sig = await c.program.methods.voidMarket().accountsPartial({ caller: c.kp.publicKey, market: key }).rpc(); record("void_market", key.toBase58(), sig); }
+    }
+    return;
+  }
+  // settled or void
+  if (m.state === 1 && m.outcomeRecorded === 0) {
+    const asset = Object.keys(FEEDS).find((s) => FEEDS[s] === feedA); const hrs = Math.round((Number(m.expiryTs) - Number(m.openTs)) / 3600);
+    const cal = asset && (dep.calibrators[`${asset}_${hrs >= 72 ? 72 : hrs >= 24 ? 24 : 4}H`]);
+    if (cal) { try { const sig = await c.program.methods.recordOutcome().accountsPartial({ caller: c.kp.publicKey, calibrator: new PublicKey(cal), market: key, kernel: m.kernel }).rpc(); record("record_outcome", key.toBase58(), sig); } catch (e: any) { log("outcome not recorded:", String(e?.message ?? e).slice(0, 120)); } }
+  }
+  if (t >= expiry + Number(m.claimDeadlineSecs)) {
+    const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey); const vault = P.vault(key);
+    const bal = Number((await c.connection.getTokenAccountBalance(vault).catch(() => ({ value: { amount: "0" } }))).value.amount);
+    if (bal > 0) { const sig = await c.program.methods.sweepSurplus().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("sweep_surplus", key.toBase58(), sig); }
+    const sig = await c.program.methods.closeMarket().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("close_market", key.toBase58(), sig);
+  }
+}
+
+async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<typeof readDeployment>, markets: any[]) {
+  const t = now(); const cfg = await c.program.account.config.fetch(P.config);
+  for (const spec of KEEP) {
+    const [asset, idxS] = spec.split(":"); const idx = Number(idxS);
+    const ac = await c.program.account.assetConfig.fetchNullable(P.asset(asset)); if (!ac || !ac.epochs[idx].enabled) continue;
+    const e = ac.epochs[idx]; const feedA = hex(ac.feedIdA); const dur = e.durationSecs as number;
+    const live = markets.some((mk) => mk.account.state === 0 && hex(mk.account.feedIdA) === feedA && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    if (live) continue;
+    const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
+    const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);
+    const sigma = Math.min(Math.max(await forecastSigma(asset, dur / 3600), Number(toBig(e.sigmaMin)) / 1e12), Number(toBig(e.sigmaMax)) / 1e12);
+    const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
+    log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
+    const sig = await withPrices(c, feeds, stale ? "push" : "existing", async (get) => [
+      await c.program.methods.createMarket(idx, bn(Math.round(sigma * 1e12))).accountsPartial({ authority: c.kp.publicKey, config: P.config, asset: P.asset(asset), kernel: e.kernel, market, vault, usdcMint: P.usdc, priceA: get(feedA), priceB: get(ac.kind === 1 ? hex(ac.feedIdB) : feedA), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).instruction(),
+      await c.program.methods.seedVault(bn(SEED_USDC * 1_000_000n)).accountsPartial({ admin: c.kp.publicKey, config: P.config, market, vault, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).instruction(),
+    ]);
+    record("create_market", market.toBase58(), sig, { asset, epoch: idx, id: id.toString(), sigma });
+  }
+}
+
+async function pass(c: Ctx) {
+  const P = pdas(c.programId); const dep = readDeployment();
+  const markets = await c.program.account.market.all();
+  for (const mk of markets) { try { await handleMarket(c, P, dep, mk); } catch (e: any) { log("market", mk.publicKey.toBase58().slice(0, 8), "error:", String(e?.message ?? e).slice(0, 200)); } }
+  try { await ensureMarkets(c, P, dep, markets); } catch (e: any) { log("create error:", String(e?.message ?? e).slice(0, 300)); }
+}
+
+async function main() {
+  const c = setup(); log("keeper", c.kp.publicKey.toBase58(), "running", KEEP.join(","), "vault seed", SEED_USDC.toString(), "USDC");
+  for (;;) { await pass(c); if (process.env.ONCE) break; await sleep(6000); }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

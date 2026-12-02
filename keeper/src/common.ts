@@ -1,0 +1,117 @@
+// Shared helpers for the keeper: connection, wallet, program, addresses, Hermes price data and the volatility forecast.
+import * as anchor from "@anchor-lang/core";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import { PythSolanaReceiver } from "@pythnetwork/pyth-solana-receiver";
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+
+export const RPC_URL = process.env.RPC_URL ?? "https://api.devnet.solana.com";
+// Hermes price service. The API key is supplied by the environment (HERMES_API_KEY) or by an egress proxy that adds it; it is never stored in this repository.
+export const HERMES_URL = process.env.HERMES_URL ?? "https://pyth.dourolabs.app/hermes";
+export const KEYPAIR_PATH = (process.env.KEYPAIR ?? `${homedir()}/.config/solana/id.json`).replace(/^~/, homedir());
+export const DEPLOY_FILE = new URL("../state/deployment.json", import.meta.url).pathname;
+
+export const SC = 1_000_000_000_000n;
+export const FEEDS: Record<string, string> = {
+  SOL: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
+  BTC: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+  ETH: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+  DOGE: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c",
+};
+export const sym = (s: string): number[] => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
+export const hexBytes = (h: string): number[] => Array.from(Buffer.from(h, "hex"));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const now = () => Math.floor(Date.now() / 1000);
+export const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+export function loadKeypair(path = KEYPAIR_PATH): Keypair { return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8")))); }
+export function makeWallet(kp: Keypair) {
+  const sign = async (tx: any) => { if ("partialSign" in tx) tx.partialSign(kp); else tx.sign([kp]); return tx; };
+  return { publicKey: kp.publicKey, payer: kp, signTransaction: sign, signAllTransactions: async (txs: any[]) => Promise.all(txs.map(sign)) };
+}
+// Confirms transactions by polling instead of a WebSocket subscription, so it works through proxies and on any RPC.
+class PollingConnection extends Connection {
+  async confirmTransaction(strategy: any, _commitment?: any): Promise<any> {
+    const sig: string = typeof strategy === "string" ? strategy : strategy.signature;
+    for (let i = 0; i < 80; i++) {
+      const st = await this.getSignatureStatuses([sig], { searchTransactionHistory: true });
+      const s = st.value[0];
+      if (s?.err) return { context: st.context, value: { err: s.err } };
+      if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return { context: st.context, value: { err: null } };
+      await sleep(1000);
+    }
+    throw new Error(`transaction ${sig} was not confirmed within 80 s`);
+  }
+}
+export function setup(kp = loadKeypair()) {
+  const connection = new PollingConnection(RPC_URL, { commitment: "confirmed", disableRetryOnRateLimit: false });
+  const wallet = makeWallet(kp);
+  const idl = JSON.parse(readFileSync(new URL("../../idl/wickless.json", import.meta.url), "utf8"));
+  const provider = new anchor.AnchorProvider(connection, wallet as any, { commitment: "confirmed" });
+  const program = new anchor.Program(idl, provider) as any;
+  const receiver = new PythSolanaReceiver({ connection, wallet: wallet as any });
+  return { kp, connection, wallet, provider, program, receiver, programId: new PublicKey(idl.address) };
+}
+export type Ctx = ReturnType<typeof setup>;
+
+export const pdas = (programId: PublicKey) => {
+  const f = (seeds: (Buffer | Uint8Array)[]) => PublicKey.findProgramAddressSync(seeds, programId)[0];
+  const u64 = (n: bigint | number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  return {
+    config: f([Buffer.from("config")]), usdc: f([Buffer.from("usdc")]), mintAuth: f([Buffer.from("mint_auth")]),
+    asset: (s: string) => f([Buffer.from("asset"), Buffer.from(sym(s))]),
+    market: (id: bigint | number) => f([Buffer.from("market"), u64(id)]),
+    vault: (market: PublicKey) => f([Buffer.from("vault"), market.toBuffer()]),
+    position: (market: PublicKey, owner: PublicKey, nonce: bigint | number) => f([Buffer.from("pos"), market.toBuffer(), owner.toBuffer(), u64(nonce)]),
+    faucet: (owner: PublicKey) => f([Buffer.from("faucet"), owner.toBuffer()]),
+  };
+};
+
+// ------------------------------------------------------------------ deployment record (kernel and calibrator addresses created by setup)
+export interface Deployment { kernels: Record<string, string>; calibrators: Record<string, string>; epochs: Record<string, number>; }
+export function readDeployment(): Deployment { return existsSync(DEPLOY_FILE) ? JSON.parse(readFileSync(DEPLOY_FILE, "utf8")) : { kernels: {}, calibrators: {}, epochs: {} }; }
+export function writeDeployment(d: Deployment) { mkdirSync(dirname(DEPLOY_FILE), { recursive: true }); writeFileSync(DEPLOY_FILE, JSON.stringify(d, null, 2)); }
+
+// ------------------------------------------------------------------ Hermes
+export interface HermesUpdate { data: string[]; parsed: { id: string; price: { price: string; conf: string; expo: number; publish_time: number }; metadata: { prev_publish_time: number } }[]; }
+async function hermesGet(path: string): Promise<HermesUpdate> {
+  const headers: Record<string, string> = process.env.HERMES_API_KEY ? { Authorization: `Bearer ${process.env.HERMES_API_KEY}` } : {};
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await fetch(`${HERMES_URL}${path}`, { headers });
+    if (r.ok) { const j: any = await r.json(); return { data: j.binary.data as string[], parsed: j.parsed }; }
+    if (r.status !== 429 && r.status < 500) throw new Error(`Hermes ${r.status} for ${path}`);
+    await sleep(1000 * (attempt + 1));
+  }
+  throw new Error(`Hermes unavailable for ${path}`);
+}
+const idq = (ids: string[]) => ids.map((i) => `ids%5B%5D=${i}`).join("&");
+export const hermesLatest = (ids: string[]) => hermesGet(`/v2/updates/price/latest?${idq(ids)}&parsed=true&encoding=base64`);
+/** The first update published at or after second `t` (what a settlement slot needs). */
+export const hermesAt = (ids: string[], t: number) => hermesGet(`/v2/updates/price/${t}?${idq(ids)}&parsed=true&encoding=base64`);
+
+// ------------------------------------------------------------------ volatility forecast (HAR for 24h and 3d, max of windows for shorter horizons)
+async function candles(product: string, hours: number): Promise<{ t: number; c: number }[]> {
+  const out: Map<number, number> = new Map(); const end = Math.floor(Date.now() / 3600_000) * 3600;
+  for (let got = 0; got < hours; got += 290) {
+    const e = end - got * 3600, s = e - 290 * 3600;
+    const r = await fetch(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=3600&start=${new Date(s * 1000).toISOString()}&end=${new Date(e * 1000).toISOString()}`, { headers: { "User-Agent": "wickless-keeper" } });
+    if (!r.ok) throw new Error(`candles ${product} ${r.status}`);
+    for (const row of (await r.json()) as number[][]) out.set(row[0], row[4]);
+  }
+  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([t, c]) => ({ t, c }));
+}
+export async function forecastSigma(asset: string, horizonHours: number): Promise<number> {
+  const cs = await candles(`${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
+  const lr = c.slice(1).map((x, i) => Math.log(x / c[i])); // lr[i] is the return into candle i+1
+  const rv = (w: number) => lr.slice(-w).reduce((s, x) => s + x * x, 0) / w;
+  const sd = (w: number) => { const x = lr.slice(-w); const m = x.reduce((s, y) => s + y, 0) / w; return Math.sqrt(Math.max(x.reduce((s, y) => s + y * y, 0) / w - m * m, 1e-14)); };
+  const coeffs = JSON.parse(readFileSync(new URL("../../tools/har_coeffs.json", import.meta.url), "utf8"))[asset]?.[String(horizonHours)];
+  if (coeffs && n > 730) { const f = [1, Math.log(rv(24)), Math.log(rv(168)), Math.log(rv(720))]; const v = Math.exp(f.reduce((s, x, i) => s + x * coeffs.beta[i], 0)) * coeffs.smear; return Math.sqrt(v * horizonHours); }
+  return Math.max(sd(168), sd(336), sd(720)) * Math.sqrt(horizonHours);
+}
+
+export function slotTime(expiry: number, window: number, n: number, j: number) { return expiry - window + Math.floor((window * (j + 1)) / n); }
+export const popcount = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
+export const bn = (x: bigint | number | string) => new anchor.BN(x.toString());
+export const toBig = (x: any) => BigInt(x.toString());
