@@ -5,6 +5,11 @@ import { ASSETS, EPOCHS, EpochKey } from "@/lib/assets";
 import { GRID, SC, nodePrice, quote, unitsForStake, INTERVALS, MIN_WIDTH } from "@/lib/engine/quote";
 import { leverageRange, perpSummary, perpToRange } from "@/lib/engine/perp";
 import { nodeWeights, previewMarket, probAbove, toNum } from "@/lib/model";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import Positions from "@/components/Positions";
+import { explorer, getTestUsdc, openRange, usdcBalance } from "@/lib/client";
+import { toMarketState, useKernel, useLive, usePositions } from "@/lib/live";
 
 type Lens = "trader" | "predictor" | "pro";
 interface Data { symbol: string; price: number; conf: number; publishTime: number; now: number; hourlyVol: number; history: [number, number, number, number, number, number][] }
@@ -25,10 +30,16 @@ const bucketSecs = (e: EpochKey) => Math.max(900, Math.round((EPOCHS[e].hours * 
 const historyHours = (e: EpochKey) => Math.max(6, EPOCHS[e].hours);
 
 export default function Home() {
-  const [symbol, setSymbol] = useState("SOL"); const [epoch, setEpoch] = useState<EpochKey>("24h"); const [lens, setLens] = useState<Lens>("trader");
+  const [symbol, setSymbol] = useState("SOL"); const [epoch, setEpoch] = useState<EpochKey>("30m"); const [lens, setLens] = useState<Lens>("trader");
   const [short, setShort] = useState(false); const [leverage, setLeverage] = useState(5); const [stake, setStake] = useState(100);
   const [ia, setIa] = useState(24); const [ib, setIb] = useState(40); const [wicks, setWicks] = useState(false);
   const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState<string | null>(null);
+  const live = useLive(); const wallet = useWallet(); const { connection } = useConnection(); const owner = wallet.publicKey?.toBase58() ?? null;
+  const [posTick, setPosTick] = useState(0); const positions = usePositions(owner, posTick); const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; sig?: string } | null>(null); const [usdc, setUsdc] = useState<bigint | null>(null);
+  const liveMarket = useMemo(() => live.live?.markets.find((m) => m.state === 0 && m.feedA === ASSETS[symbol].feed && Number(m.expiryTs) - Number(m.openTs) === EPOCHS[epoch].seconds && Number(m.entryCloseTs) > live.live!.serverTime + 5) ?? null, [live.live, symbol, epoch]);
+  const table = useKernel(liveMarket?.kernel ?? null);
+  useEffect(() => { if (!wallet.publicKey) { setUsdc(null); return; } let alive = true; usdcBalance(connection, wallet.publicKey).then((b) => alive && setUsdc(b)); return () => { alive = false; }; }, [wallet.publicKey, connection, posTick]);
 
   useEffect(() => {
     let alive = true; setData(null); setErr(null);
@@ -39,25 +50,37 @@ export default function Home() {
   const model = useMemo(() => {
     if (!data) return null;
     const spot = fx(data.price), now = BigInt(data.now), hours = EPOCHS[epoch].hours;
-    const m = previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
+    const isLive = !!(liveMarket && table && live.live);
+    const m = isLive ? toMarketState(liveMarket!, table!) : previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
+    const cfg = isLive ? { baseFeeBps: BigInt(live.live!.config.baseFeeBps), surchargeMaxBps: BigInt(live.live!.config.surchargeMaxBps), invKBps: BigInt(live.live!.config.invKBps) } : CFG;
+    const vaultBal = isLive ? BigInt(liveMarket!.vault) : PREVIEW_VAULT;
     const lr = leverageRange(m.gridLo, m.gridHi, spot);
-    const lev = Math.min(Math.max(leverage, lr.min), lr.max);
+    const maxLev = Math.max(Math.min(40, Math.floor(lr.max)), Math.min(lr.max, Math.ceil(lr.min) + 20));
+    const lev = Math.min(Math.max(leverage, lr.min), maxLev);
     const view = perpToRange(m.gridLo, m.gridHi, spot, lev);
     let a = lens === "trader" ? view.ia : ia, b = lens === "trader" ? view.ib : ib;
     if (b - a < MIN_WIDTH) b = Math.min(INTERVALS, a + MIN_WIDTH), a = b - MIN_WIDTH;
     const stakeMicro = BigInt(Math.round(stake * 1e6));
-    const units = unitsForStake(m, CFG, spot, now, PREVIEW_VAULT, a, b, short, stakeMicro);
-    const q = quote(m, CFG, spot, now, PREVIEW_VAULT, a, b, units, short);
+    const units = unitsForStake(m, cfg, spot, now, vaultBal, a, b, short, stakeMicro);
+    const q = quote(m, cfg, spot, now, vaultBal, a, b, units, short);
     const sPrice = (((spot * m.sigma) / SC)); // sd of the epoch outcome in price
     const floorP = nodePrice(m.gridLo, m.gridHi, a), capP = nodePrice(m.gridLo, m.gridHi, b);
     const pFloor = probAbove(m.table, spot, sPrice, floorP), pCap = probAbove(m.table, spot, sPrice, capP);
     const columns = Array.from({ length: 22 }, (_, c) => nodeWeights(m, spot, 0.04 + (0.96 * (c + 1)) / 22));
-    return { m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
-  }, [data, epoch, lens, leverage, stake, short, ia, ib]);
+    return { isLive, maxLev, m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
+  }, [data, epoch, lens, leverage, stake, short, ia, ib, liveMarket, table, live.live]);
 
   const age = data ? Math.max(0, data.now - data.publishTime) : null;
   const summary = model && model.q.ok ? perpSummary(model.spot, { ...model.view, ia: model.a, ib: model.b, floor: model.floorP, cap: model.capP }, model.units, model.q.premium, short) : null;
   const chip = "rounded border border-line px-2.5 py-1 text-xs num";
+  const friendly = (e: any) => { const s = String(e?.message ?? e); return /rejected/i.test(s) ? "Cancelled in the wallet." : /StaleOracle|stale/i.test(s) ? "The on-chain Pyth price is momentarily stale. The keeper refreshes it every few seconds; try again." : /CostTooHigh/.test(s) ? "The price moved while you were signing. Try again." : /insufficient (funds|lamports)|0x1\b/i.test(s) ? "Not enough devnet SOL for fees. Get some at faucet.solana.com." : /Collateral/.test(s) ? "The vault cannot cover this position right now. Try a smaller stake." : /SlopeCap/.test(s) ? "This position is too large for its range. Try a smaller stake or a wider range." : /NotOpen/.test(s) ? "Entry for this market has closed." : s.slice(0, 200); };
+  const onOpen = async () => {
+    if (!model || !model.isLive || !wallet.publicKey || !model.q.ok || !liveMarket) return;
+    setBusy("Confirm in your wallet…"); setNotice(null);
+    try { const sig = await openRange(connection, wallet as any, liveMarket, model.a, model.b, model.units, short, (model.q.premium * 103n) / 100n); setNotice({ text: "Position opened", sig }); setPosTick((x) => x + 1); live.refresh(); }
+    catch (e: any) { setNotice({ text: friendly(e) }); } finally { setBusy(null); }
+  };
+  const onFaucet = async () => { setBusy("Requesting test USDC…"); setNotice(null); try { const sig = await getTestUsdc(connection, wallet as any); setNotice({ text: "1,000 test USDC added", sig }); setPosTick((x) => x + 1); } catch (e: any) { setNotice({ text: /Cooldown/i.test(String(e)) ? "The faucet allows one claim every 6 hours." : friendly(e) }); } finally { setBusy(null); } };
 
   return (
     <main className="mx-auto w-full max-w-[1200px] px-4 py-5 sm:px-6">
@@ -65,7 +88,8 @@ export default function Home() {
         <div className="flex items-center gap-3"><svg viewBox="0 0 9 15" width="14" height="23" aria-hidden>{Array.from({ length: 13 }).map((_, r) => Array.from({ length: 7 }).map((__, c) => <rect key={`${r}${c}`} x={c + 1} y={r + 1} width={0.9} height={0.9} fill={`var(--b${Math.min(5, Math.max(0, Math.round(((c / 6) * 0.55 + ((12 - r) / 12) * 0.45 - 0.3) / 0.48 * 5)))})`} />))}</svg><span className="text-lg font-semibold tracking-tight">wickless</span></div>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`${chip} text-amber`}>devnet · test funds</span>
-          <span className={`${chip} text-mute`}>preview · no market deployed yet</span>
+          <span className={`${chip} ${model?.isLive ? "text-up" : "text-mute"}`}>{model?.isLive ? `live market #${liveMarket!.id}` : "no open market · indicative quote"}</span>
+          <WalletMultiButton style={{ height: 30, fontSize: 12, padding: "0 12px", borderRadius: 4 }} />
           <span className={`${chip} flex items-center gap-2`}><span className="inline-block h-2 w-2 rounded-full" style={{ background: age !== null && age <= 15 ? "var(--live)" : "var(--warn)", boxShadow: age !== null && age <= 15 ? "0 0 8px var(--live)" : "none" }} />{age === null ? "connecting" : age <= 15 ? `Pyth live · ${age}s` : `Pyth ${age}s old`}</span>
         </div>
       </header>
@@ -78,6 +102,10 @@ export default function Home() {
         </div>
       </section>
 
+      {model?.isLive && liveMarket && <section className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 rounded border border-line px-3 py-2 text-xs text-mute num">
+        <span>market #{liveMarket.id}</span><span>entry closes in {Math.max(0, Number(liveMarket.entryCloseTs) - live.live!.serverTime)} s</span><span>settles at {new Date(Number(liveMarket.expiryTs) * 1000).toISOString().slice(11, 19)} UTC</span>
+        <span>vault {usd(BigInt(liveMarket.vault))} USDC</span><span>settlement samples {liveMarket.nSamples}/{liveMarket.nSlots}</span>
+      </section>}
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="rounded-lg border border-line bg-surface p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -95,8 +123,8 @@ export default function Home() {
 
             {lens === "trader" && <div>
               <div className="flex items-baseline justify-between"><label htmlFor="lev" className="label">Leverage</label><span className="num">{model.view.leverage.toFixed(1)}x</span></div>
-              <input id="lev" type="range" min={Math.ceil(model.lr.min * 10) / 10} max={Math.min(40, Math.floor(model.lr.max))} step={0.5} value={model.lev} onChange={(e) => setLeverage(Number(e.target.value))} className="w-full accent-[var(--blue)]" />
-              <p className="mt-1 text-xs text-mute">This {EPOCHS[epoch].label} epoch offers {model.lr.min.toFixed(1)}x to {Math.min(40, model.lr.max).toFixed(0)}x. Shorter epochs have a narrower price grid, so low leverage is not available.</p>
+              <input id="lev" type="range" min={Math.ceil(model.lr.min * 10) / 10} max={model.maxLev} step={0.5} value={model.lev} onChange={(e) => setLeverage(Number(e.target.value))} className="w-full accent-[var(--blue)]" />
+              <p className="mt-1 text-xs text-mute">This {EPOCHS[epoch].label} epoch offers {model.lr.min.toFixed(1)}x to {model.maxLev.toFixed(0)}x. Shorter epochs have a narrower price grid, so low leverage is not available.</p>
             </div>}
             {lens !== "trader" && <div className="flex flex-col gap-3">
               <div><div className="flex items-baseline justify-between"><label htmlFor="fl" className="label">Floor</label><span className="num">{fmtPrice(toNum(model.floorP))}</span></div><input id="fl" type="range" min={0} max={INTERVALS - MIN_WIDTH} value={Math.min(ia, INTERVALS - MIN_WIDTH)} onChange={(e) => { const v = Number(e.target.value); setIa(v); if (ib < v + MIN_WIDTH) setIb(v + MIN_WIDTH); }} className="w-full accent-[var(--blue)]" /></div>
@@ -130,11 +158,17 @@ export default function Home() {
                 <dt className="text-mute">Funding · liquidation fees</dt><dd className="num text-right">none</dd>
               </dl>)}
 
-            <button disabled className="rounded bg-blue py-2.5 text-sm font-medium text-bg opacity-40" title="The program is not deployed to devnet yet">Open position</button>
-            <p className="text-[11px] leading-snug text-mute">More assets (XRP, HYPE, BNB) open after their pricing tables have enough history. Preview. The price is live from Pyth. The quote uses the program&apos;s own pricing tables, an empty book and an assumed 10,000 USDC pool; it becomes a real quote once markets exist on devnet. Positions can lose the whole stake. Test funds only.</p>
+            <button disabled={!model.isLive || !wallet.connected || !model.q.ok || !!busy} onClick={onOpen} className="rounded bg-blue py-2.5 text-sm font-medium text-bg disabled:opacity-40" title={!wallet.connected ? "Connect a wallet first" : !model.isLive ? "No market is open for this asset and epoch" : ""}>{busy ?? (!wallet.connected ? "Connect a wallet to trade" : !model.isLive ? "No open market" : "Open position")}</button>
+            {notice && <p className="text-xs text-mute">{notice.text}{notice.sig && <> · <a className="underline" href={explorer(notice.sig)} target="_blank" rel="noreferrer">view transaction</a></>}</p>}
+            <p className="text-[11px] leading-snug text-mute">More assets (XRP, HYPE, BNB) open after their pricing tables have enough history. {model.isLive ? "This is a live market on Solana devnet: the quote uses the market's real state, pricing table and vault, and the program prices again at execution from the on-chain Pyth price." : "No market is open for this selection, so this is an indicative quote from the live Pyth price, the program's pricing tables and an assumed 10,000 USDC pool. Trading is disabled."} Positions can lose the whole stake. Test funds only.</p>
           </div>)}
         </aside>
       </div>
+      <section className="mt-4 rounded-lg border border-line bg-surface p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="label">Your positions · devnet</span>
+          {wallet.connected && <span className="flex items-center gap-3 text-xs text-mute num">{usdc !== null && <span>{usd(usdc)} test USDC</span>}<button onClick={onFaucet} disabled={!!busy} className="rounded border border-line px-2.5 py-1 hover:text-ink disabled:opacity-50">Get 1,000 test USDC</button><a className="underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">devnet SOL for fees</a></span>}</div>
+        <div className="mt-3"><Positions rows={positions} onChange={() => { setPosTick((x) => x + 1); live.refresh(); }} /></div>
+      </section>
     </main>
   );
 }

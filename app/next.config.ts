@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -11,6 +10,8 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+    // Anchor's browser bundle references Node's fs for an Anchor-CLI-only wallet helper; the browser never calls it.
+    resolveAlias: { fs: { browser: "./src/lib/empty.ts" } },
   },
 };
 

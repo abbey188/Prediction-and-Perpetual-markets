@@ -1,0 +1,78 @@
+"use client";
+// Transactions from the user's wallet. The wallet signs; the app never holds a key. Confirmation is by polling (no WebSocket needed).
+import * as anchor from "@anchor-lang/core";
+import BN from "bn.js";
+import { Buffer } from "buffer";
+import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import idl from "@/lib/wickless.idl.json";
+import type { LiveMarket, PositionRow } from "@/lib/live";
+
+export const PROGRAM_ID = new PublicKey((idl as { address: string }).address);
+const PUSH_ORACLE = new PublicKey("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
+export const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
+const pda = (seeds: (Buffer | Uint8Array)[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
+const u64 = (n: bigint | number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+export const addr = {
+  config: () => pda([Buffer.from("config")]), usdc: () => pda([Buffer.from("usdc")]), mintAuth: () => pda([Buffer.from("mint_auth")]),
+  vault: (m: PublicKey) => pda([Buffer.from("vault"), m.toBuffer()]),
+  position: (m: PublicKey, owner: PublicKey, nonce: bigint | number) => pda([Buffer.from("pos"), m.toBuffer(), owner.toBuffer(), u64(nonce)]),
+  faucet: (owner: PublicKey) => pda([Buffer.from("faucet"), owner.toBuffer()]),
+  /** The sponsored Pyth price account for a feed (shard 0): a fixed address per feed. */
+  price: (feedHex: string) => PublicKey.findProgramAddressSync([Buffer.from([0, 0]), Buffer.from(feedHex, "hex")], PUSH_ORACLE)[0],
+};
+export const usdcAta = (owner: PublicKey) => getAssociatedTokenAddressSync(addr.usdc(), owner);
+
+type WalletLike = { publicKey: PublicKey; signTransaction?: any; signAllTransactions?: any; sendTransaction: (tx: Transaction, c: Connection) => Promise<string> };
+function program(connection: Connection, wallet: WalletLike) {
+  const provider = new anchor.AnchorProvider(connection, wallet as any, { commitment: "confirmed" });
+  return new anchor.Program(idl as any, provider) as any;
+}
+/** Wait for a transaction by polling its status. */
+export async function confirm(connection: Connection, sig: string) {
+  for (let i = 0; i < 90; i++) {
+    const st = (await connection.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
+    if (st?.err) throw new Error(`transaction failed: ${JSON.stringify(st.err)}`);
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("not confirmed after 90 s; check the explorer");
+}
+async function send(connection: Connection, wallet: WalletLike, ixs: TransactionInstruction[]) {
+  const tx = new Transaction().add(...ixs); const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash; tx.lastValidBlockHeight = lastValidBlockHeight; tx.feePayer = wallet.publicKey;
+  // Sign in the wallet, then send through this app's own RPC: the network is explicit (devnet), never whatever the wallet happens to be set to.
+  let sig: string;
+  if (wallet.signTransaction) { const signed = await wallet.signTransaction(tx); sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" }); }
+  else sig = await wallet.sendTransaction(tx, connection);
+  await confirm(connection, sig); return sig;
+}
+const accountsFor = (user: PublicKey, m: LiveMarket, nonce: number) => ({
+  user, config: addr.config(), market: new PublicKey(m.key), vault: addr.vault(new PublicKey(m.key)), userUsdc: usdcAta(user), position: addr.position(new PublicKey(m.key), user, nonce),
+  kernel: new PublicKey(m.kernel), priceA: addr.price(m.feedA), priceB: addr.price(m.kind === 1 ? m.feedB : m.feedA), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
+});
+
+export async function getTestUsdc(connection: Connection, wallet: WalletLike) {
+  const p = program(connection, wallet); const user = wallet.publicKey;
+  const ix = await p.methods.faucet().accountsPartial({ user, config: addr.config(), usdcMint: addr.usdc(), mintAuthority: addr.mintAuth(), userUsdc: usdcAta(user), faucetState: addr.faucet(user), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).instruction();
+  return send(connection, wallet, [ix]);
+}
+export async function usdcBalance(connection: Connection, owner: PublicKey): Promise<bigint> {
+  try { return BigInt((await connection.getTokenAccountBalance(usdcAta(owner))).value.amount); } catch { return 0n; }
+}
+export async function openRange(connection: Connection, wallet: WalletLike, m: LiveMarket, ia: number, ib: number, units: bigint, short: boolean, maxCost: bigint) {
+  const p = program(connection, wallet); const nonce = Date.now() % 1_000_000_000;
+  const ix = await p.methods.openPosition(new BN(nonce), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial(accountsFor(wallet.publicKey, m, nonce)).instruction();
+  return send(connection, wallet, [ix]);
+}
+export async function openShape(connection: Connection, wallet: WalletLike, m: LiveMarket, shape: number[], units: bigint, short: boolean, maxCost: bigint) {
+  const p = program(connection, wallet); const nonce = Date.now() % 1_000_000_000;
+  const ix = await p.methods.openShapePosition(new BN(nonce), shape, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial(accountsFor(wallet.publicKey, m, nonce)).instruction();
+  return send(connection, wallet, [ix]);
+}
+export async function claimAndClose(connection: Connection, wallet: WalletLike, row: PositionRow) {
+  const p = program(connection, wallet); const user = wallet.publicKey; const market = new PublicKey(row.market); const position = new PublicKey(row.key);
+  const claim = await p.methods.claim().accountsPartial({ user, market, vault: addr.vault(market), userUsdc: usdcAta(user), config: addr.config(), position, owner: user, tokenProgram: TOKEN_PROGRAM_ID }).instruction();
+  const close = await p.methods.closePosition().accountsPartial({ owner: user, position }).instruction();
+  return send(connection, wallet, [claim, close]);
+}
