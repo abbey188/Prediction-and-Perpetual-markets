@@ -55,6 +55,7 @@ pub mod wickless {
 
     /// Devnet only: mint test USDC to the caller, once per cooldown.
     pub fn faucet(ctx: Context<Faucet>) -> Result<()> {
+        require!(cfg!(feature = "devnet-tools"), WickError::DevnetOnly);
         let now = Clock::get()?.unix_timestamp;
         let f = &mut ctx.accounts.faucet_state;
         require!(now - f.last_claim >= FAUCET_COOLDOWN_SECS, WickError::FaucetCooldown);
@@ -168,6 +169,7 @@ pub mod wickless {
     /// Open a market for one epoch of an asset. The keeper chooses only the volatility, and only inside the epoch's bounds.
     /// Devnet only: the admin mints test USDC to fund market vaults. The test mint has no value and belongs to this program.
     pub fn admin_mint(ctx: Context<AdminMint>, amount: u64) -> Result<()> {
+        require!(cfg!(feature = "devnet-tools"), WickError::DevnetOnly);
         require!(amount > 0 && amount <= 1_000_000_000_000, WickError::BadParams);   // at most 1,000,000 test USDC per call
         let bump = [ctx.accounts.config.mint_auth_bump];
         let seeds: &[&[u8]] = &[b"mint_auth", &bump];
@@ -232,6 +234,19 @@ pub mod wickless {
         let (mx, mn) = (shape.iter().copied().max().unwrap_or(0), shape.iter().copied().min().unwrap_or(0));
         require!(mx >= 128 && mx - mn >= 64, WickError::BadShape);
         open_inner(ctx, nonce, Spec::Shape(shape), units, short, max_cost)
+    }
+
+    /// Quote a range position without opening it: the exact premium, fee and worst case the program would charge right now. Run it with simulateTransaction.
+    pub fn quote_range(ctx: Context<QuoteAccounts>, ia: u8, ib: u8, units: u64, short: bool) -> Result<()> {
+        require!(ia < ib && (ib as usize) <= INTERVALS && ib - ia >= MIN_WIDTH, WickError::BadRange);
+        quote_inner(ctx, Spec::Range(ia, ib), units, short)
+    }
+
+    /// Quote a shape position without opening it.
+    pub fn quote_shape(ctx: Context<QuoteAccounts>, shape: [u8; GRID], units: u64, short: bool) -> Result<()> {
+        let (mx, mn) = (shape.iter().copied().max().unwrap_or(0), shape.iter().copied().min().unwrap_or(0));
+        require!(mx >= 128 && mx - mn >= 64, WickError::BadShape);
+        quote_inner(ctx, Spec::Shape(shape), units, short)
     }
 
     /// Anyone may fill settlement slot `slot` with the first Pyth update published at or after the slot time. The proof (publish time at
@@ -358,58 +373,80 @@ pub mod wickless {
 }
 
 
+fn quote_inner(ctx: Context<QuoteAccounts>, spec: Spec, units: u64, short: bool) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    let m = ctx.accounts.market.load()?;
+    require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
+    let kern = ctx.accounts.kernel.load()?;
+    let ev = evaluate(&m, &kern, &ctx.accounts.config, ctx.accounts.vault.amount as u128, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+    let u = |x: u128| u64::try_from(x).map_err(|_| WickError::Overflow);
+    emit!(Quoted { market: ctx.accounts.market.key(), units, premium: u(ev.premium)?, fair: u(ev.fair)?, fee_bps: ev.fee_bps as u64, worst: ev.worst, spot: ev.spot, price_side: ev.p_side as u64 });
+    Ok(())
+}
+
 enum Spec { Range(u8, u8), Shape([u8; GRID]) }
+
+/// The result of pricing and admitting a position against a market's current state.
+struct Eval { premium: u128, fair: u128, fee_bps: u128, worst: u64, spot: u64, p_side: i128 }
+
+/// Price a position and check it can be admitted: live oracle read, pricing from the market's table, netted worst case, slope cap, fee. Used by opening a
+/// position and by the quote views, so a quote can never disagree with what opening would charge.
+fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, vault_bal: u128, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, units: u64, short: bool) -> Result<Eval> {
+    require!(units >= MIN_UNITS, WickError::TooSmall);
+    require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
+    // 1. price: live oracle read, horizon scaled by the time left
+    let max_age = m.max_age_secs as i64;
+    let conf_bps = m.max_conf_bps as u128;
+    let pa = oracle::read_price(price_a, &m.feed_id_a, now, max_age, conf_bps)?;
+    let spot = if m.kind == 1 {
+        let pb = oracle::read_price(price_b, &m.feed_id_b, now, max_age, conf_bps)?;
+        oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
+    } else { pa };
+    let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
+    let sqrt_sc = isqrt(rem_sc * SC as u128);
+    let s_price = (spot.price as u128) * (m.sigma as u128) / SC as u128 * sqrt_sc / SC as u128;
+    require!(s_price > 0, WickError::BadParams);
+    let t = &kern.table;
+    let p_long = match spec {
+        Spec::Range(ia, ib) => { let (a, b) = (node_price(m.grid_lo, m.grid_hi, *ia as usize), node_price(m.grid_lo, m.grid_hi, *ib as usize)); range_price(t, spot.price as i128, s_price as i128, a as i128, b as i128) }
+        Spec::Shape(g) => shape_price(t, spot.price, s_price as u64, m.grid_lo, m.grid_hi, g),
+    };
+    let p_side = if short { SC - p_long } else { p_long };
+    require!(p_side >= SC / 4 && p_side <= SC, WickError::PayoutCap);
+    let fair = ceil_div((p_side as u128) * (units as u128), SC as u128);
+
+    // 2. admission: netted worst case and per-interval slope cap, streaming over the ladder
+    let c = match spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, units, short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, units, short)) };
+    let cap = slope_cap(m.smax, m.grid_lo, m.grid_hi, m.ref_price);
+    let worst_before = m.liab.iter().copied().max().unwrap_or(0);
+    let (worst, slope_ok) = trial(&m.liab, &c, cap).ok_or(WickError::Overflow)?;
+    require!(slope_ok, WickError::SlopeCap);
+
+    // 3. fee: base plus a surcharge that grows with how much of the vault the worst case would use
+    let util_bps = (worst as u128 * 10_000 / (vault_bal + fair).max(1)).min(10_000);
+    let adj: i128 = (if short { m.short_adj_bps } else { m.long_adj_bps }) as i128;
+    let fee_bps = (cfg.base_fee_bps as i128 + ((cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000) as i128 + adj).max(0) as u128;
+    // inventory charge: grows with the square of the worst-case liability, so a book that is already stressed pays more for the next position
+    let inv = if cfg.inv_k_bps > 0 && worst > worst_before { ceil_div((worst - worst_before) as u128 * (worst + worst_before) as u128 * cfg.inv_k_bps as u128, 2 * (vault_bal + fair).max(1) * 10_000) } else { 0 };
+    let premium = fair + ceil_div(fair * fee_bps, 10_000) + inv;
+    require!(premium < units as u128, WickError::GuaranteedLoss);       // never sell a position that costs more than it can pay
+    require!(vault_bal + premium >= worst as u128, WickError::Collateral);
+    Ok(Eval { premium, fair, fee_bps, worst, spot: spot.price, p_side })
+}
 
 fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, short: bool, max_cost: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(!ctx.accounts.config.paused, WickError::Paused);
-        require!(units >= MIN_UNITS, WickError::TooSmall);
         let mut m = ctx.accounts.market.load_mut()?;
-        require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
-
-        // 1. price: live oracle read, horizon scaled by the time left
-        let max_age = m.max_age_secs as i64;
-        let conf_bps = m.max_conf_bps as u128;
-        let pa = oracle::read_price(&ctx.accounts.price_a.to_account_info(), &m.feed_id_a, now, max_age, conf_bps)?;
-        let spot = if m.kind == 1 {
-            let pb = oracle::read_price(&ctx.accounts.price_b.to_account_info(), &m.feed_id_b, now, max_age, conf_bps)?;
-            oracle::ratio(&pa, &pb, PAIR_SKEW_SECS)?
-        } else { pa };
-        let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
-        let sqrt_sc = isqrt(rem_sc * SC as u128);
-        let s_price = (spot.price as u128) * (m.sigma as u128) / SC as u128 * sqrt_sc / SC as u128;
-        require!(s_price > 0, WickError::BadParams);
         require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
         let kern = ctx.accounts.kernel.load()?;
-        let t = &kern.table;
-        let p_long = match &spec {
-            Spec::Range(ia, ib) => { let (a, b) = (node_price(m.grid_lo, m.grid_hi, *ia as usize), node_price(m.grid_lo, m.grid_hi, *ib as usize)); range_price(t, spot.price as i128, s_price as i128, a as i128, b as i128) }
-            Spec::Shape(g) => shape_price(t, spot.price, s_price as u64, m.grid_lo, m.grid_hi, g),
-        };
-        let p_side = if short { SC - p_long } else { p_long };
-        require!(p_side >= SC / 4 && p_side <= SC, WickError::PayoutCap);
-        let fair = ceil_div((p_side as u128) * (units as u128), SC as u128);
-        drop(kern);
-
-        // 2. admission: netted worst case and per-interval slope cap, streaming over the ladder
-        let c = match &spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, units, short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, units, short)) };
-        let cap = slope_cap(m.smax, m.grid_lo, m.grid_hi, m.ref_price);
-        let worst_before = m.liab.iter().copied().max().unwrap_or(0);
-        let (worst, slope_ok) = trial(&m.liab, &c, cap).ok_or(WickError::Overflow)?;
-        require!(slope_ok, WickError::SlopeCap);
-
-        // 3. fee: base plus a surcharge that grows with how much of the vault the worst case would use
         let vault_bal = ctx.accounts.vault.amount as u128;
-        let util_bps = (worst as u128 * 10_000 / (vault_bal + fair).max(1)).min(10_000);
-        let cfg = &ctx.accounts.config;
-        let adj: i128 = (if short { m.short_adj_bps } else { m.long_adj_bps }) as i128;
-        let fee_bps = (cfg.base_fee_bps as i128 + ((cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000) as i128 + adj).max(0) as u128;
-        // inventory charge: grows with the square of the worst-case liability, so a book that is already stressed pays more for the next position
-        let inv = if cfg.inv_k_bps > 0 && worst > worst_before { ceil_div((worst - worst_before) as u128 * (worst + worst_before) as u128 * cfg.inv_k_bps as u128, 2 * (vault_bal + fair).max(1) * 10_000) } else { 0 };
-        let premium = fair + ceil_div(fair * fee_bps, 10_000) + inv;
+        let ev = evaluate(&m, &kern, &ctx.accounts.config, vault_bal, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+        drop(kern);
+        let (premium, fee_bps, spot) = (ev.premium, ev.fee_bps, ev.spot);
         let premium_u64 = u64::try_from(premium).map_err(|_| WickError::Overflow)?;
         require!(premium <= max_cost as u128, WickError::CostTooHigh);
-        require!(vault_bal + premium >= worst as u128, WickError::Collateral);
+        let c = match &spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, units, short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, units, short)) };
 
         // 4. commit
         for k in 0..GRID { m.liab[k] += c.at(k); }
@@ -423,11 +460,12 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium_u64; pos.units = units;
         pos.nonce = nonce; pos.short = short;
         match &spec { Spec::Range(ia, ib) => { pos.kind = 0; pos.ia = *ia; pos.ib = *ib; pos.shape = [0u8; GRID]; } Spec::Shape(g) => { pos.kind = 1; pos.ia = 0; pos.ib = INTERVALS as u8; pos.shape = *g; } } pos.claimed = false; pos.bump = ctx.bumps.position;
-        emit!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot: spot.price });
+        emit!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot });
         Ok(())
     }
 
 #[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64 }
+#[event] pub struct Quoted { pub market: Pubkey, pub units: u64, pub premium: u64, pub fair: u64, pub fee_bps: u64, pub worst: u64, pub spot: u64, pub price_side: u64 }
 #[event] pub struct Solvency { pub market: Pubkey, pub state: u8, pub held: u64, pub required: u64 }
 #[event] pub struct MarketSettled { pub market: Pubkey, pub price: u64, pub owed: u64, pub samples: u8 }
 
@@ -629,4 +667,16 @@ pub struct AdminMint<'info> {
     #[account(seeds = [b"mint_auth"], bump = config.mint_auth_bump)] pub mint_authority: UncheckedAccount<'info>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct QuoteAccounts<'info> {
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
+    pub market: AccountLoader<'info, Market>,
+    pub kernel: AccountLoader<'info, Kernel>,
+    #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
+    /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
+    pub price_a: UncheckedAccount<'info>,
+    /// CHECK: Pyth PriceUpdateV2 account for pair markets (pass price_a again for single-asset markets)
+    pub price_b: UncheckedAccount<'info>,
 }

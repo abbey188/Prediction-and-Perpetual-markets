@@ -85,6 +85,7 @@ export function quoteSpec(m: MarketState, cfg: FeeConfig, spot: bigint, now: big
   const invK = cfg.invKBps ?? 0n;
   const inv = invK > 0n && worst > worstBefore ? ceilDiv((worst - worstBefore) * (worst + worstBefore) * invK, 2n * (vaultBalance + fair || 1n) * 10_000n) : 0n;
   const premium = fair + ceilDiv(fair * feeBps, 10_000n) + inv;
+  if (premium >= units) return { ...fail("GuaranteedLoss"), pLong, pSide, fair };   // never sell a position that costs more than it can pay
   return { ok: true, pLong, pSide, fair, feeBps, premium, worst };
 }
 export const quote = (m: MarketState, cfg: FeeConfig, spot: bigint, now: bigint, vault: bigint, ia: number, ib: number, units: bigint, short: boolean): Quote =>

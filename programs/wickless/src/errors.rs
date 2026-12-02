@@ -37,5 +37,7 @@ pub enum WickError {
     #[msg("The calibrator is already live")] CalibratorLive,
     #[msg("This market's outcome was already recorded")] OutcomeRecorded,
     #[msg("A table was built from this calibrator too recently")] TooSoon,
+    #[msg("This position would cost more than it can ever pay")] GuaranteedLoss,
+    #[msg("This instruction exists only in devnet builds")] DevnetOnly,
     #[msg("Arithmetic overflow")] Overflow,
 }

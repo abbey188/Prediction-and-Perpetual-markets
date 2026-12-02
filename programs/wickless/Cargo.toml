@@ -9,7 +9,9 @@ crate-type = ["cdylib", "lib"]
 name = "wickless"
 
 [features]
-default = []
+# the test-money instructions (faucet, admin_mint) exist only with this feature; a mainnet build uses --no-default-features
+default = ["devnet-tools"]
+devnet-tools = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []

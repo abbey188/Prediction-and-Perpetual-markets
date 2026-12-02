@@ -15,7 +15,7 @@ const RPC = process.env.RPC ?? "http://localhost:8899";
 // real sponsored price accounts cloned from devnet by the validator command
 const SOL_ACC = new PublicKey("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 const PYTH_ACC = new PublicKey("8vjchtMuJNY4oFQdTi8yCe6mhCaNBFaUbktT482TpLPS");
-const ETH_ACC = new PublicKey("42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC"); // real, about 14 days stale on devnet
+const ETH_ACC = new PublicKey("Ae3LGcV5Wt5Z11xvhxSX1h65uNyjuX4qYFFbgifLx5eX"); // the real XRP/USD account: about 50 days stale on devnet and not kept alive by anyone (the ETH one is refreshed by our own keeper). The asset symbol "ETH" below is just a label for it.
 const GRID = 65;
 
 // ------------------------------------------------ independent arithmetic
@@ -114,7 +114,7 @@ async function main() {
     sigmaMin: new BN("20000000000"), sigmaMax: new BN("80000000000"), smax: new BN("200000000000"), ...over });
   const off = epoch({ enabled: false, kernel: PublicKey.default });
   const assetPda = (s: string) => pda([Buffer.from("asset"), Buffer.from(sym(s))]);
-  const setAsset = (s: string, epochs: any[], who = admin, feed = hex(s === "ETH" ? FEEDS.ETH : FEEDS.SOL), kind = 0, feedB = feed) =>
+  const setAsset = (s: string, epochs: any[], who = admin, feed = hex(s === "ETH" ? FEEDS.XRP : FEEDS.SOL), kind = 0, feedB = feed) =>
     asUser(who).methods.setAsset(sym(s), kind, feed, feedB, epochs).accountsPartial({ admin: who.publicKey, config, asset: assetPda(s), systemProgram: SystemProgram.programId }).signers([who]).rpc();
   const e1 = epoch({ nSlots: 2, minSamples: 2, longAdjBps: 200, shortAdjBps: -100 });
   expectEq("non-admin cannot define an asset", await errName(setAsset("SOL", [epoch(), off, off, off], bob)), "Unauthorized");
@@ -153,7 +153,8 @@ async function main() {
   await setAsset("SOLPYTH", [epoch({ kernel: P.pk }), off, off, off], admin, hex(FEEDS.SOL), 1, hex(FEEDS.PYTH));
   expectEq("a pair market refuses a second account for the wrong feed", await errName(create(3, 0, "40000000000", { sym: "SOLPYTH", kernel: P.pk, a: SOL_ACC, b: SOL_ACC })), "BadOracle");
   await create(3, 0, "40000000000", { sym: "SOLPYTH", kernel: P.pk, a: SOL_ACC, b: PYTH_ACC });
-  const m1pk = marketPda(0), m2pk = marketPda(1), m3pk = marketPda(2), m4pk = marketPda(3), v1 = vaultPda(m1pk), v2 = vaultPda(m2pk), v3 = vaultPda(m3pk), v4 = vaultPda(m4pk);
+  await create(4, 0, "40000000000");   // market 4: used only to compare the quote views with a real open
+  const m1pk = marketPda(0), m2pk = marketPda(1), m3pk = marketPda(2), m4pk = marketPda(3), mqpk = marketPda(4), v1 = vaultPda(m1pk), v2 = vaultPda(m2pk), v3 = vaultPda(m3pk), v4 = vaultPda(m4pk), vq = vaultPda(mqpk);
   let m1: any = await (program.account as any).market.fetch(m1pk);
   const ref = BigInt(m1.refPrice.toString()); const lo = BigInt(m1.gridLo.toString()), hi = BigInt(m1.gridHi.toString());
   check("reference price equals the real cloned SOL price", Math.abs(Number(ref - solRaw.price)) <= 1_000, `ref ${Number(ref) / 1e12} real ${Number(solRaw.price) / 1e12}`);
@@ -166,7 +167,7 @@ async function main() {
   sh("4. seed vaults and open positions");
   const seed = (pk: PublicKey, v: PublicKey, amt: bigint, who = admin) => asUser(who).methods.seedVault(new BN(amt.toString())).accountsPartial({ admin: who.publicKey, config, market: pk, vault: v, adminUsdc: ata(who), tokenProgram: TOKEN_PROGRAM_ID }).signers([who]).rpc();
   expectEq("non-admin cannot seed", await errName(seed(m1pk, v1, 1n, bob)), "Unauthorized");
-  await seed(m1pk, v1, 400_000_000n); await seed(m2pk, v2, 200_000_000n); await seed(m3pk, v3, 250_000_000n); await seed(m4pk, v4, 150_000_000n);
+  await seed(m1pk, v1, 400_000_000n); await seed(m2pk, v2, 200_000_000n); await seed(m3pk, v3, 250_000_000n); await seed(m4pk, v4, 150_000_000n); await seed(mqpk, vq, 100_000_000n);
   expectEq("vault 1 holds 400 USDC", await bal(v1), 400_000_000n);
   const posPda = (m: PublicKey, k: Keypair, n: number) => pda([Buffer.from("pos"), m.toBuffer(), k.publicKey.toBuffer(), u64le(n)]);
   const open = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n, a = SOL_ACC, kernelAcc = A.pk) =>
@@ -225,7 +226,7 @@ async function main() {
 
   // updating an asset changes future markets only; the live one keeps the values it copied
   await setAsset("SOL", [epoch({ enabled: false, kernel: PublicKey.default }), e1, off, off]);
-  expectEq("a disabled epoch cannot open a market", await errName(create(4, 0, "40000000000")), "EpochDisabled");
+  expectEq("a disabled epoch cannot open a market", await errName(create(5, 0, "40000000000")), "EpochDisabled");
   const m1after: any = await (program.account as any).market.fetch(m1pk);
   expectEq("market 0 is unchanged by the asset update", `${m1after.sigma} ${m1after.smax} ${m1after.settleWindowSecs} ${m1after.kernel.toBase58()}`, `${m1.sigma} ${m1.smax} ${m1.settleWindowSecs} ${A.pk.toBase58()}`);
 
@@ -313,6 +314,18 @@ async function main() {
   expectEq("cap beyond the grid", await errName(open(m1pk, v1, alice, 12, 30, 65, U, false)), "BadRange");
   expectEq("zero units", await errName(open(m1pk, v1, alice, 13, 24, 40, 0n, false)), "TooSmall");
   expectEq("below the 1 USDC minimum", await errName(open(m1pk, v1, alice, 21, 24, 40, 999_999n, false)), "TooSmall");
+  expectEq("a position priced at certainty plus the fee costs more than it pays, so it is refused", await errName(open(m1pk, v1, alice, 31, 0, 6, U, false)), "GuaranteedLoss");
+  // the quote view returns the premium the program would charge, and opening then charges the same (on market 4, which only this test uses)
+  { const qa = { config, market: mqpk, kernel: A.pk, vault: vq, priceA: SOL_ACC, priceB: SOL_ACC };
+    const simErr = async (b: any) => { try { await b.simulate(); return null; } catch (e: any) { const s = JSON.stringify(e?.simulationResponse?.logs ?? e?.logs ?? e?.message ?? e); return /Error Code: (\w+)/.exec(s)?.[1] ?? "ERR:" + s.slice(0, 120); } };
+    const ev = async (b: any) => { const r: any = await b.simulate(); const e = (r.events ?? []).find((x: any) => x.name.toLowerCase() === "quoted"); return e ? { premium: BigInt(e.data.premium.toString()), worst: BigInt(e.data.worst.toString()), fair: BigInt(e.data.fair.toString()) } : null; };
+    const q1 = await ev(program.methods.quoteRange(24, 40, new BN("20000000"), false).accountsPartial(qa));
+    check("quote_range returns a premium between 25% and 100% of the payout", !!q1 && q1.premium > 5_000_000n && q1.premium < 20_000_000n, q1 ? `premium ${q1.premium}` : "no event");
+    const b0 = await bal(ata(alice)); await open(mqpk, vq, alice, 32, 24, 40, 20_000_000n, false); const paid = b0 - (await bal(ata(alice)));
+    check("opening charges the quoted premium (same program path, within the second's time scaling)", !!q1 && (paid > q1.premium ? paid - q1.premium : q1.premium - paid) * 1000n < q1.premium * 5n, `quoted ${q1?.premium} paid ${paid}`);
+    expectEq("quote_shape refuses a flat shape", await simErr(program.methods.quoteShape(Array(65).fill(200), new BN("20000000"), false).accountsPartial(qa)), "BadShape");
+    expectEq("a quote for a range under 4 steps is refused", await simErr(program.methods.quoteRange(24, 27, new BN("20000000"), false).accountsPartial(qa)), "BadRange");
+    expectEq("a quote for a position priced at certainty is refused", await simErr(program.methods.quoteRange(0, 6, new BN("20000000"), false).accountsPartial(qa)), "GuaranteedLoss"); }
   expectEq("far out of the money (payout above 4x cost)", await errName(open(m1pk, v1, alice, 14, 58, 64, U, false)), "PayoutCap");
   expectEq("slope cap on a narrow range", await errName(open(m1pk, v1, alice, 15, 30, 34, 8_000_000_000n, false)), "SlopeCap");
   expectEq("collateral on a wide range", await errName(open(m1pk, v1, alice, 16, 8, 56, 30_000_000_000n, false, 100_000_000_000n)), "Collateral");
@@ -412,9 +425,9 @@ async function main() {
   expectEq("a rebuilt table cannot be written to", await errName(writeK(K2.publicKey, 0, [1n])), "KernelFinal");
   // the new table is usable: point the asset's epoch at it and open a market with it
   await setAsset("SOL", [epoch({ kernel: K2.publicKey }), e1, off, off]);
-  expectEq("the old table is refused once the epoch points at the new one", await errName(create(4, 0, "40000000000", { kernel: A.pk })), "KernelMismatch");
-  await create(4, 0, "40000000000", { kernel: K2.publicKey });
-  const m5: any = await (program.account as any).market.fetch(marketPda(4)); expectEq("a market opened on the rebuilt table points at it", m5.kernel.toBase58(), K2.publicKey.toBase58());
+  expectEq("the old table is refused once the epoch points at the new one", await errName(create(5, 0, "40000000000", { kernel: A.pk })), "KernelMismatch");
+  await create(5, 0, "40000000000", { kernel: K2.publicKey });
+  const m5: any = await (program.account as any).market.fetch(marketPda(5)); expectEq("a market opened on the rebuilt table points at it", m5.kernel.toBase58(), K2.publicKey.toBase58());
 
   sh("8. claims, conservation of funds, sweep");
   const claim = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, as = k) => asUser(as).methods.claim().accountsPartial({ user: as.publicKey, market: pk, vault: v, userUsdc: ata(as), position: posPda(pk, k, n), owner: as.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([as]).rpc();
@@ -491,7 +504,7 @@ async function main() {
   check("market 0 is closed too after its sweep", (await conn.getAccountInfo(m1pk)) === null);
 
   sh("10. conservation of funds");
-  const total = (await bal(ata(admin))) + (await bal(ata(alice))) + (await bal(ata(bob))) + (await balOrZero(v1)) + (await balOrZero(v2)) + (await balOrZero(v3)) + (await balOrZero(v4));
+  const total = (await bal(ata(admin))) + (await bal(ata(alice))) + (await bal(ata(bob))) + (await balOrZero(v1)) + (await balOrZero(v2)) + (await balOrZero(v3)) + (await balOrZero(v4)) + (await balOrZero(vq));
   console.log(`  admin + alice + bob = ${Number(total) / 1e6} USDC (bob's forfeited premium went to the admin); minted ${Number(minted) / 1e6}; both vaults closed`);
   expectEq("every micro-USDC accounted for", total, minted);
   sh("11. compute units from transaction metadata (real runtime, Anchor, token transfers)");

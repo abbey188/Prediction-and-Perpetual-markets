@@ -81,7 +81,7 @@ async function main() {
   sh("random trades");
   const ok: string[] = []; const refused: Record<string, number> = {}; const unexpected: string[] = []; let insolvent = 0, nonce = 0, guaranteedLoss = 0;
   const positions: { m: (typeof mk)[number]; u: Keypair; nonce: number; kind: "range" | "shape"; ia: number; ib: number; g: number[]; short: boolean; units: bigint; premium: bigint }[] = [];
-  const EXPECTED = new Set(["Collateral", "SlopeCap", "PayoutCap", "TooSmall", "BadShape", "BadRange"]);
+  const EXPECTED = new Set(["Collateral", "SlopeCap", "PayoutCap", "TooSmall", "BadShape", "BadRange", "GuaranteedLoss"]);
   while (Date.now() - created < (ENTRY_SECS - 25) * 1000) {
     const m = pick(mk), u = pick(users), short = rnd() < 0.5, n = ++nonce; const isShape = rnd() < 0.4;
     const units = BigInt(Math.round(Math.exp(Math.log(1) + rnd() * (Math.log(120) - Math.log(1))) * 1e6));
@@ -93,13 +93,12 @@ async function main() {
     if (e === null) {
       const premium = before - (await bal(ata(u))); m.premiums += premium; positions.push({ m, u, nonce: n, kind: isShape ? "shape" : "range", ia, ib, g, short, units, premium }); ok.push(`${isShape ? "shape" : "range"}`);
       const s = await solvency(m); if (s.held < s.required) { insolvent++; console.log(`  INSOLVENT market ${m.id}: held ${s.held} required ${s.required}`); }
-      if (premium < 0n || premium * 100n > units * 110n) unexpected.push(`premium ${premium} outside [0, 1.1 x units ${units}]`);
-      if (premium > units) guaranteedLoss++;   // finding: the program admits a position that costs more than it can ever pay (price near 1 plus the fee)
+      if (premium <= 0n || premium >= units) { guaranteedLoss++; unexpected.push(`premium ${premium} not inside (0, units ${units})`); }   // the program refuses a position that costs more than it can pay
     } else if (EXPECTED.has(e)) refused[e] = (refused[e] ?? 0) + 1; else unexpected.push(`${isShape ? "shape" : "range"} -> ${e}`);
   }
   console.log(`  ${ok.length} accepted (${ok.filter((x) => x === "shape").length} shapes), refused:`, refused, "| positions per market:", mk.map((m) => positions.filter((p) => p.m === m).length).join(","));
   check("every accepted trade left the vault able to pay the worst case (check_solvency)", insolvent === 0 && ok.length > 20, `${ok.length} trades`);
-  console.log(`  finding: ${guaranteedLoss} accepted positions cost more than their maximum payout (price near 1 plus the fee). No risk to the vault; a guard against them is planned.`);
+  check("no accepted position costs more than its maximum payout", guaranteedLoss === 0);
   check("every refusal was a designed guard, no unexpected error", unexpected.length === 0, unexpected.slice(0, 3).join("; "));
   check("the fuzz exercised both guards (collateral and slope cap) and accepted trades", (refused.Collateral ?? 0) + (refused.SlopeCap ?? 0) > 0 && ok.length > 0, JSON.stringify(refused));
 

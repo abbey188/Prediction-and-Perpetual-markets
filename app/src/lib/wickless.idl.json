@@ -1234,6 +1234,181 @@
       ]
     },
     {
+      "name": "quote_range",
+      "docs": [
+        "Quote a range position without opening it: the exact premium, fee and worst case the program would charge right now. Run it with simulateTransaction."
+      ],
+      "discriminator": [
+        118,
+        230,
+        88,
+        95,
+        159,
+        231,
+        17,
+        90
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "kernel"
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "price_a"
+        },
+        {
+          "name": "price_b"
+        }
+      ],
+      "args": [
+        {
+          "name": "ia",
+          "type": "u8"
+        },
+        {
+          "name": "ib",
+          "type": "u8"
+        },
+        {
+          "name": "units",
+          "type": "u64"
+        },
+        {
+          "name": "short",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "quote_shape",
+      "docs": [
+        "Quote a shape position without opening it."
+      ],
+      "discriminator": [
+        250,
+        49,
+        33,
+        91,
+        97,
+        98,
+        1,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "kernel"
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "price_a"
+        },
+        {
+          "name": "price_b"
+        }
+      ],
+      "args": [
+        {
+          "name": "shape",
+          "type": {
+            "array": [
+              "u8",
+              65
+            ]
+          }
+        },
+        {
+          "name": "units",
+          "type": "u64"
+        },
+        {
+          "name": "short",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "rebuild_kernel",
       "docs": [
         "Build a new frozen pricing table from the calibrator into an empty kernel account. New markets can use it; markets already open keep theirs."
@@ -2055,6 +2230,19 @@
       ]
     },
     {
+      "name": "Quoted",
+      "discriminator": [
+        229,
+        103,
+        133,
+        57,
+        86,
+        210,
+        35,
+        126
+      ]
+    },
+    {
       "name": "Solvency",
       "discriminator": [
         229,
@@ -2246,6 +2434,16 @@
     },
     {
       "code": 6035,
+      "name": "GuaranteedLoss",
+      "msg": "This position would cost more than it can ever pay"
+    },
+    {
+      "code": 6036,
+      "name": "DevnetOnly",
+      "msg": "This instruction exists only in devnet builds"
+    },
+    {
+      "code": 6037,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
     }
@@ -2912,6 +3110,46 @@
           },
           {
             "name": "spot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Quoted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "premium",
+            "type": "u64"
+          },
+          {
+            "name": "fair",
+            "type": "u64"
+          },
+          {
+            "name": "fee_bps",
+            "type": "u64"
+          },
+          {
+            "name": "worst",
+            "type": "u64"
+          },
+          {
+            "name": "spot",
+            "type": "u64"
+          },
+          {
+            "name": "price_side",
             "type": "u64"
           }
         ]

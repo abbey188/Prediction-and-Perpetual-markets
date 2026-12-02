@@ -148,7 +148,7 @@ export default function Home() {
 
             <div><div className="flex items-baseline justify-between"><label htmlFor="stake" className="label">Stake (max loss)</label><span className="num text-amber">{stake} USDC</span></div><input id="stake" type="range" min={5} max={500} step={5} value={stake} onChange={(e) => setStake(Number(e.target.value))} className="w-full accent-[var(--amber)]" /></div>
 
-            {!model.q.ok ? <p className="rounded border border-warn p-3 text-sm text-warn">{({ PayoutCap: "This range is too far from the price: it would pay more than 4x its cost, which the pool does not offer.", BadRange: "Floor and cap must be at least 4 grid steps apart.", TooSmall: "Minimum size is 1 USDC of payout." } as Record<string, string>)[model.q.reason ?? ""] ?? model.q.reason}</p> : (
+            {!model.q.ok ? <p className="rounded border border-warn p-3 text-sm text-warn">{({ GuaranteedLoss: "At this price the position would cost more than it can ever pay, so the pool does not offer it. Pick a range or shape nearer the price.", PayoutCap: "This range is too far from the price: it would pay more than 4x its cost, which the pool does not offer.", BadRange: "Floor and cap must be at least 4 grid steps apart.", TooSmall: "Minimum size is 1 USDC of payout." } as Record<string, string>)[model.q.reason ?? ""] ?? model.q.reason}</p> : (
               <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
                 {lens === "trader" && summary && <>
                   <dt className="text-mute">{short ? "Liquidation price" : "Liquidation price"}<span className="block text-[11px]">checked on the settlement average only</span></dt><dd className="num text-right text-down">{fmtPrice(toNum(summary.liquidationPrice))}</dd>
