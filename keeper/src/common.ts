@@ -1,5 +1,6 @@
 // Shared helpers for the keeper: connection, wallet, program, addresses, Hermes price data and the volatility forecast.
 import * as anchor from "@anchor-lang/core";
+import BN from "bn.js";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { PythSolanaReceiver } from "@pythnetwork/pyth-solana-receiver";
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
@@ -113,5 +114,5 @@ export async function forecastSigma(asset: string, horizonHours: number): Promis
 
 export function slotTime(expiry: number, window: number, n: number, j: number) { return expiry - window + Math.floor((window * (j + 1)) / n); }
 export const popcount = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
-export const bn = (x: bigint | number | string) => new anchor.BN(x.toString());
+export const bn = (x: bigint | number | string) => new BN(x.toString());
 export const toBig = (x: any) => BigInt(x.toString());
