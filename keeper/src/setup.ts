@@ -4,9 +4,12 @@ import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } 
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { readFileSync } from "node:fs";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
-import { Ctx, bn, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
+import { Ctx, bn, forecastSigma, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
 
-const KERNEL_IDS: Record<string, number> = { SOL_4H: 4, SOL_24H: 5, SOL_3D: 6 };
+// Table ids in app/src/lib/engine/kernels.ts: per asset, 4h then 24h then 3d.
+const FIRST_ID: Record<string, number> = { SOL: 4, BTC: 7, ETH: 10, DOGE: 13 };
+const ASSETS_TO_SETUP = (process.env.ASSETS ?? "SOL").split(",").map((s) => s.trim()).filter(Boolean);
+const KERNEL_IDS: Record<string, number> = Object.fromEntries(ASSETS_TO_SETUP.flatMap((a) => [[`${a}_4H`, FIRST_ID[a]], [`${a}_24H`, FIRST_ID[a] + 1], [`${a}_3D`, FIRST_ID[a] + 2]]));
 const KSIZE = 8 + 16472;
 
 async function retry<T>(f: () => Promise<T>, tries = 5): Promise<T> {
@@ -51,13 +54,20 @@ async function main() {
     dep.kernels[name] = kp2.publicKey.toBase58(); writeDeployment(dep); log("table", name, "finalised", kp2.publicKey.toBase58(), sig);
   }
 
-  // 4. the SOL asset: four epochs. Epoch 1 is a 30-minute test epoch on the 4h table so the whole lifecycle can be exercised live in under an hour.
-  const epoch = (kernel: string, hours: number, duration: number, entry: number, sMin: number, sMax: number) => ({ enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: hours, durationSecs: duration, entrySecs: entry,
-    settleWindowSecs: 600, nSlots: 5, minSamples: 3, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(Math.round(sMin * 1e12)), sigmaMax: bn(Math.round(sMax * 1e12)), smax: bn(200_000_000_000) });
-  const epochs = [epoch("SOL_4H", 4, 14400, 10800, 0.005, 0.06), epoch("SOL_4H", 4, 1800, 1200, 0.002, 0.03), epoch("SOL_24H", 24, 86400, 64800, 0.01, 0.12), epoch("SOL_3D", 72, 259200, 194400, 0.02, 0.2)];
-  const sig = await retry(() => program.methods.setAsset(sym("SOL"), 0, hexBytes(FEEDS.SOL), hexBytes(FEEDS.SOL), epochs).accountsPartial({ admin: kp.publicKey, config: P.config, asset: P.asset("SOL"), systemProgram: SystemProgram.programId }).rpc());
-  log("SOL asset defined", sig);
-  dep.epochs = { "SOL:0": 14400, "SOL:1": 1800, "SOL:2": 86400, "SOL:3": 259200 }; writeDeployment(dep);
+  // 4. each asset: four epochs. Epoch 1 is a 30-minute test epoch on the 4h table so the whole lifecycle can be exercised live in under an hour.
+  // The keeper may only propose a volatility between half and double its own forecast, so a bad value cannot open a market.
+  for (const asset of ASSETS_TO_SETUP) {
+    const mk = async (kernel: string, hours: number, duration: number, entry: number) => {
+      const f = await forecastSigma(asset, hours);
+      return { enabled: true, kernel: new PublicKey(dep.kernels[kernel]), horizonHours: kernel.endsWith("4H") ? 4 : kernel.endsWith("24H") ? 24 : 72, durationSecs: duration, entrySecs: entry,
+        settleWindowSecs: 600, nSlots: 5, minSamples: 3, longAdjBps: 0, shortAdjBps: 0, sigmaMin: bn(Math.round(f * 0.5 * 1e12)), sigmaMax: bn(Math.round(f * 2 * 1e12)), smax: bn(200_000_000_000) };
+    };
+    const epochs = [await mk(`${asset}_4H`, 4, 14400, 10800), await mk(`${asset}_4H`, 0.5, 1800, 1200), await mk(`${asset}_24H`, 24, 86400, 64800), await mk(`${asset}_3D`, 72, 259200, 194400)];
+    const sig = await retry(() => program.methods.setAsset(sym(asset), 0, hexBytes(FEEDS[asset]), hexBytes(FEEDS[asset]), epochs).accountsPartial({ admin: kp.publicKey, config: P.config, asset: P.asset(asset), systemProgram: SystemProgram.programId }).rpc());
+    log(asset, "asset defined", sig);
+    for (const [i, d] of [14400, 1800, 86400, 259200].entries()) dep.epochs[`${asset}:${i}`] = d;
+  }
+  writeDeployment(dep);
   const spent1 = await connection.getBalance(kp.publicKey);
   log(`setup done. SOL used by this run: ${((spent0 - spent1) / 1e9).toFixed(4)}; balance ${(spent1 / 1e9).toFixed(4)}`);
 }

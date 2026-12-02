@@ -98,10 +98,24 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
   }
 }
 
+const lastPush = new Map<string, number>();
+/** Trades read the sponsored Pyth price account, which Pyth refreshes only for some feeds on devnet. Refresh the feeds of markets that are open for entry. */
+async function keepPricesFresh(c: Ctx, markets: any[]) {
+  const t = now(); const feeds = new Set<string>();
+  for (const mk of markets) { const m = mk.account; if (m.state === 0 && Number(m.entryCloseTs) > t) { feeds.add(hex(m.feedIdA)); if (m.kind === 1) feeds.add(hex(m.feedIdB)); } }
+  for (const f of feeds) {
+    if (t - (lastPush.get(f) ?? 0) < 25) continue;
+    if ((await shardAgeSecs(c, f)) <= 30) continue;
+    lastPush.set(f, t);
+    try { const sig = await withPrices(c, [f], "push", async () => []); record("push_price", f.slice(0, 8), sig); } catch (e: any) { log("price push failed:", String(e?.message ?? e).slice(0, 160)); }
+  }
+}
+
 async function pass(c: Ctx) {
   const P = pdas(c.programId); const dep = readDeployment();
   const markets = await c.program.account.market.all();
   for (const mk of markets) { try { await handleMarket(c, P, dep, mk); } catch (e: any) { log("market", mk.publicKey.toBase58().slice(0, 8), "error:", String(e?.message ?? e).slice(0, 200)); } }
+  try { await keepPricesFresh(c, markets); } catch (e: any) { log("price refresh error:", String(e?.message ?? e).slice(0, 160)); }
   try { await ensureMarkets(c, P, dep, markets); } catch (e: any) { log("create error:", String(e?.message ?? e).slice(0, 300)); }
 }
 
