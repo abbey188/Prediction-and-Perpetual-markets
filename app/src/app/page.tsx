@@ -44,7 +44,7 @@ export default function Home() {
   const live = useLive(); const wallet = useWallet(); const { connection } = useConnection(); const owner = wallet.publicKey?.toBase58() ?? null;
   const [posTick, setPosTick] = useState(0); const positions = usePositions(owner, posTick); const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; sig?: string } | null>(null); const [usdc, setUsdc] = useState<bigint | null>(null);
-  const liveMarket = useMemo(() => live.live?.markets.find((m) => m.state === 0 && m.feedA === ASSETS[symbol].feed && Number(m.expiryTs) - Number(m.openTs) === EPOCHS[epoch].seconds && Number(m.entryCloseTs) > live.live!.serverTime + 5) ?? null, [live.live, symbol, epoch]);
+  const liveMarket = useMemo(() => live.live?.markets.find((m) => m.state === 0 && m.kind === (ASSETS[symbol].feedB ? 1 : 0) && m.feedA === ASSETS[symbol].feed && (!ASSETS[symbol].feedB || m.feedB === ASSETS[symbol].feedB) && Number(m.expiryTs) - Number(m.openTs) === EPOCHS[epoch].seconds && Number(m.entryCloseTs) > live.live!.serverTime + 5) ?? null, [live.live, symbol, epoch]);
   const table = useKernel(liveMarket?.kernel ?? null);
   useEffect(() => { if (!wallet.publicKey) { setUsdc(null); return; } let alive = true; usdcBalance(connection, wallet.publicKey).then((b) => alive && setUsdc(b)); return () => { alive = false; }; }, [wallet.publicKey, connection, posTick]);
 
@@ -56,7 +56,8 @@ export default function Home() {
 
   const model = useMemo(() => {
     if (!data) return null;
-    const liveSpot = liveMarket ? live.live?.prices?.[liveMarket.feedA] : undefined;
+    const pa = liveMarket ? live.live?.prices?.[liveMarket.feedA] : undefined; const pb = liveMarket && liveMarket.kind === 1 ? live.live?.prices?.[liveMarket.feedB] : undefined;
+    const liveSpot = pa && (liveMarket!.kind === 0 || pb) ? { price: liveMarket!.kind === 1 ? ((BigInt(pa.price) * SC) / BigInt(pb!.price)).toString() : pa.price, publishTime: pb ? Math.min(pa.publishTime, pb.publishTime) : pa.publishTime } : undefined;
     const spot = liveSpot ? BigInt(liveSpot.price) : fx(data.price), now = liveSpot ? BigInt(live.live!.serverTime) : BigInt(data.now), hours = EPOCHS[epoch].hours;   // a live market is priced on the on-chain oracle price, the one the program will use
     const isLive = !!(liveMarket && table && live.live);
     const m = isLive ? toMarketState(liveMarket!, table!) : previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
@@ -104,7 +105,7 @@ export default function Home() {
       </header>
 
       <section className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Asset">{Object.keys(ASSETS).map((s) => <button key={s} role="tab" aria-selected={s === symbol} onClick={() => setSymbol(s)} className={`${chip} ${s === symbol ? "bg-surface text-ink border-blue" : "text-mute"}`}>{s}</button>)}</div>
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Asset">{Object.keys(ASSETS).map((s) => <button key={s} role="tab" aria-selected={s === symbol} onClick={() => setSymbol(s)} className={`${chip} ${s === symbol ? "bg-surface text-ink border-blue" : "text-mute"}`}>{ASSETS[s].feedB ? ASSETS[s].name.replace(/ /g, "") : s}</button>)}</div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex gap-1" role="tablist" aria-label="Epoch">{(Object.keys(EPOCHS) as EpochKey[]).map((e) => <button key={e} role="tab" aria-selected={e === epoch} onClick={() => setEpoch(e)} className={`${chip} ${e === epoch ? "bg-surface text-ink border-blue" : "text-mute"}`}>{e}</button>)}</div>
           <div className="flex rounded border border-line p-0.5" role="tablist" aria-label="View">{(["trader", "predictor", "pro"] as Lens[]).map((l) => <button key={l} role="tab" aria-selected={l === lens} onClick={() => setLens(l)} className={`rounded px-3 py-1 text-xs num capitalize ${l === lens ? "bg-blue text-bg" : "text-mute"}`}>{l}</button>)}</div>
@@ -113,12 +114,12 @@ export default function Home() {
 
       {model?.isLive && liveMarket && <section className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 rounded border border-line px-3 py-2 text-xs text-mute num">
         <span>market #{liveMarket.id}</span><span>entry closes in {Math.max(0, Number(liveMarket.entryCloseTs) - live.live!.serverTime)} s</span><span>settles at {new Date(Number(liveMarket.expiryTs) * 1000).toISOString().slice(11, 19)} UTC</span>
-        <span>vault {usd(BigInt(liveMarket.vault))} USDC</span><span>settlement samples {liveMarket.nSamples}/{liveMarket.nSlots}</span>{live.live!.prices[liveMarket.feedA] && <span>oracle {Math.max(0, live.live!.serverTime - live.live!.prices[liveMarket.feedA].publishTime)} s old</span>}
+        <span>vault {usd(BigInt(liveMarket.vault))} USDC</span><span>settlement samples {liveMarket.nSamples}/{liveMarket.nSlots}</span>{live.live!.prices[liveMarket.feedA] && <span>oracle {Math.max(0, live.live!.serverTime - Math.min(live.live!.prices[liveMarket.feedA].publishTime, liveMarket.kind === 1 && live.live!.prices[liveMarket.feedB] ? live.live!.prices[liveMarket.feedB].publishTime : Infinity))} s old</span>}
       </section>}
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="rounded-lg border border-line bg-surface p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div><span className="label">{ASSETS[symbol].name} / USD · Pyth</span><div className="num text-3xl tracking-tight">{data ? fmtPrice(data.price) : "…"}</div></div>
+            <div><span className="label">{ASSETS[symbol].feedB ? `${ASSETS[symbol].name} · Pyth ratio` : `${ASSETS[symbol].name} / USD · Pyth`}</span><div className="num text-3xl tracking-tight">{data ? fmtPrice(data.price) : "…"}</div></div>
             <label className="flex items-center gap-2 text-xs text-mute"><input type="checkbox" checked={wicks} onChange={(e) => setWicks(e.target.checked)} />Show the ghost wicks we leave out</label>
           </div>
           {err && <p className="mt-3 rounded border border-warn p-3 text-sm text-warn">Market data unavailable: {err}</p>}

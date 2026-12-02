@@ -32,13 +32,19 @@ export async function GET(req: Request) {
   try {
     const key = process.env.PYTH_API_KEY;
     const [h, minute, hourly] = await Promise.all([
-      fetch(`${HERMES}?ids[]=${a.feed}&parsed=true`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, cache: "no-store" }),
+      fetch(`${HERMES}?ids[]=${a.feed}${a.feedB ? `&ids[]=${a.feedB}` : ""}&parsed=true`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, cache: "no-store" }),
       candles(a.product, 300, now - hours * 3600, now),
       candles(a.product, 3600, now - 31 * 86400, now),
     ]);
     if (!h.ok) return Response.json({ error: `pyth ${h.status}`, detail: (await h.text()).slice(0, 200) }, { status: 502 });
-    const p = (await h.json()).parsed[0].price;
-    const price = Number(p.price) * 10 ** Number(p.expo), conf = Number(p.conf) * 10 ** Number(p.expo);
+    const parsed = (await h.json()).parsed as { id: string; price: { price: string; conf: string; expo: number; publish_time: number } }[];
+    const pick = (id: string) => parsed.find((x) => x.id === id)!.price;
+    const val = (q: { price: string; expo: number }) => Number(q.price) * 10 ** q.expo;
+    // a pair's price is the ratio of its two feeds, the same quantity the program computes
+    const p = pick(a.feed); const pb = a.feedB ? pick(a.feedB) : null;
+    const price = pb ? val(p) / val(pb) : val(p);
+    const conf = pb ? price * Math.hypot(Number(p.conf) / Number(p.price), Number(pb.conf) / Number(pb.price)) : Number(p.conf) * 10 ** p.expo;
+    p.publish_time = pb ? Math.min(p.publish_time, pb.publish_time) : p.publish_time;
     return Response.json({ symbol, price, conf, publishTime: p.publish_time, now, hourlyVol: hourlyVol(hourly), history: minute, source: { price: "Pyth Hermes", history: "Coinbase spot" } });
   } catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
 }
