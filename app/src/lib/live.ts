@@ -5,7 +5,7 @@ import { MarketState } from "@/lib/engine/quote";
 
 export interface LiveMarket { key: string; id: string; state: number; kind: number; feedA: string; feedB: string; kernel: string; openTs: string; entryCloseTs: string; expiryTs: string; refPrice: string; sigma: string; gridLo: string; gridHi: string; settlementPrice: string; smax: string; owed: string; longAdjBps: number; shortAdjBps: number; nSlots: number; slotMask: number; nSamples: number; liab: string[]; vault: string }
 export interface LiveConfig { baseFeeBps: number; surchargeMaxBps: number; invKBps: number; maxAgeSecs: number; paused: boolean; usdcMint: string }
-export interface Live { serverTime: number; config: LiveConfig; markets: LiveMarket[] }
+export interface Live { serverTime: number; config: LiveConfig; markets: LiveMarket[]; prices: Record<string, { price: string; publishTime: number }> }
 export interface PositionRow { key: string; market: string; marketState: number | null; settlementPrice: string; gridLo: string; gridHi: string; nonce: string; kind: number; ia: number; ib: number; short: boolean; claimed: boolean; units: string; premium: string; shape: number[] }
 
 export function useLive(everyMs = 4000) {

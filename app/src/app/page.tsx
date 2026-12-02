@@ -56,7 +56,8 @@ export default function Home() {
 
   const model = useMemo(() => {
     if (!data) return null;
-    const spot = fx(data.price), now = BigInt(data.now), hours = EPOCHS[epoch].hours;
+    const liveSpot = liveMarket ? live.live?.prices?.[liveMarket.feedA] : undefined;
+    const spot = liveSpot ? BigInt(liveSpot.price) : fx(data.price), now = liveSpot ? BigInt(live.live!.serverTime) : BigInt(data.now), hours = EPOCHS[epoch].hours;   // a live market is priced on the on-chain oracle price, the one the program will use
     const isLive = !!(liveMarket && table && live.live);
     const m = isLive ? toMarketState(liveMarket!, table!) : previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
     const cfg = isLive ? { baseFeeBps: BigInt(live.live!.config.baseFeeBps), surchargeMaxBps: BigInt(live.live!.config.surchargeMaxBps), invKBps: BigInt(live.live!.config.invKBps) } : CFG;
@@ -67,7 +68,7 @@ export default function Home() {
     const view = perpToRange(m.gridLo, m.gridHi, spot, lev);
     let a = lens === "trader" ? view.ia : ia, b = lens === "trader" ? view.ib : ib;
     if (b - a < MIN_WIDTH) b = Math.min(INTERVALS, a + MIN_WIDTH), a = b - MIN_WIDTH;
-    const stakeMicro = BigInt(Math.round(stake * 1e6));
+    const stakeMicro = (BigInt(Math.round(stake * 1e6)) * (isLive ? 99n : 100n)) / 100n;   // live: 1% headroom so a small price move does not push the cost past the stake
     const shape = lens === "pro" && payoff !== "range" ? SHAPES[payoff].g : null;
     const units = shape ? unitsForStakeSpec(m, cfg, spot, now, vaultBal, { kind: "shape", g: shape }, short, stakeMicro) : unitsForStake(m, cfg, spot, now, vaultBal, a, b, short, stakeMicro);
     const q = shape ? quoteShape(m, cfg, spot, now, vaultBal, shape, units, short) : quote(m, cfg, spot, now, vaultBal, a, b, units, short);
@@ -85,7 +86,7 @@ export default function Home() {
   const onOpen = async () => {
     if (!model || !model.isLive || !wallet.publicKey || !model.q.ok || !liveMarket) return;
     setBusy("Confirm in your wallet…"); setNotice(null);
-    try { const maxCost = (model.q.premium * 103n) / 100n; const sig = model.shape ? await openShape(connection, wallet as any, liveMarket, model.shape, model.units, short, maxCost) : await openRange(connection, wallet as any, liveMarket, model.a, model.b, model.units, short, maxCost); setNotice({ text: "Position opened", sig }); setPosTick((x) => x + 1); live.refresh(); }
+    try { const maxCost = BigInt(Math.round(stake * 1e6)); /* the transaction fails rather than cost more than the stake: max loss really is the stake */ const sig = model.shape ? await openShape(connection, wallet as any, liveMarket, model.shape, model.units, short, maxCost) : await openRange(connection, wallet as any, liveMarket, model.a, model.b, model.units, short, maxCost); setNotice({ text: "Position opened", sig }); setPosTick((x) => x + 1); live.refresh(); }
     catch (e: any) { setNotice({ text: friendly(e) }); } finally { setBusy(null); }
   };
   const onFaucet = async () => { setBusy("Requesting test USDC…"); setNotice(null); try { const sig = await getTestUsdc(connection, wallet as any); setNotice({ text: "1,000 test USDC added", sig }); setPosTick((x) => x + 1); } catch (e: any) { setNotice({ text: /Cooldown/i.test(String(e)) ? "The faucet allows one claim every 6 hours." : friendly(e) }); } finally { setBusy(null); } };
@@ -112,7 +113,7 @@ export default function Home() {
 
       {model?.isLive && liveMarket && <section className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 rounded border border-line px-3 py-2 text-xs text-mute num">
         <span>market #{liveMarket.id}</span><span>entry closes in {Math.max(0, Number(liveMarket.entryCloseTs) - live.live!.serverTime)} s</span><span>settles at {new Date(Number(liveMarket.expiryTs) * 1000).toISOString().slice(11, 19)} UTC</span>
-        <span>vault {usd(BigInt(liveMarket.vault))} USDC</span><span>settlement samples {liveMarket.nSamples}/{liveMarket.nSlots}</span>
+        <span>vault {usd(BigInt(liveMarket.vault))} USDC</span><span>settlement samples {liveMarket.nSamples}/{liveMarket.nSlots}</span>{live.live!.prices[liveMarket.feedA] && <span>oracle {Math.max(0, live.live!.serverTime - live.live!.prices[liveMarket.feedA].publishTime)} s old</span>}
       </section>}
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="rounded-lg border border-line bg-surface p-4">

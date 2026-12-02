@@ -27,6 +27,14 @@ export function serverProgram() {
   const provider = new anchor.AnchorProvider(connection, wallet as any, { commitment: "confirmed" });
   cached = { program: new anchor.Program(idl as any, provider), connection }; return cached;
 }
+const PUSH_ORACLE = new PublicKey("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
+/** The sponsored Pyth price account for a feed (shard 0): the account the program reads for trades. */
+export const priceAccount = (feedHex: string) => PublicKey.findProgramAddressSync([Buffer.from([0, 0]), Buffer.from(feedHex, "hex")], PUSH_ORACLE)[0];
+/** Price (scaled 1e12) and publish time from a Pyth PriceUpdateV2 account. */
+export function parsePriceAccount(d: Buffer): { price: string; publishTime: number } {
+  let o = 8 + 32; o += d[o] === 0 ? 2 : 1; o += 32;
+  return { price: (d.readBigInt64LE(o) * 10n ** BigInt(12 + d.readInt32LE(o + 16))).toString(), publishTime: Number(d.readBigInt64LE(o + 20)) };
+}
 const big = (x: any) => x.toString();
 /** JSON-safe view of a market account. */
 export function marketView(pubkey: PublicKey, m: any, vault: string) {
