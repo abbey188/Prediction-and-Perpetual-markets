@@ -30,7 +30,8 @@ async function withPrices(c: Ctx, feeds: string[], mode: "existing" | "push" | {
   }
   const b = c.receiver.newTransactionBuilder({ closeUpdateAccounts: true });
   if (mode === "push") await b.addUpdatePriceFeed(upd.data, 0); else await b.addPostPriceUpdates(upd.data);
-  await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await build(get)).map((instruction) => ({ instruction, signers: [] })));
+  // updated shard accounts live at fixed addresses; posted ephemeral accounts are looked up through the builder
+  await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await build(mode === "push" ? shard : get)).map((instruction) => ({ instruction, signers: [] })));
   const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: 20_000 });
   const sigs = await c.receiver.provider.sendAll(txs, { skipPreflight: true, commitment: "confirmed" } as any);
   return sigs[sigs.length - 1] ?? sigs[0];
