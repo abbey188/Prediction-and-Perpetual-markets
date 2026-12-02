@@ -212,15 +212,19 @@ fn mix(prior: &[u64; BINS], bins: &[u64; BINS], anchor_ppm: u32, p: &mut [u64; B
 pub fn rebuild_table(prior: &[u64; BINS], bins: &[u64; BINS], anchor_ppm: u32, out: &mut [i64; KERNEL_LEN]) -> Option<u32> {
     let mut p = [0u64; BINS];
     mix(prior, bins, anchor_ppm, &mut p)?;
-    let centre = |b: usize| -8 * SC + (2 * b as i128 + 1) * (SC / 32);
-    let mut m: i128 = 0; for b in 0..BINS { m += p[b] as i128 * centre(b); }
-    let mu = m >> 40;
+    // everything inside the sweep stays in 64 bits except one widening multiply per point
+    const SC64: i64 = SC as i64; const HALF_BIN: i64 = SC64 / 32;
+    let centre = |b: usize| -8 * SC64 + (2 * b as i64 + 1) * HALF_BIN;
+    let mut m: i128 = 0; for b in 0..BINS { m += p[b] as i128 * centre(b) as i128; }
+    let mu = (m >> 40) as i64;
     let (mut j, mut s0, mut s1) = (BINS, 0u64, 0i128);
+    let (mut d, step) = (-8 * SC64, SC64 / 128);
+    let mut thr = centre(BINS - 1) - mu;                 // centre of the next bin to enter, minus the mean
     for k in 0..KERNEL_LEN {
-        let d = -8 * SC + k as i128 * (SC / 128);
-        while j > 0 && centre(j - 1) - mu > -d { j -= 1; s0 += p[j]; s1 += p[j] as i128 * (centre(j) - mu); }
-        out[k] = ((s1 + d * s0 as i128) >> 40).max(0) as i64;
+        while j > 0 && thr > -d { j -= 1; s0 += p[j]; s1 += p[j] as i128 * thr as i128; if j > 0 { thr -= 2 * HALF_BIN; } }
+        out[k] = ((s1 + d as i128 * s0 as i128) >> 40).max(0) as i64;
+        d += step;
     }
-    let mut var: i128 = 0; for b in 0..BINS { let c = centre(b) - mu; var += p[b] as i128 * c * c; }
+    let mut var: i128 = 0; for b in 0..BINS { let c = (centre(b) - mu) as i128; var += p[b] as i128 * c * c; }
     Some((isqrt((var >> 40) as u128) / 1_000_000_000) as u32)
 }
