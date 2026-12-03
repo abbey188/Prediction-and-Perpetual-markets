@@ -7,7 +7,7 @@ OUT="${1:?usage: export-keeper.sh <empty directory>}"
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 [ -z "$(ls -A "$OUT" 2>/dev/null)" ] || { echo "$OUT is not empty" >&2; exit 1; }
 mkdir -p "$OUT/keeper/src" "$OUT/idl" "$OUT/app/src/lib" "$OUT/tools" "$OUT/.github/workflows"
-cp "$SRC"/keeper/src/{common,keeper,tick}.ts "$OUT/keeper/src/"
+cp "$SRC"/keeper/src/{common,keeper,tick,doctor,keeper-key}.ts "$OUT/keeper/src/"
 cp "$SRC"/keeper/{package.json,pnpm-lock.yaml,tsconfig.json} "$OUT/keeper/"
 cp "$SRC/idl/wickless.json" "$OUT/idl/"
 cp "$SRC/app/src/lib/registry.json" "$OUT/app/src/lib/"
