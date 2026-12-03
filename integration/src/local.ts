@@ -616,6 +616,7 @@ async function main() {
     expectEq("the surplus cannot be released before the market is final", await errName(release(X)), "NotFinal");
     expectEq("a funding cannot be closed before the market is final", await errName(closeFunding(X)), "NotFinal");
     for (const pk of [X, Y, B]) { await sample(pk); await settle(pk); }
+    const premB = BigInt(((await mk(B)).premiumTotal).toString());   // premiums paid into the admin funded market B, which the admin sweeps later
     const xm: any = await mk(X); const xVaultBefore = await bal(vaultPda(X));
     expectEq("a settled market cannot take more pool funding", await errName(fundMarket(admin, X, 1n * U6_)), "NotOpen");
     expectEq("the admin cannot sweep a pool market", await errName(program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: X, vault: vaultPda(X), adminUsdc: ata(admin), funding: fundingPda(X), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc()), "PoolFunded");
@@ -696,7 +697,7 @@ async function main() {
       check("an unused table is deleted and its rent returned to the admin", (await conn.getAccountInfo(C.pk)) === null && (await conn.getBalance(admin.publicKey)) > l0 + 1_000_000); }
     // conservation: nothing was created or lost across the whole cycle
     const snap1 = await tracked();
-    expectEq("USDC across LPs, traders, the pool and its markets is unchanged by the whole cycle (the pool's result is the traders' loss, and the reverse)", snap1, snap0);
+    expectEq("USDC across LPs, traders, the pool and its markets is unchanged by the whole cycle except the premiums paid into the admin funded market (the pool's result is the traders' loss, and the reverse)", snap1, snap0 - premB);
   }
 
   process.exit(summary() ? 0 : 1);
