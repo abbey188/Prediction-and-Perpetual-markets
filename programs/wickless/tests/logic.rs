@@ -560,3 +560,19 @@ fn the_integer_move_matches_a_logarithm_for_ordinary_moves() {
     }
     assert_eq!(displacement_sq(0, 0), 0, "no divide by zero");
 }
+
+#[test]
+fn the_volatility_update_matches_vectors_pinned_in_the_typescript_engine() {
+    // (sigma, spot, reference, elapsed fraction, squared move, effective sigma): the same table is asserted in integration/src/engine.test.ts, so the program and the
+    // app's engine cannot drift apart on a market whose price has moved
+    for (sigma, spot, reference, e, d2, eff) in [
+        (50_000_000_000u64, 90_000_000_000_000u64, 100_000_000_000_000u64, 500_000_000_000u128, 11_080_332_409u128, 86_111_359_320u64),
+        (30_000_000_000, 102_000_000_000_000, 100_000_000_000_000, 250_000_000_000, 392_118_419, 31_361_747_543),
+        (80_000_000_000, 61_000_000_000_000, 71_828_600_000_000, 400_000_000_000, 26_584_067_062, 135_690_948_596),
+        (10_000_000_000, 100_100_000_000_000, 100_000_000_000_000, 750_000_000_000, 999_000, 10_000_000_000),
+        (120_000_000_000, 51_974_105_681_000, 59_386_410_000_000, 10_000_000_000, 17_721_643_971, 152_278_764_064),
+    ] {
+        assert_eq!(displacement_sq(spot, reference), d2);
+        assert_eq!(effective_sigma(sigma, d2, e), eff);
+    }
+}

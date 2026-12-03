@@ -14,7 +14,7 @@ async function main() {
   const readOne = async (f: string) => { const d = (await c.connection.getAccountInfo(c.receiver.getPriceFeedAccountAddress(0, f)))!.data; let o = 8 + 32; o += d[o] === 0 ? 2 : 1; o += 32; return BigInt(d.readBigInt64LE(o)) * 10n ** BigInt(12 + d.readInt32LE(o + 16)); };
   const symOf = (m: any) => Object.entries(FEEDS).find(([, f]) => f === hex(m.feedIdA))?.[0] ?? "?";
   const markets = (await c.program.account.market.all()).filter((m: any) => m.account.state === 0 && Number(m.account.openTs) <= now());
-  const sim = async (b: any) => { try { const r: any = await b.simulate(); const e = (r.events ?? []).find((x: any) => x.name.toLowerCase() === "quoted"); return e ? { premium: BigInt(e.data.premium.toString()), fair: BigInt(e.data.fair.toString()), worst: BigInt(e.data.worst.toString()) } : "no event"; } catch (e: any) { const s = JSON.stringify(e?.simulationResponse?.logs ?? e?.message ?? e); return /Error Code: (\w+)/.exec(s)?.[1] ?? "ERR " + s.slice(0, 100); } };
+  const sim = async (b: any) => { try { const r: any = await b.simulate(); const e = (r.events ?? []).find((x: any) => x.name.toLowerCase() === "quoted"); return e ? { premium: BigInt(e.data.premium.toString()), fair: BigInt(e.data.fair.toString()), worst: BigInt(e.data.worst.toString()), spot: BigInt(e.data.spot.toString()) } : "no event"; } catch (e: any) { const s = JSON.stringify(e?.simulationResponse?.logs ?? e?.message ?? e); return /Error Code: (\w+)/.exec(s)?.[1] ?? "ERR " + s.slice(0, 100); } };
   for (const mk of markets) {
     const m = mk.account; const pair = m.kind === 1; const a = symOf(m); const feedB = hex(m.feedIdB);
     const accs = { config: P.config, market: mk.publicKey, kernel: m.kernel, vault: P.vault(mk.publicKey), priceA: c.receiver.getPriceFeedAccountAddress(0, hex(m.feedIdA)), priceB: c.receiver.getPriceFeedAccountAddress(0, feedB) };
@@ -24,10 +24,13 @@ async function main() {
     const state = { gridLo: toBig(m.gridLo), gridHi: toBig(m.gridHi), sigma: toBig(m.sigma), refPrice: toBig(m.refPrice), openTs: toBig(m.openTs), expiryTs: toBig(m.expiryTs), table, smax: toBig(m.smax), liab: full.liab.map((x: any) => toBig(x)), longAdjBps: toBig(m.longAdjBps), shortAdjBps: toBig(m.shortAdjBps) };
     const label = `market ${m.id} ${pair ? Object.entries(PAIRS).find(([, p]) => FEEDS[p.a] === hex(m.feedIdA) && FEEDS[p.b] === feedB)?.[0] : a} ${Number(m.expiryTs - m.openTs) / 3600}h`;
     const entryOpen = Number(m.entryCloseTs) > now();
-    const onchain = await sim(c.program.methods.quoteRange(24, 40, bn(U), false).accountsPartial(accs));
-    const ts = quote(state, cf, spot, BigInt(now()), vb, 24, 40, U, false);
+    // a range of 8 nodes centred on where the price is now (after a big move the market's own centre is far from it and a range there is refused)
+    const centre = Math.round((64 * Number(spot - state.gridLo)) / Number(state.gridHi - state.gridLo)); const ia = Math.max(0, Math.min(centre - 4, 56)), ib = ia + 8;
+    const onchain = await sim(c.program.methods.quoteRange(ia, ib, bn(U), false).accountsPartial(accs));
+    // the price the program itself used (a sponsored feed can move between reading it here and the simulation); the engine then prices from the same input
+    const ts = quote(state, cf, typeof onchain === "string" ? spot : onchain.spot, BigInt(now()), vb, ia, ib, U, false);
     if (typeof onchain === "string") { log(label, entryOpen ? "program refused:" : "entry closed:", onchain); continue; }
-    log(label, `quote_range 24-40, 20 USDC payout: on-chain ${Number(onchain.premium) / 1e6}, engine ${ts.ok ? Number(ts.premium) / 1e6 : ts.reason}, fair ${Number(onchain.fair) / 1e6}`);
+    log(label, `quote_range ${ia}-${ib} around the spot, 20 USDC payout: on-chain ${Number(onchain.premium) / 1e6}, engine ${ts.ok ? Number(ts.premium) / 1e6 : ts.reason}, fair ${Number(onchain.fair) / 1e6}`);
   }
   // refusals, on the first market that is still taking entries
   const mk = markets.find((x: any) => Number(x.account.entryCloseTs) > now() && x.account.kind === 0);

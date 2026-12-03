@@ -1,5 +1,5 @@
 // Tests of the app's pricing engine (exact integer port of the program) and the perp-style mapping. No chain needed.
-import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID } from "../../app/src/lib/engine/quote.js";
+import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID, displacementSq, effectiveSigma } from "../../app/src/lib/engine/quote.js";
 import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { parseHelius, medianNonZero } from "../../app/src/lib/feeParse.js";
@@ -56,6 +56,18 @@ check("a Helius error (method not found on devnet) is not a fee", parseHelius('{
 check("a malformed answer is not a fee", parseHelius("not json") === null && parseHelius('{"result":{"priorityFeeEstimate":"x"}}') === null);
 check("the standard answer is the median of the non-zero fees", medianNonZero('{"result":[{"prioritizationFee":0},{"prioritizationFee":5},{"prioritizationFee":1},{"prioritizationFee":9}]}') === 5);
 check("all-zero recent fees give zero (the caller applies its floor)", medianNonZero('{"result":[{"prioritizationFee":0},{"prioritizationFee":0}]}') === 0);
+
+console.log("\nvolatility updated by the move so far: the program's vectors, pinned in programs/wickless/tests/logic.rs");
+for (const [sigma, spot, ref, e, d2, eff] of [
+  [50_000_000_000n, 90_000_000_000_000n, 100_000_000_000_000n, 500_000_000_000n, 11_080_332_409n, 86_111_359_320n],
+  [30_000_000_000n, 102_000_000_000_000n, 100_000_000_000_000n, 250_000_000_000n, 392_118_419n, 31_361_747_543n],
+  [80_000_000_000n, 61_000_000_000_000n, 71_828_600_000_000n, 400_000_000_000n, 26_584_067_062n, 135_690_948_596n],
+  [10_000_000_000n, 100_100_000_000_000n, 100_000_000_000_000n, 750_000_000_000n, 999_000n, 10_000_000_000n],
+  [120_000_000_000n, 51_974_105_681_000n, 59_386_410_000_000n, 10_000_000_000n, 17_721_643_971n, 152_278_764_064n],
+] as bigint[][]) {
+  const d = displacementSq(spot, ref);
+  check(`move ${Number(spot) / Number(ref) * 100 - 100 > 0 ? "+" : ""}${(Number(spot) / Number(ref) * 100 - 100).toFixed(1)}%, elapsed ${Number(e) / 1e10}%: squared move and effective volatility equal the program's`, d === d2 && effectiveSigma(sigma, d, e) === eff, `${d} ${effectiveSigma(sigma, d, e)}`);
+}
 
 console.log("\nregistry: the one list of assets and pairs the app, keeper and setup all read");
 {
