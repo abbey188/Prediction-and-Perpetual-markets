@@ -4,7 +4,7 @@
 //   KEYPAIR=<lp wallet>     tsx src/pool.ts deposit 500   |   withdraw <shares|all>
 //   tsx src/pool.ts status                                             (pool, every provider's position, every funding)
 import { PublicKey, SystemProgram } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { bn, log, pdas, setup, toBig } from "./common.js";
 
 const c = setup(); const P = pdas(c.programId); const [cmd, ...args] = process.argv.slice(2);
@@ -25,6 +25,10 @@ async function status() {
 
 async function main() {
   if (cmd === "status") return status();
+  if (cmd === "faucet") {   // devnet builds only: 1,000 test USDC to the signing wallet
+    const sig = await c.program.methods.faucet().accountsPartial({ user: c.kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, userUsdc: ata, faucetState: P.faucet(c.kp.publicKey), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).rpc();
+    log("1,000 test USDC", explorer(sig)); return;
+  }
   if (cmd === "init") {
     const [mm, md, min] = args; const sig = await c.program.methods.poolInit(Number(mm), Number(md), bn(usdc(min))).accountsPartial({ admin: c.kp.publicKey, config: P.config, pool: P.pool, poolVault: P.poolVault, usdcMint: P.usdc, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).rpc();
     log("pool created", explorer(sig)); return;
@@ -46,6 +50,6 @@ async function main() {
     const sig = await c.program.methods.poolWithdraw(bn(shares)).accountsPartial({ lp: c.kp.publicKey, config: P.config, pool: P.pool, poolVault: P.poolVault, lpPosition: P.lp(c.kp.publicKey), lpUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
     log(`withdrew ${fmt(shares)} shares`, explorer(sig)); return status();
   }
-  console.log("usage: tsx src/pool.ts status | init <market bps> <total bps> <min USDC> | params <market bps> <total bps> <min USDC> [paused] | permit <wallet> <max USDC> [off] | deposit <USDC> | withdraw <shares|all>");
+  console.log("usage: tsx src/pool.ts status | init <market bps> <total bps> <min USDC> | params <market bps> <total bps> <min USDC> [paused] | permit <wallet> <max USDC> [off] | faucet | deposit <USDC> | withdraw <shares|all>");
 }
 main().catch((e) => { console.error(String(e?.message ?? e).slice(0, 400)); process.exit(1); });
