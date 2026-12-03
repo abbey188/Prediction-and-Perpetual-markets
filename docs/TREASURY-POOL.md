@@ -47,3 +47,7 @@ Create the pool, set limits (future fundings only), pause deposits and fundings,
 - Deposits and withdrawals wait for the window. With 4-hour to 3-day markets that is hours to days, closer to a fund with redemption windows than to an instant vault.
 - The limits are on net asset value at cost, so a run of losses lowers the next caps with it.
 - The admin and keeper keys are single keys. Before real funds the admin should be a multisig with a time-lock on parameter changes.
+
+## Evidence
+
+A live devnet cycle (deposits, three pool-funded markets, settlement, release, close-out, claims and withdrawals at net asset value, each checked against independent arithmetic) is recorded with transaction links in `docs/devnet-evidence.md`. The local regression section "O" covers the refusals and the void path.
