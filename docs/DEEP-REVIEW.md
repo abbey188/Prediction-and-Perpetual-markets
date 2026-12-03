@@ -88,14 +88,13 @@ The track is perps and prediction markets. Our position sits between them, which
 2. Open a position: the payoff chart appears before signing; show max loss equals the stake.
 3. The same screen, **Pro** lens: drag a bell or a V; the quote updates from the same arithmetic the program uses.
 4. **Pairs:** ETH/BTC as a relative-value position.
-5. The proof: run `pnpm audit` (or show the future proof page): "this is the deployed program, these are its tables, every market is solvent, every settlement recomputed". Thirty seconds.
+5. The proof: run `pnpm audit` in the terminal: "this is the deployed program, these are its tables, every market is solvent, every settlement recomputed". Thirty seconds. The proof lives in the repository and the README, not on a page of its own.
 6. The real day: on 2 to 3 Dec every asset fell 5 to 13% and the vault paid every claim to the micro-USDC; a short range and a shape position on the SOL market paid out. This is real data and a better story than any simulation.
 7. The pool: allowlisted providers, capped funding, results.
 8. Honest slide: "What we have not solved" (the list below). Judges trust a team that says it.
 
 ### Ideas that would make it stand out, in order of effort
 
-- **A public proof page** (small, high value): the same checks as `audit`, run server-side and shown live. Nobody else will have it.
 - **Crash-protection and range templates** with plain-language names, built on shapes. The product's differentiator becomes a one-click idea.
 - **Solana Actions / Blinks:** a position as a shareable link that opens a signing prompt in a feed. It fits a social launch and the hackathon's culture. About a day; the multi-transaction price bundle needs care (a single transaction when the sponsored price is fresh).
 - **A "what if" panel:** the position's payout at every price, and the book's net exposure. All data is on chain.
@@ -108,6 +107,6 @@ Vault capital and LP economics without a market maker; a single oracle; no audit
 
 1. Run the full regression and fuzz on this build, upgrade devnet, check the live quotes against the engine on the open 3-day markets (they now exercise the volatility update with real moves). **Done or in progress today.**
 2. Public repo for the keeper and the scheduler (needs you).
-3. Front end polish for the demo path above, plus the proof page.
+3. Front end polish for the demo path above.
 4. Demo video and README front page.
 5. If time remains: Blinks; then trustless volatility as the headline "next".

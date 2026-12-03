@@ -1,4 +1,4 @@
-// The program's recent transactions with their decoded events, for the activity panel and the proof page. Read-only, cached for 10 s.
+// The program's recent transactions with their decoded events, for a recent-activity panel. Read-only, cached for 10 s.
 import { connection as dynamic } from "next/server";
 import { recentActivity } from "@/lib/server/activity";
 

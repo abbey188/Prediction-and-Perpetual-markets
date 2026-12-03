@@ -7,7 +7,7 @@ What changes between this devnet build and a mainnet launch, in the order a revi
 | Service | Mainnet use | On devnet | Status |
 | --- | --- | --- | --- |
 | RPC | First entry in `RPC_URLS` | Works (`devnet.helius-rpc.com`), used by the keeper and the app | **checked** |
-| `getTransactionsForAddress` | Activity feed and proof page (`/api/activity`) without a database | Works; the route decodes instructions and both kinds of event | **checked** |
+| `getTransactionsForAddress` | Recent-activity feed (`/api/activity`) without a database | Works; the route decodes instructions and both kinds of event | **checked** |
 | Priority-fee API (`getPriorityFeeEstimate`) | Fee for every keeper and user transaction | **Not available on devnet** (method not found). The keeper and the app try it, then fall back to the standard `getRecentPrioritizationFees` median, clamped to 1,000 to 2,000,000 micro-lamports per compute unit | Fallback **checked**; the Helius branch **designed** (it parses the documented `priorityFeeEstimate` field, unit tested) |
 | Gatekeeper (`beta.helius-rpc.com`) | Lower-latency RPC, same key, same methods | **Mainnet only**: its genesis hash is mainnet's. Put it first in `RPC_URLS` for the mainnet deployment | **checked** that it is mainnet only |
 | Sender | Landing transactions across several routes | **Mainnet only**. Not wired in; see below | **designed** |
