@@ -44,8 +44,8 @@ Liveness already has four layers: anyone can record a slot, settle or void with 
 | 5 | Keeper key is the admin key | **Closed in practice**: a separate hot key runs everything it needs; it cannot sweep, close, change fees, assets or pool limits (13 live refusals). Sweep and close are still admin-only |
 | 6 | Admin may sweep unclaimed payouts after the claim deadline | **Documented** in the trust model; the deadline is a parameter |
 | 7 | Oracle staleness window lets a trader pick an update up to 90 s old | **Accepted**, bounded by the window and the fee; a trade now posts its own fresh update |
-| 8 | A position cannot be closed for its rent after its market is closed | **Open, low**: about 0.002 SOL per position, only after the claim period |
-| 9 | Events use `emit!` (log based) | **Open, info**: `emit_cpi!` is sturdier for indexers; nothing here depends on an indexer |
+| 8 | A position cannot be closed for its rent after its market is closed | **Closed**: a position can be closed once its claim period has ended or its market is gone (local regression) |
+| 9 | Events use `emit!` (log based) | **Closed for state changes**: `PositionOpened`, `MarketSettled` and the pool events are inner-instruction events; the two view instructions keep logs on purpose |
 | 10 | No reserved padding on Config, Market, AssetConfig | **By design**: new features use new accounts (the pool did) |
 | 11 | No hold-up on admin changes | **Reclassified**: see the time-lock reasoning above |
 
@@ -53,7 +53,7 @@ Liveness already has four layers: anyone can record a slot, settle or void with 
 
 | Item | Status |
 | --- | --- |
-| Five table accounts left over from an early setup run that labelled 24h tables as 4h (one never finalised) | **Harmless, listed by the audit**: no epoch points at them; about 0.2 SOL of rent is locked because there is no close instruction for tables |
+| Five table accounts left over from an early setup run that labelled 24h tables as 4h (one never finalised) | **Closed**: `close_kernel` (admin only) deleted them and returned 0.2138 SOL |
 | Trading non-SOL assets depended on the keeper having pushed a price | **Closed**: a trade posts its own signed update in the user's bundle (live and browser tested) |
 | The public RPC host was refused by the network policy for three minutes | **Closed**: RPC failover in the keeper and the app, tested with a dead first endpoint |
 | The app was never tested with the real Phantom extension | **Needs you**: one trade |
