@@ -217,6 +217,53 @@
       "args": []
     },
     {
+      "name": "close_kernel",
+      "docs": [
+        "Close a pricing table no epoch uses and return its rent to the admin. Admin only. It never changes a table (a finalised table is frozen);",
+        "it can only delete one, which stops new markets from using it and touches no existing position (settlement and claims do not read tables)."
+      ],
+      "discriminator": [
+        90,
+        103,
+        56,
+        53,
+        141,
+        41,
+        242,
+        24
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "kernel",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "close_market",
       "docs": [
         "Close a finished market whose vault is empty and return the rent of the market and its vault to the admin."
@@ -291,7 +338,8 @@
     {
       "name": "close_position",
       "docs": [
-        "Close a claimed position account and return its rent to the owner."
+        "Close a position account and return its rent to the owner. Allowed once the position is claimed, once the market's claim period has ended",
+        "(an unclaimed position can no longer be paid), or when the market account no longer exists."
       ],
       "discriminator": [
         123,
@@ -315,6 +363,12 @@
         {
           "name": "position",
           "writable": true
+        },
+        {
+          "name": "market",
+          "relations": [
+            "position"
+          ]
         }
       ],
       "args": []
@@ -1150,6 +1204,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1292,6 +1352,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1403,6 +1469,12 @@
               }
             ]
           }
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -1538,6 +1610,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1682,6 +1760,12 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1905,6 +1989,12 @@
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -2089,6 +2179,12 @@
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -2778,6 +2874,12 @@
         {
           "name": "market",
           "writable": true
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -2992,6 +3094,12 @@
         {
           "name": "market",
           "writable": true
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []

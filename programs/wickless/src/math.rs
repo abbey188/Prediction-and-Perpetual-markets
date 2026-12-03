@@ -38,6 +38,26 @@ pub fn range_price(t: &[i64; 2049], m: i128, s: i128, a: i128, b: i128) -> i128 
     (call(a) - call(b)) * SC / (b - a)
 }
 
+/// ln(spot / reference) squared, scaled SC, from ln(S / R) ~ 2 (S - R) / (S + R). The error is below 0.1% of the move for moves up to 10%, and an integer
+/// formula needs no logarithm on chain.
+pub fn displacement_sq(spot: u64, reference: u64) -> u128 {
+    let (s, r) = (spot as i128, reference as i128);
+    if s + r <= 0 { return 0; }
+    let d = 2 * (s - r) * SC / (s + r);
+    (d * d / SC) as u128
+}
+
+/// The volatility to price with after part of the epoch has passed: the market's sigma, raised by half of however much the squared move since the open
+/// exceeds the variance the forecast expected to accrue by now.  v = sigma^2 + max(0, (D^2 - e * sigma^2) / 2), with D the log move since the open and e
+/// the elapsed fraction of the epoch. It only ever raises sigma. Backtested out of sample (tools/exp_intramarket_vol.py): it cuts what the vault loses to a
+/// trader who buys the big-move payoff after a volatility jump, at 4 hours, 24 hours and 3 days, and does not make the distribution worse.
+pub fn effective_sigma(sigma: u64, d2_sc: u128, elapsed_sc: u128) -> u64 {
+    let var0 = (sigma as u128) * (sigma as u128) / SC as u128;
+    let accrued = elapsed_sc * var0 / SC as u128;
+    let add = d2_sc.saturating_sub(accrued) / 2;
+    u64::try_from(isqrt((var0 + add) * SC as u128)).unwrap_or(u64::MAX)
+}
+
 pub fn isqrt(n: u128) -> u128 { if n == 0 { return 0; } let mut x = n; let mut y = (x + 1) / 2; while y < x { x = y; y = (x + n / x) / 2; } x }
 pub fn ceil_div(a: u128, b: u128) -> u128 { (a + b - 1) / b }
 

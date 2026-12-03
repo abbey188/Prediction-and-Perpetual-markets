@@ -51,3 +51,23 @@ export function testAdmin(): Keypair {
   if (!existsSync(p)) writeFileSync(p, JSON.stringify(Array.from(Keypair.generate().secretKey)));
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(p, "utf8"))));
 }
+
+/** Decode a base58 string (the instruction data in a fetched transaction). */
+export function b58decode(s: string): Buffer {
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"; let n = 0n;
+  for (const ch of s) { const v = A.indexOf(ch); if (v < 0) throw new Error("bad base58"); n = n * 58n + BigInt(v); }
+  const bytes: number[] = []; while (n > 0n) { bytes.unshift(Number(n & 0xffn)); n >>= 8n; }
+  for (const ch of s) { if (ch === "1") bytes.unshift(0); else break; }
+  return Buffer.from(bytes);
+}
+/** Events emitted by the program through emit_cpi!, read from the inner instructions of a confirmed transaction (they cannot be truncated like log lines). */
+export async function cpiEvents(conn: Connection, program: any, sig: string): Promise<{ name: string; data: any }[]> {
+  const TAG = Buffer.from("e445a52e51cb9a1d", "hex");
+  const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }); const out: { name: string; data: any }[] = [];
+  const keys = tx!.transaction.message.getAccountKeys({ accountKeysFromLookups: tx!.meta!.loadedAddresses ?? undefined });
+  for (const inner of tx!.meta!.innerInstructions ?? []) for (const ix of inner.instructions) {
+    if (!keys.get(ix.programIdIndex)!.equals(PROGRAM_ID)) continue;
+    const d = b58decode((ix as any).data); if (d.length > 8 && d.subarray(0, 8).equals(TAG)) { const e = program.coder.events.decode(d.subarray(8).toString("base64")); if (e) out.push(e); }
+  }
+  return out;
+}

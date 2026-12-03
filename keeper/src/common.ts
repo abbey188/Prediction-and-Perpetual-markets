@@ -115,9 +115,13 @@ async function ratioCandles(a: string, b: string, hours: number): Promise<{ t: n
   const [ca, cb] = await Promise.all([candles(`${a}-USD`, hours), candles(`${b}-USD`, hours)]);
   const mb = new Map(cb.map((x) => [x.t, x.c])); return ca.filter((x) => mb.has(x.t)).map((x) => ({ t: x.t, c: x.c / mb.get(x.t)! }));
 }
-export async function forecastSigma(asset: string, horizonHours: number): Promise<number> {
-  const pair = PAIRS[asset];
-  const cs = pair ? await ratioCandles(pair.a, pair.b, 760) : await candles(`${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
+/** Hourly closes of a single asset or of a pair (the ratio of its two legs), ending at the last completed hour. */
+export async function closesFor(asset: string, hours: number): Promise<{ t: number; c: number }[]> {
+  const pair = PAIRS[asset]; return pair ? ratioCandles(pair.a, pair.b, hours) : candles(`${asset}-USD`, hours);
+}
+/** The volatility forecast (sd of the horizon return as a fraction of price) from hourly closes: HAR for 24h and 3 days, the larger of the 7/14/30-day windows otherwise. */
+export function sigmaFromCloses(cs: { t: number; c: number }[], asset: string, horizonHours: number): number {
+  const pair = PAIRS[asset]; const c = cs.map((x) => x.c); const n = c.length;
   const lr = c.slice(1).map((x, i) => Math.log(x / c[i])); // lr[i] is the return into candle i+1
   const rv = (w: number) => lr.slice(-w).reduce((s, x) => s + x * x, 0) / w;
   const sd = (w: number) => { const x = lr.slice(-w); const m = x.reduce((s, y) => s + y, 0) / w; return Math.sqrt(Math.max(x.reduce((s, y) => s + y * y, 0) / w - m * m, 1e-14)); };
@@ -125,6 +129,7 @@ export async function forecastSigma(asset: string, horizonHours: number): Promis
   if (coeffs && n > 730) { const f = [1, Math.log(rv(24)), Math.log(rv(168)), Math.log(rv(720))]; const v = Math.exp(f.reduce((s, x, i) => s + x * coeffs.beta[i], 0)) * coeffs.smear; return Math.sqrt(v * horizonHours); }
   return Math.max(sd(168), sd(336), sd(720)) * Math.sqrt(horizonHours);
 }
+export async function forecastSigma(asset: string, horizonHours: number): Promise<number> { return sigmaFromCloses(await closesFor(asset, 760), asset, horizonHours); }
 
 export function slotTime(expiry: number, window: number, n: number, j: number) { return expiry - window + Math.floor((window * (j + 1)) / n); }
 export const popcount = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };

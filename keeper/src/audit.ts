@@ -7,11 +7,12 @@
 //   4. Were prices settled as claimed?                 (median and first-update proof recomputed for every settled market)
 //   5. Is the treasury pool's accounting consistent?   (shares, deployed capital and realised result against every position and funding)
 //   6. Is the oracle configuration real?               (feed ids against Pyth and the registry)
+//   7. Did the keeper follow the published volatility method? (each recent market's sigma against the forecast recomputed from public candles at its open)
 // Exit 0 when every check passes, 1 when any fails.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { FEEDS, PAIRS, hermesLatest, log, now, pdas, setup, slotTime, toBig } from "./common.js";
+import { FEEDS, PAIRS, closesFor, hermesLatest, log, now, pdas, setup, sigmaFromCloses, slotTime, toBig } from "./common.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 
 const c = setup(Keypair.generate()); const P = pdas(c.programId);
@@ -20,7 +21,7 @@ const ok = (name: string, good: boolean, detail = "") => { good ? pass++ : fail+
 const note = (s: string) => { info++; console.log(`  note  ${s}`); };
 const sh = (s: string) => console.log("\n" + s);
 const sha = (b: Uint8Array | Buffer) => createHash("sha256").update(b).digest("hex");
-const argSo = process.argv.includes("--so") ? process.argv[process.argv.indexOf("--so") + 1] : (existsSync("../target/deploy/wickless.so") ? "../target/deploy/wickless.so" : undefined);
+const argSo = process.argv.includes("--so") ? process.argv[process.argv.indexOf("--so") + 1] : undefined;   // no default: target/deploy may hold a local-validator build
 
 // ---- 1. the program
 sh("1. the deployed program");
@@ -132,6 +133,26 @@ sh("6. oracle configuration");
     if (!want[0] && !p) continue; total++; if (a === want[0] && (p ? b === want[1] : true)) good++; else ok(`${sym}: on-chain feed ids equal the registry`, false);
   }
   ok(`${good} of ${total} registry assets have on-chain feed ids equal to the registry`, good === total);
+}
+
+// ---- 7. volatility
+sh("7. volatility: each market's sigma against the published method, recomputed from public candles as of its open");
+{
+  const feedName = (hexid: string) => Object.entries(FEEDS).find(([, f]) => f === hexid)?.[0];
+  const sym = (m: any) => { const a = Buffer.from(m.feedIdA).toString("hex"), b = Buffer.from(m.feedIdB).toString("hex"); if (m.kind === 1) return Object.entries(PAIRS).find(([, p]) => FEEDS[p.a] === a && FEEDS[p.b] === b)?.[0]; return feedName(a); };
+  const cache = new Map<string, { t: number; c: number }[]>(); let checked = 0, off = 0; const rows: string[] = [];
+  const since = now() - 50 * 86400;
+  for (const mk of [...markets].sort((x, y) => Number(x.account.id) - Number(y.account.id))) {
+    const m = mk.account; const asset = sym(m); if (!asset || Number(m.openTs) < since) continue;
+    const dur = (Number(m.expiryTs) - Number(m.openTs)) / 3600;
+    if (!cache.has(asset)) cache.set(asset, await closesFor(asset, 1700));
+    const hourStart = Math.floor(Number(m.openTs) / 3600) * 3600; const cs = cache.get(asset)!.filter((x) => x.t <= hourStart - 3600);
+    if (cs.length < 740) continue;
+    const want = sigmaFromCloses(cs, asset, dur), used = Number(toBig(m.sigma)) / 1e12; const ratio = used / want; checked++;
+    if (Math.abs(ratio - 1) > 0.05) { off++; rows.push(`market ${toBig(m.id)} ${asset} ${dur}h: used ${(used * 100).toFixed(2)}%, recomputed ${(want * 100).toFixed(2)}% (x${ratio.toFixed(2)})`); }
+  }
+  ok(`${checked - off} of ${checked} recent markets used a volatility within 5% of the published method`, off === 0, off ? `${off} differ` : "");
+  for (const r of rows) note(r + " (markets opened before the keeper stopped clamping a forecast into a stale band can differ)");
 }
 
 console.log(`\n${pass} passed, ${fail} failed, ${info} notes   (${new Date().toISOString()})`);

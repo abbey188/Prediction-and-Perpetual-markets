@@ -9,7 +9,7 @@ import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { standardisedOutcome, outcomeBin, updateBins, rebuildTable } from "../../app/src/lib/engine/calibrator.js";
 import { readFileSync } from "node:fs";
 import { quote as tsQuote, quoteShape as tsQuoteShape } from "../../app/src/lib/engine/quote.js";
-import { PROGRAM_DATA, PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, testAdmin, u64le } from "./util.js";
+import { PROGRAM_DATA, PROGRAM_ID, SC, check, cpiEvents, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, testAdmin, u64le } from "./util.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
 // real sponsored price accounts cloned from devnet by the validator command
@@ -436,7 +436,7 @@ async function main() {
   const a0 = await bal(ata(alice)); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
   expectEq("alice's claim equals the independent payout", (await bal(ata(alice))) - a0, payout(lo, hi, 24, 40, U, false, x));
   expectEq("double claim is refused", await errName(claim(m1pk, v1, alice, 1)), "AlreadyClaimed");
-  const closePos = (k: Keypair, pk: PublicKey, n: number) => asUser(k).methods.closePosition().accountsPartial({ owner: k.publicKey, position: posPda(pk, k, n) }).signers([k]).rpc();
+  const closePos = (k: Keypair, pk: PublicKey, n: number) => asUser(k).methods.closePosition().accountsPartial({ owner: k.publicKey, position: posPda(pk, k, n), market: pk }).signers([k]).rpc();
   const sol0 = await conn.getBalance(alice.publicKey); await closePos(alice, m1pk, 1);
   check("closing a claimed position returns its rent to the owner", (await conn.getBalance(alice.publicKey)) > sol0 - 10_000 + 1_000_000);
   check("the closed position account no longer exists", (await conn.getAccountInfo(posPda(m1pk, alice, 1))) === null);
@@ -584,9 +584,11 @@ async function main() {
     for (let i = 0; i < 4; i++) await create(nid + i, 0, "40000000000", { kernel: K2.publicKey });
     expectEq("a wallet that is neither keeper nor admin cannot fund a market", await errName(fundMarket(bob, X, 100n * U6_)), "Unauthorized");
     expectEq("a market may take at most 50% of the pool", await errName(fundMarket(admin, X, 500n * U6_ + 1n)), "CapExceeded");
-    await program.methods.seedVault(bnn(10n * U6_)).accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), adminUsdc: ata(admin), funding: fundingPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+    await program.methods.seedVault(bnn(50n * U6_)).accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), adminUsdc: ata(admin), funding: fundingPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
     expectEq("a market that already holds money cannot be pool funded", await errName(fundMarket(admin, B, 100n * U6_)), "VaultNotFresh");
-    await fundMarket(admin, X, 400n * U6_);
+    const fundSig = await fundMarket(admin, X, 400n * U6_);
+    { const evs = await cpiEvents(conn, program, fundSig); const e = evs.find((x) => x.name.toLowerCase() === "marketfunded");
+      check("a state-changing event is emitted as an inner instruction, which a log limit cannot truncate", !!e && e.data.amount.toString() === (400n * U6_).toString() && e.data.deployed.toString() === (400n * U6_).toString(), `${evs.map((x) => x.name).join(",")}`); }
     let fx = await funding(X);
     expectEq("the funding record holds what the market received", fx.funded.toString() + "/" + fx.returned.toString(), `${400n * U6_}/0`);
     expectEq("the market vault holds exactly the funding", await bal(vaultPda(X)), 400n * U6_);
@@ -605,12 +607,15 @@ async function main() {
     const trade = (pk: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => open(pk, vaultPda(pk), k, n, ia, ib, units, short, 1_000_000_000n, SOL_ACC, K2.publicKey);
     await trade(X, t1, 1, 24, 40, 30_000_000n, false); await trade(X, t2, 1, 24, 40, 30_000_000n, true); await trade(X, t1, 2, 20, 44, 25_000_000n, false);
     await trade(Z, t1, 1, 24, 40, 20_000_000n, false);
+    const openSig = await trade(X, t2, 7, 28, 36, 10_000_000n, false); { const evs = await cpiEvents(conn, program, openSig); const e = evs.find((x) => x.name.toLowerCase() === "positionopened");
+      check("PositionOpened is an inner-instruction event with the premium charged", !!e && e.data.units.toString() === "10000000" && BigInt(e.data.premium.toString()) > 0n); }
+    await trade(B, t1, 9, 24, 40, 10_000_000n, false); await trade(B, t1, 10, 28, 36, 10_000_000n, false);
 
     // ---- expiry: market X settles, Y settles with no positions, Z is voided (nobody recorded a sample)
     const xm0: any = await mk(X); await waitPast(Number(xm0.expiryTs.toString()));
     expectEq("the surplus cannot be released before the market is final", await errName(release(X)), "NotFinal");
     expectEq("a funding cannot be closed before the market is final", await errName(closeFunding(X)), "NotFinal");
-    for (const pk of [X, Y]) { await sample(pk); await settle(pk); }
+    for (const pk of [X, Y, B]) { await sample(pk); await settle(pk); }
     const xm: any = await mk(X); const xVaultBefore = await bal(vaultPda(X));
     expectEq("a settled market cannot take more pool funding", await errName(fundMarket(admin, X, 1n * U6_)), "NotOpen");
     expectEq("the admin cannot sweep a pool market", await errName(program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: X, vault: vaultPda(X), adminUsdc: ata(admin), funding: fundingPda(X), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc()), "PoolFunded");
@@ -629,7 +634,7 @@ async function main() {
     expectEq("a funding cannot be closed twice", await errName(closeFunding(X)), "AlreadyClosed");
     // claimants are still paid in full after the pool has taken its surplus
     const tc0 = await bal(ata(t1)), tc1 = await bal(ata(t2));
-    await claim(X, vaultPda(X), t1, 1); await claim(X, vaultPda(X), t2, 1); await claim(X, vaultPda(X), t1, 2);
+    await claim(X, vaultPda(X), t1, 1); await claim(X, vaultPda(X), t2, 1); await claim(X, vaultPda(X), t1, 2); await claim(X, vaultPda(X), t2, 7);
     const dust = await bal(vaultPda(X));
     check("claims after the pool took its surplus are paid and leave only rounding dust", dust >= 0n && dust <= 8n, `dust ${dust}`);
     check("claimants received what the market owed them, less the dust", (await bal(ata(t1))) - tc0 + (await bal(ata(t2))) - tc1 === owedX - dust);
@@ -647,11 +652,21 @@ async function main() {
     P = await poolAcc();
     expectEq("nothing is deployed once every funding is closed", P.deployed.toString(), "0");
     expectEq("the pool's cash equals deposits plus the realised result", (await bal(poolVault)).toString(), (1_000n * U6_ + BigInt(P.realisedPnl.toString())).toString());
+    expectEq("an unclaimed position cannot be closed while claims are still open", await errName(closePos(t1, B, 9)), "NotSettled");
     // after the claim period the last rounding dust goes back too
     await waitPast(Number(xm0.expiryTs.toString()) + 150);
     const pvd = await bal(poolVault); await release(X);
     expectEq("after the claim period the whole remaining vault returns to the pool", (await bal(poolVault)) - pvd, dust);
     expectEq("the market vault is now empty", await bal(vaultPda(X)), 0n);
+    // unclaimed positions: closable for their rent once the claim period has ended, and after the market itself is gone
+    { const sol0 = await conn.getBalance(t1.publicKey); await closePos(t1, B, 9);
+      check("once the claim period has ended an unclaimed position can be closed and its rent returned", (await conn.getAccountInfo(posPda(B, t1, 9))) === null && (await conn.getBalance(t1.publicKey)) > sol0 + 1_000_000);
+      expectEq("only the owner can close a position", await errName(asUser(t2).methods.closePosition().accountsPartial({ owner: t2.publicKey, position: posPda(B, t1, 10), market: B }).signers([t2]).rpc()), "Unauthorized");
+      await program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), adminUsdc: ata(admin), funding: fundingPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+      await program.methods.closeMarket().accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+      check("the market account is gone", (await conn.getAccountInfo(B)) === null);
+      const sol1 = await conn.getBalance(t1.publicKey); await closePos(t1, B, 10);
+      check("a position whose market is gone can still be closed for its rent", (await conn.getAccountInfo(posPda(B, t1, 10))) === null && (await conn.getBalance(t1.publicKey)) > sol1 + 1_000_000); }
 
     // ---- deposits and withdrawals reopen at the new net asset value
     const nav = await bal(poolVault); P = await poolAcc(); const ts = BigInt(P.totalShares.toString());
@@ -674,6 +689,11 @@ async function main() {
     const wd = await bal(ata(dave)); await withdraw(dave, BigInt(((await (program.account as any).lpPosition.fetch(lpPda(dave.publicKey))).shares).toString()) / 2n);
     check("but withdrawals still work", (await bal(ata(dave))) > wd);
     await params(admin, 5000, 8000, 100n * U6_, false);
+    // a pricing table that no epoch uses can be deleted, by the admin only
+    { const closeK = (who: Keypair, k: PublicKey) => asUser(who).methods.closeKernel().accountsPartial({ admin: who.publicKey, config, kernel: k }).signers([who]).rpc();
+      expectEq("only the admin can delete a pricing table", await errName(closeK(bob, C.pk)), "Unauthorized");
+      const l0 = await conn.getBalance(admin.publicKey); await closeK(admin, C.pk);
+      check("an unused table is deleted and its rent returned to the admin", (await conn.getAccountInfo(C.pk)) === null && (await conn.getBalance(admin.publicKey)) > l0 + 1_000_000); }
     // conservation: nothing was created or lost across the whole cycle
     const snap1 = await tracked();
     expectEq("USDC across LPs, traders, the pool and its markets is unchanged by the whole cycle (the pool's result is the traders' loss, and the reverse)", snap1, snap0);

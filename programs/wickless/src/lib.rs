@@ -302,7 +302,7 @@ pub mod wickless {
         m.settlement_price = settle_price(&m.sample_prices, m.slot_mask).ok_or(WickError::NotEnoughSamples)?;
         m.owed = owed_at(&m.liab, m.grid_lo, m.grid_hi, m.settlement_price);
         m.state = STATE_SETTLED;
-        emit!(MarketSettled { market: ctx.accounts.market.key(), price: m.settlement_price, owed: m.owed, samples: m.n_samples });
+        emit_cpi!(MarketSettled { market: ctx.accounts.market.key(), price: m.settlement_price, owed: m.owed, samples: m.n_samples });
         Ok(())
     }
 
@@ -338,8 +338,20 @@ pub mod wickless {
         Ok(())
     }
 
-    /// Close a claimed position account and return its rent to the owner.
-    pub fn close_position(_ctx: Context<ClosePosition>) -> Result<()> { Ok(()) }
+    /// Close a position account and return its rent to the owner. Allowed once the position is claimed, once the market's claim period has ended
+    /// (an unclaimed position can no longer be paid), or when the market account no longer exists.
+    pub fn close_position(ctx: Context<ClosePosition>) -> Result<()> {
+        if !ctx.accounts.position.claimed {
+            let mi = ctx.accounts.market.to_account_info();
+            if *mi.owner == crate::ID && !mi.data_is_empty() {
+                let now = Clock::get()?.unix_timestamp;
+                let data = mi.try_borrow_data()?;
+                let m: Market = bytemuck::pod_read_unaligned(&data[8..8 + core::mem::size_of::<Market>()]);
+                require!(now >= m.expiry_ts + m.claim_deadline_secs as i64, WickError::NotSettled);
+            }
+        }
+        Ok(())
+    }
 
     /// After settlement or a void the admin may take whatever the vault holds above the amounts still owed to claimants.
     /// Once the claim period has ended, the admin may take the whole vault.
@@ -420,7 +432,7 @@ pub mod wickless {
         pool.total_shares = pool.total_shares.checked_add(shares).ok_or(WickError::Overflow)?;
         token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
             from: ctx.accounts.lp_usdc.to_account_info(), to: ctx.accounts.pool_vault.to_account_info(), authority: ctx.accounts.lp.to_account_info() }), amount)?;
-        emit!(PoolDeposited { lp: ctx.accounts.lp.key(), amount, shares, nav_before: nav });
+        emit_cpi!(PoolDeposited { lp: ctx.accounts.lp.key(), amount, shares, nav_before: nav });
         Ok(())
     }
 
@@ -439,7 +451,7 @@ pub mod wickless {
         let seeds = pool_seeds(&bump);
         token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
             from: ctx.accounts.pool_vault.to_account_info(), to: ctx.accounts.lp_usdc.to_account_info(), authority: ctx.accounts.pool.to_account_info() }, &[&seeds]), amount)?;
-        emit!(PoolWithdrawn { lp: ctx.accounts.lp.key(), shares, amount, nav_before: nav });
+        emit_cpi!(PoolWithdrawn { lp: ctx.accounts.lp.key(), shares, amount, nav_before: nav });
         Ok(())
     }
 
@@ -464,7 +476,7 @@ pub mod wickless {
         let seeds = pool_seeds(&bump);
         token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
             from: ctx.accounts.pool_vault.to_account_info(), to: ctx.accounts.market_vault.to_account_info(), authority: ctx.accounts.pool.to_account_info() }, &[&seeds]), amount)?;
-        emit!(MarketFunded { market: ctx.accounts.market.key(), amount, funded, deployed: ctx.accounts.pool.deployed });
+        emit_cpi!(MarketFunded { market: ctx.accounts.market.key(), amount, funded, deployed: ctx.accounts.pool.deployed });
         Ok(())
     }
 
@@ -485,7 +497,7 @@ pub mod wickless {
         }
         let f = &mut ctx.accounts.funding;
         f.returned = f.returned.checked_add(amount).ok_or(WickError::Overflow)?;
-        emit!(MarketReleased { market: ctx.accounts.market.key(), amount, returned: f.returned });
+        emit_cpi!(MarketReleased { market: ctx.accounts.market.key(), amount, returned: f.returned });
         Ok(())
     }
 
@@ -506,9 +518,13 @@ pub mod wickless {
         pool.deployed = pool.deployed.checked_sub(f.funded).ok_or(WickError::Overflow)?;
         pool.realised_pnl = pool.realised_pnl.checked_add(pnl).ok_or(WickError::Overflow)?;
         pool.fundings_closed += 1;
-        emit!(FundingClosed { market: ctx.accounts.market.key(), funded: f.funded, returned: f.returned, pnl, realised: pool.realised_pnl, deployed: pool.deployed });
+        emit_cpi!(FundingClosed { market: ctx.accounts.market.key(), funded: f.funded, returned: f.returned, pnl, realised: pool.realised_pnl, deployed: pool.deployed });
         Ok(())
     }
+
+    /// Close a pricing table no epoch uses and return its rent to the admin. Admin only. It never changes a table (a finalised table is frozen);
+    /// it can only delete one, which stops new markets from using it and touches no existing position (settlement and claims do not read tables).
+    pub fn close_kernel(_ctx: Context<CloseKernel>) -> Result<()> { Ok(()) }
 
     /// Close a finished market whose vault is empty and return the rent of the market and its vault to the admin.
     pub fn close_market(ctx: Context<CloseMarket>) -> Result<()> {
@@ -555,7 +571,10 @@ fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, vault_bal: u128, price_a: &
     } else { pa };
     let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
     let sqrt_sc = isqrt(rem_sc * SC as u128);
-    let s_price = (spot.price as u128) * (m.sigma as u128) / SC as u128 * sqrt_sc / SC as u128;
+    // volatility updated by the move so far (only ever raises it): see math::effective_sigma
+    let elapsed_sc = ((now - m.open_ts) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
+    let sigma_eff = effective_sigma(m.sigma, displacement_sq(spot.price, m.ref_price), elapsed_sc);
+    let s_price = (spot.price as u128) * (sigma_eff as u128) / SC as u128 * sqrt_sc / SC as u128;
     require!(s_price > 0, WickError::BadParams);
     let t = &kern.table;
     let p_long = match spec {
@@ -611,7 +630,7 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium_u64; pos.units = units;
         pos.nonce = nonce; pos.short = short;
         match &spec { Spec::Range(ia, ib) => { pos.kind = 0; pos.ia = *ia; pos.ib = *ib; pos.shape = [0u8; GRID]; } Spec::Shape(g) => { pos.kind = 1; pos.ia = 0; pos.ib = INTERVALS as u8; pos.shape = *g; } } pos.claimed = false; pos.bump = ctx.bumps.position;
-        emit!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot });
+        emit_cpi!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot });
         Ok(())
     }
 
@@ -694,6 +713,7 @@ pub struct SeedVault<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(nonce: u64)]
 pub struct OpenPosition<'info> {
@@ -722,6 +742,7 @@ pub struct Sample<'info> {
     pub price_b: UncheckedAccount<'info>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Settle<'info> {
     pub caller: Signer<'info>,
@@ -744,7 +765,9 @@ pub struct Claim<'info> {
 #[derive(Accounts)]
 pub struct ClosePosition<'info> {
     #[account(mut)] pub owner: Signer<'info>,
-    #[account(mut, close = owner, has_one = owner @ WickError::Unauthorized, constraint = position.claimed @ WickError::NotSettled)] pub position: Box<Account<'info, Position>>,
+    #[account(mut, close = owner, has_one = owner @ WickError::Unauthorized, has_one = market @ WickError::BadParams)] pub position: Box<Account<'info, Position>>,
+    /// CHECK: the position's market, which may no longer exist; only read to learn whether the claim period has ended
+    pub market: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -795,6 +818,7 @@ pub struct LpPermitSet<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct PoolDeposit<'info> {
     #[account(mut)] pub lp: Signer<'info>,
@@ -808,6 +832,7 @@ pub struct PoolDeposit<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct PoolWithdraw<'info> {
     #[account(mut)] pub lp: Signer<'info>,
@@ -819,6 +844,7 @@ pub struct PoolWithdraw<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct PoolFundMarket<'info> {
     #[account(mut, constraint = keeper.key() == config.keeper || keeper.key() == config.admin @ WickError::Unauthorized)] pub keeper: Signer<'info>,
@@ -832,6 +858,7 @@ pub struct PoolFundMarket<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct PoolRelease<'info> {
     #[account(seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
@@ -842,12 +869,20 @@ pub struct PoolRelease<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct PoolCloseFunding<'info> {
     #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
     pub market: AccountLoader<'info, Market>,
     #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub market_vault: Account<'info, TokenAccount>,
     #[account(mut, seeds = [b"funding", market.key().as_ref()], bump = funding.bump)] pub funding: Account<'info, Funding>,
+}
+
+#[derive(Accounts)]
+pub struct CloseKernel<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, close = admin)] pub kernel: AccountLoader<'info, Kernel>,
 }
 
 #[derive(Accounts)]

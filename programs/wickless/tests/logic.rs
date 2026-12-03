@@ -515,3 +515,48 @@ fn an_lp_keeps_a_proportional_cost_basis_after_a_partial_withdrawal() {
     assert_eq!(basis_after_withdraw(1_001, 500, 1_000), 501, "rounds in the LP's favour for the next deposit ceiling");
     assert_eq!(basis_after_withdraw(0, 0, 0), 0);
 }
+
+// ------------------------------------------------------------------ volatility updated by the move so far
+
+#[test]
+fn the_move_so_far_only_ever_raises_volatility() {
+    let sigma = 50_000_000_000u64;          // 5%
+    // no move, or a move smaller than the forecast expected by now: unchanged
+    assert_eq!(effective_sigma(sigma, 0, 500_000_000_000), sigma);
+    let expected_by_now = 500_000_000_000u128 * (sigma as u128 * sigma as u128 / SC as u128) / SC as u128;
+    assert_eq!(effective_sigma(sigma, expected_by_now, 500_000_000_000), sigma, "exactly the expected variance adds nothing");
+    // known value: sigma 5%, half the epoch gone, a 10% move: v = 0.0025 + (0.01 - 0.00125) / 2 = 0.006875
+    let got = effective_sigma(sigma, 10_000_000_000, 500_000_000_000) as f64 / 1e12;
+    assert!((got - 0.006875f64.sqrt()).abs() < 1e-6, "got {got}");
+    // right at the open the whole squared move counts half: v = sigma^2 + D^2 / 2
+    let got = effective_sigma(sigma, 10_000_000_000, 0) as f64 / 1e12;
+    assert!((got - (0.0025f64 + 0.005).sqrt()).abs() < 1e-6, "got {got}");
+}
+
+#[test]
+fn volatility_rises_with_the_move_and_never_falls_below_the_forecast() {
+    let sigma = 30_000_000_000u64;
+    let mut last = sigma;
+    for step in 0..200u128 {
+        let d2 = step * step * 50_000_000;                    // a growing squared move
+        for e in [0u128, 100_000_000_000, 400_000_000_000, 750_000_000_000] {
+            let v = effective_sigma(sigma, d2, e);
+            assert!(v >= sigma, "fell below the forecast");
+            if e == 400_000_000_000 { assert!(v >= last, "not monotone in the move"); last = v; }
+        }
+    }
+}
+
+#[test]
+fn the_integer_move_matches_a_logarithm_for_ordinary_moves() {
+    for pct in [-30i64, -20, -10, -5, -1, 0, 1, 5, 10, 20, 30] {
+        let reference = 100_000_000_000_000u64;               // 100.0 scaled 1e12
+        let spot = (reference as i128 + reference as i128 * pct as i128 / 100) as u64;
+        let want = ((spot as f64 / reference as f64).ln()).powi(2);
+        let got = displacement_sq(spot, reference) as f64 / 1e12;
+        let tol = if pct.abs() <= 10 { 0.003 } else { 0.03 };   // a 30% drop is understated by about 2%, which errs toward the forecast
+        assert!(pct == 0 || ((got - want) / want).abs() < tol, "{pct}%: got {got} want {want}");
+        assert!(pct != 0 || got == 0.0);
+    }
+    assert_eq!(displacement_sq(0, 0), 0, "no divide by zero");
+}

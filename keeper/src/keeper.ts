@@ -19,6 +19,8 @@ const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster
 
 /** Actions taken since this process started (a tick stops when a pass takes none). */
 export let actionCount = 0;
+/** Things a run could not do that need a person (a tick reports them as problems). */
+export const warnings: string[] = [];
 /** Whether the keeper key is the admin: only the admin may sweep and close markets, everything else the keeper does is open to any key. */
 let isAdmin = true;
 function record(action: string, market: string, sig: string, extra: object = {}) {
@@ -124,7 +126,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     if (live) continue;
     const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
     const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);
-    const sigma = Math.min(Math.max(await forecastSigma(asset, dur / 3600), Number(toBig(e.sigmaMin)) / 1e12), Number(toBig(e.sigmaMax)) / 1e12);
+    const forecast = await forecastSigma(asset, dur / 3600); const lo = Number(toBig(e.sigmaMin)) / 1e12, hi = Number(toBig(e.sigmaMax)) / 1e12;
+    // never clamp: a forecast above the band would be priced too low, below it too high. Skip the market and say so; the admin refreshes the band (src/bounds.ts).
+    if (forecast < lo || forecast > hi) { const msg = `${asset} epoch ${idx}: the volatility forecast ${(forecast * 100).toFixed(2)}% is outside the on-chain band ${(lo * 100).toFixed(2)}%..${(hi * 100).toFixed(2)}%; no market opened (admin: run bounds.ts)`; log(msg); if (!warnings.includes(msg)) warnings.push(msg); continue; }
+    const sigma = forecast;
     const cfg = await c.program.account.config.fetch(P.config);   // read fresh: an earlier create in this pass has taken the previous id
     const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);

@@ -9,6 +9,17 @@ const DMAX = 8n, TABLE_N = 2048n;
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 export function isqrt(n: bigint): bigint { if (n === 0n) return 0n; let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = (x + n / x) / 2n; } return x; }
 
+/** ln(spot / reference) squared, scaled SC, from ln(S / R) ~ 2 (S - R) / (S + R): the program's integer formula. */
+export function displacementSq(spot: bigint, reference: bigint): bigint {
+  if (spot + reference <= 0n) return 0n;
+  const d = (2n * (spot - reference) * SC) / (spot + reference);
+  return (d * d) / SC;
+}
+/** The volatility to price with after part of the epoch has passed: v = sigma^2 + max(0, (D^2 - e sigma^2) / 2). Only ever raises sigma. Same as the program. */
+export function effectiveSigma(sigma: bigint, d2: bigint, elapsedSc: bigint): bigint {
+  const var0 = (sigma * sigma) / SC; const accrued = (elapsedSc * var0) / SC; const add = d2 > accrued ? (d2 - accrued) / 2n : 0n;
+  return isqrt((var0 + add) * SC);
+}
 export function loss(t: bigint[], d: bigint): bigint {
   const dm = DMAX * SC;
   if (d <= -dm) return t[0];
@@ -69,7 +80,8 @@ export function quoteSpec(m: MarketState, cfg: FeeConfig, spot: bigint, now: big
   if (now < m.openTs || now > m.expiryTs) return fail("NotOpen");
   const remSc = ((m.expiryTs - now) * SC) / (m.expiryTs - m.openTs);
   const sqrtSc = isqrt(remSc * SC);
-  const sPrice = (((spot * m.sigma) / SC) * sqrtSc) / SC;
+  const sigmaEff = effectiveSigma(m.sigma, displacementSq(spot, m.refPrice), ((now - m.openTs) * SC) / (m.expiryTs - m.openTs));
+  const sPrice = (((spot * sigmaEff) / SC) * sqrtSc) / SC;
   if (sPrice <= 0n) return fail("BadParams");
   const t = m.table;
   const pLong = spec.kind === "range" ? rangePrice(t, spot, sPrice, nodePrice(m.gridLo, m.gridHi, spec.ia), nodePrice(m.gridLo, m.gridHi, spec.ib)) : shapePrice(t, spot, sPrice, m.gridLo, m.gridHi, spec.g);

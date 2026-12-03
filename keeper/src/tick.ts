@@ -55,7 +55,7 @@ async function main() {
   const waiting = open.filter((m) => t >= Number(m.account.expiryTs));                       // expired, not settled or voided yet
   const stuck = waiting.filter((m) => t >= Number(m.account.expiryTs) + Number(m.account.voidGraceSecs) * 2);   // long past the point anyone could void it
   const pool: any = await c.program.account.pool.fetchNullable(P.pool);
-  const problems: string[] = [];
+  const problems: string[] = [...keeper.warnings];
   if (sol < MIN_SOL) problems.push(`keeper balance ${sol.toFixed(3)} SOL is below ${MIN_SOL}`);
   for (const m of stuck) problems.push(`market ${common.toBig(m.account.id)} expired ${Math.round((t - Number(m.account.expiryTs)) / 60)} min ago and is still open`);
   if (!cfg.keeper.equals(c.kp.publicKey) && !cfg.admin.equals(c.kp.publicKey)) problems.push("this key is neither the keeper nor the admin: it can settle but not open or fund markets");
