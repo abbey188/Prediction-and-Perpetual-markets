@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "NODE_USE_ENV_PROXY=1 tsx src/setup.ts",
-    "run": "NODE_USE_ENV_PROXY=1 tsx src/keeper.ts"
+    "setup": "tsx src/setup.ts",
+    "run": "tsx src/keeper.ts",
+    "tick": "tsx src/tick.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.0",

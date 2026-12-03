@@ -6,6 +6,7 @@
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { appendFileSync, mkdirSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { Ctx, SC, FEEDS, bn, forecastSigma, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
 
 const SEED_USDC = BigInt(process.env.SEED_USDC ?? "3000");
@@ -16,7 +17,12 @@ const LOG_FILE = new URL("../state/actions.jsonl", import.meta.url).pathname;
 const hex = (b: number[]) => Buffer.from(b).toString("hex");
 const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
 
+/** Actions taken since this process started (a tick stops when a pass takes none). */
+export let actionCount = 0;
+/** Whether the keeper key is the admin: only the admin may sweep and close markets, everything else the keeper does is open to any key. */
+let isAdmin = true;
 function record(action: string, market: string, sig: string, extra: object = {}) {
+  actionCount++;
   mkdirSync(new URL("../state/", import.meta.url).pathname, { recursive: true });
   appendFileSync(LOG_FILE, JSON.stringify({ t: now(), action, market, sig, ...extra }) + "\n"); log(action.padEnd(16), market.slice(0, 8), explorer(sig));
 }
@@ -96,11 +102,11 @@ async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<
     } else if (t >= expiry + Number(m.claimDeadlineSecs)) {
       const bal = Number((await c.connection.getTokenAccountBalance(vault).catch(() => ({ value: { amount: "0" } }))).value.amount);
       if (bal > 0) { const sig = await c.program.methods.poolRelease().accountsPartial(rel).rpc(); record("pool_release", key.toBase58(), sig, { dust: bal }); }
-      const sig = await c.program.methods.closeMarket().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("close_market", key.toBase58(), sig);
+      if (isAdmin) { const sig = await c.program.methods.closeMarket().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("close_market", key.toBase58(), sig); }
     }
     return;
   }
-  if (t >= expiry + Number(m.claimDeadlineSecs)) {
+  if (isAdmin && t >= expiry + Number(m.claimDeadlineSecs)) {
     const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey); const vault = P.vault(key);
     const bal = Number((await c.connection.getTokenAccountBalance(vault).catch(() => ({ value: { amount: "0" } }))).value.amount);
     if (bal > 0) { const sig = await c.program.methods.sweepSurplus().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, adminUsdc: ata, funding: fundingKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("sweep_surplus", key.toBase58(), sig); }
@@ -145,8 +151,9 @@ async function keepPricesFresh(c: Ctx, markets: any[]) {
   try { const sig = await withPrices(c, [...feeds], "push", async () => []); record("push_price", [...feeds].length + " feeds", sig); } catch (e: any) { log("price push failed:", String(e?.message ?? e).slice(0, 200)); }
 }
 
-async function pass(c: Ctx) {
+export async function pass(c: Ctx) {
   const P = pdas(c.programId); const dep = readDeployment();
+  isAdmin = (await c.program.account.config.fetch(P.config)).admin.equals(c.kp.publicKey);
   const markets = await c.program.account.market.all();
   for (const mk of markets) { try { await handleMarket(c, P, dep, mk); } catch (e: any) { log("market", mk.publicKey.toBase58().slice(0, 8), "error:", String(e?.message ?? e).slice(0, 200)); } }
   try { await keepPricesFresh(c, markets); } catch (e: any) { log("price refresh error:", String(e?.message ?? e).slice(0, 160)); }
@@ -160,4 +167,5 @@ async function main() {
     if (process.env.ONCE) break; await sleep(6000);
   }
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+// run as a loop when started directly; `tick.ts` imports pass() and runs it a bounded number of times
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e); process.exit(1); });
