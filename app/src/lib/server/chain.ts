@@ -3,7 +3,8 @@ import * as anchor from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import idl from "@/lib/wickless.idl.json";
 
-export const rpcUrl = () => process.env.RPC_URL ?? process.env.HELIUS_RPC_URL ?? "https://api.devnet.solana.com";
+import { failoverFetch, rpcUrl } from "@/lib/server/rpc";
+export { rpcUrl };
 export const PROGRAM_ID = new PublicKey((idl as { address: string }).address);
 export const sym = (s: string): number[] => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
 export const hex = (b: number[]) => Buffer.from(b).toString("hex");
@@ -15,13 +16,14 @@ export const P = {
   asset: (s: string) => pda([Buffer.from("asset"), Buffer.from(sym(s))]),
   vault: (market: PublicKey) => pda([Buffer.from("vault"), market.toBuffer()]),
   market: (id: bigint | number) => pda([Buffer.from("market"), u64(id)]),
+  pool: () => pda([Buffer.from("pool")]),
 };
 
 let cached: { program: any; connection: Connection } | null = null;
 /** A read-only Anchor program on the server's RPC. */
 export function serverProgram() {
   if (cached) return cached;
-  const connection = new Connection(rpcUrl(), "confirmed");
+  const connection = new Connection(rpcUrl(), { commitment: "confirmed", fetch: failoverFetch });
   const kp = Keypair.generate(); // never signs anything: reads only
   const wallet = { publicKey: kp.publicKey, signTransaction: async (t: any) => t, signAllTransactions: async (t: any[]) => t };
   const provider = new anchor.AnchorProvider(connection, wallet as any, { commitment: "confirmed" });
