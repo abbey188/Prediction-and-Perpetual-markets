@@ -6,7 +6,7 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createTransferInstructio
 import { Transaction } from "@solana/web3.js";
 import BN from "bn.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
-import { PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
+import { PROGRAM_DATA, PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, testAdmin, u64le } from "./util.js";
 import { FEEDS } from "./feeds.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
@@ -38,7 +38,7 @@ function randomShape(): number[] {
 
 async function main() {
   const conn = new Connection(RPC, "confirmed");
-  const admin = Keypair.generate(), users = Array.from({ length: USERS }, () => Keypair.generate());
+  const admin = testAdmin(), users = Array.from({ length: USERS }, () => Keypair.generate());
   for (const k of [admin, ...users]) await fund(conn, k, 10);
   const program = loadProgram(conn, admin); const asUser = (k: Keypair) => loadProgram(conn, k);
   const config = pda([Buffer.from("config")]), usdc = pda([Buffer.from("usdc")]), mintAuth = pda([Buffer.from("mint_auth")]);
@@ -48,7 +48,7 @@ async function main() {
   sh(`fuzz seed ${SEED}: ${MARKETS} markets, ${USERS} users, entry window ${ENTRY_SECS}s`);
 
   // ---- setup: protocol, test money, table, asset
-  await program.methods.initialize(admin.publicKey, 150, 300, 3600, 50, 60, 3600).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc();
+  await program.methods.initialize(admin.publicKey, 150, 300, 3600, 50, 60, 3600).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: PROGRAM_ID, programData: PROGRAM_DATA }).signers([admin]).rpc();
   for (const k of [admin, ...users]) await asUser(k).methods.faucet().accountsPartial({ user: k.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, userUsdc: ata(k), faucetState: pda([Buffer.from("faucet"), k.publicKey.toBuffer()]), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
   await program.methods.adminMint(new BN(500_000_000_000)).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
   for (const u of users) await program.provider.sendAndConfirm!(new Transaction().add(createTransferInstruction(ata(admin), ata(u), admin.publicKey, 20_000_000_000)), [admin]);
@@ -69,7 +69,7 @@ async function main() {
   const mk: { id: number; pk: PublicKey; v: PublicKey; seed: bigint; premiums: bigint; claimed: bigint; open: boolean }[] = [];
   for (let i = 0; i < MARKETS; i++) {
     const sigma = Math.round((0.01 + rnd() * 0.07) * 1e12);
-    await program.methods.createMarket(0, new BN(sigma)).accountsPartial({ authority: admin.publicKey, config, asset: assetPda, kernel: K.publicKey, market: marketPda(i), vault: vaultPda(marketPda(i)), usdcMint: usdc, priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc();
+    await program.methods.createMarket(0, new BN(sigma)).accountsPartial({ authority: admin.publicKey, config, asset: assetPda, kernel: K.publicKey, market: marketPda(i), vault: vaultPda(marketPda(i)), usdcMint: usdc, priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: PROGRAM_ID, programData: PROGRAM_DATA }).signers([admin]).rpc();
     const seed = BigInt(Math.round(30 + rnd() * 400)) * 1_000_000n;
     await program.methods.seedVault(new BN(seed.toString())).accountsPartial({ admin: admin.publicKey, config, market: marketPda(i), vault: vaultPda(marketPda(i)), adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
     mk.push({ id: i, pk: marketPda(i), v: vaultPda(marketPda(i)), seed, premiums: 0n, claimed: 0n, open: true });

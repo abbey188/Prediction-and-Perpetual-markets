@@ -33,6 +33,8 @@ pub mod wickless {
 
     pub fn initialize(ctx: Context<Initialize>, keeper: Pubkey, base_fee_bps: u16, surcharge_max_bps: u16,
                       max_age_secs: u32, max_conf_bps: u32, void_grace_secs: u32, claim_deadline_secs: u32) -> Result<()> {
+        // Only the program's upgrade authority may initialise it, so nobody can front-run the deployer and become admin.
+        require!(ctx.accounts.program_data.upgrade_authority_address == Some(ctx.accounts.admin.key()), WickError::Unauthorized);
         require!(base_fee_bps <= 1000 && surcharge_max_bps <= 1000 && max_age_secs >= 5 && max_age_secs <= 3600
             && max_conf_bps >= 1 && max_conf_bps <= 500 && void_grace_secs >= 30 && claim_deadline_secs >= 60, WickError::BadParams);
         let c = &mut ctx.accounts.config;
@@ -52,6 +54,12 @@ pub mod wickless {
     }
 
     pub fn set_paused(ctx: Context<AdminOnly>, paused: bool) -> Result<()> { ctx.accounts.config.paused = paused; Ok(()) }
+
+    /// Replace the keeper key (admin only). The keeper can only open markets inside the epoch's volatility bounds and call the open cranks, so it can be a hot key.
+    pub fn set_keeper(ctx: Context<AdminOnly>, keeper: Pubkey) -> Result<()> { ctx.accounts.config.keeper = keeper; Ok(()) }
+
+    /// Hand the admin role to another key. Both the current and the new admin must sign, so the role cannot be sent to a key nobody controls.
+    pub fn transfer_admin(ctx: Context<TransferAdmin>) -> Result<()> { ctx.accounts.config.admin = ctx.accounts.new_admin.key(); Ok(()) }
 
     /// Devnet only: mint test USDC to the caller, once per cooldown.
     pub fn faucet(ctx: Context<Faucet>) -> Result<()> {
@@ -160,6 +168,10 @@ pub mod wickless {
                 && e.settle_window_secs >= 10 * e.n_slots as u32 && e.settle_window_secs <= e.duration_secs
                 && e.long_adj_bps >= -200 && e.long_adj_bps <= 1000 && e.short_adj_bps >= -200 && e.short_adj_bps <= 1000
                 && e.sigma_min > 0 && e.sigma_min <= e.sigma_max && (e.sigma_max as i128) < SC / 2 && e.smax > 0, WickError::BadParams);
+            // entries must close before the first settlement slot opens, or a trader could act on prices already in the average
+            // (skipped in local-validator regression builds, whose epochs are minutes long and overlap on purpose)
+            #[cfg(not(feature = "relaxed-slots"))]
+            require!(e.entry_secs as u64 + e.settle_window_secs as u64 <= e.duration_secs as u64, WickError::BadParams);
         }
         let a = &mut ctx.accounts.asset;
         a.symbol = symbol; a.kind = kind; a.bump = ctx.bumps.asset; a.feed_id_a = feed_id_a; a.feed_id_b = feed_id_b; a.epochs = epochs;
@@ -478,11 +490,20 @@ pub struct Initialize<'info> {
     #[account(seeds = [b"mint_auth"], bump)] pub mint_authority: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
+    pub program: Program<'info, crate::program::Wickless>,
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()))] pub program_data: Account<'info, ProgramData>,
 }
 
 #[derive(Accounts)]
 pub struct AdminOnly<'info> {
     #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+}
+
+#[derive(Accounts)]
+pub struct TransferAdmin<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    pub new_admin: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
 }
 

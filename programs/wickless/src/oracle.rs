@@ -74,5 +74,6 @@ pub fn ratio(a: &PriceRead, b: &PriceRead, max_skew: i64) -> Result<PriceRead> {
     let _ = max_skew;
     let p = (a.price as u128) * 1_000_000_000_000u128 / (b.price as u128);
     let c = (a.conf as u128 * 1_000_000_000_000u128 / b.price as u128) + (p * b.conf as u128 / b.price as u128);
-    Ok(PriceRead { price: p as u64, conf: c as u64, publish_time: a.publish_time.min(b.publish_time) })
+    // a ratio that does not fit is refused, never truncated
+    Ok(PriceRead { price: u64::try_from(p).map_err(|_| WickError::BadOracle)?, conf: u64::try_from(c).map_err(|_| WickError::BadOracle)?, publish_time: a.publish_time.min(b.publish_time) })
 }

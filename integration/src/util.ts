@@ -1,6 +1,6 @@
 import * as anchor from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
@@ -42,3 +42,12 @@ export function expectEq(name: string, got: unknown, want: unknown) { check(name
 export function summary() { console.log(`\n${passed} passed, ${failed} failed`); return failed === 0; }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const sh = (s: string) => console.log("\n" + s);
+
+/** The program-data account of an upgradeable program: initialize checks the admin is its upgrade authority. */
+export const PROGRAM_DATA = PublicKey.findProgramAddressSync([PROGRAM_ID.toBytes()], new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"))[0];
+/** The admin key the local validator was started with as upgrade authority (see start-validator.sh). */
+export function testAdmin(): Keypair {
+  const p = process.env.TEST_ADMIN_KEYPAIR ?? "/tmp/wk-test-admin.json";
+  if (!existsSync(p)) writeFileSync(p, JSON.stringify(Array.from(Keypair.generate().secretKey)));
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(p, "utf8"))));
+}

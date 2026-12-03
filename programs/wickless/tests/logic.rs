@@ -420,3 +420,14 @@ fn float_table(prior: &[u64; BINS], bins: &[u64; BINS], anchor: f64) -> Vec<f64>
     assert_eq!(outcome_bin(SC), 144); assert_eq!(outcome_bin(0), 128); assert_eq!(outcome_bin(-SC), 112);
     assert_eq!(outcome_bin(100 * SC), BINS - 1); assert_eq!(outcome_bin(-100 * SC), 0);     // far tails land in the end bins
 }
+#[test] fn a_ratio_that_does_not_fit_is_refused_not_truncated() {
+    use wickless::oracle::PriceRead;
+    // a very large price over a very small one: 1.8e19 / 1 scaled by 1e12 overflows a u64
+    let big = PriceRead { price: u64::MAX, conf: 0, publish_time: 1_000 };
+    let tiny = PriceRead { price: 1, conf: 0, publish_time: 1_000 };
+    assert!(ratio(&big, &tiny, 5).is_err(), "an overflowing ratio is an error");
+    // a realistic extreme (BTC over DOGE) still fits
+    let btc = PriceRead { price: 59_254 * SC as u64, conf: 0, publish_time: 1_000 };
+    let doge = PriceRead { price: SC as u64 / 17, conf: 0, publish_time: 1_000 };
+    assert!(ratio(&btc, &doge, 5).is_ok());
+}

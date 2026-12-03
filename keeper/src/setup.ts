@@ -39,7 +39,7 @@ async function main() {
   // 1. initialise
   if (!(await connection.getAccountInfo(P.config))) {
     const sig = await retry(() => program.methods.initialize(kp.publicKey, 150, 300, 90, 50, 1800, 604800)
-      .accountsPartial({ admin: kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).rpc());
+      .accountsPartial({ admin: kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: c.programId, programData: PublicKey.findProgramAddressSync([c.programId.toBytes()], new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"))[0] }).rpc());
     log("initialised", sig);
   } else log("already initialised");
 

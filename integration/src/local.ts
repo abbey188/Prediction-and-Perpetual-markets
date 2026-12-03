@@ -9,7 +9,7 @@ import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { standardisedOutcome, outcomeBin, updateBins, rebuildTable } from "../../app/src/lib/engine/calibrator.js";
 import { readFileSync } from "node:fs";
 import { quote as tsQuote, quoteShape as tsQuoteShape } from "../../app/src/lib/engine/quote.js";
-import { PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, u64le } from "./util.js";
+import { PROGRAM_DATA, PROGRAM_ID, SC, check, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, testAdmin, u64le } from "./util.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
 // real sponsored price accounts cloned from devnet by the validator command
@@ -45,7 +45,7 @@ async function cuOf(conn: Connection, name: string, sig: string) {
 }
 async function main() {
   const conn = new Connection(RPC, "confirmed");
-  const admin = Keypair.generate(), alice = Keypair.generate(), bob = Keypair.generate();
+  const admin = testAdmin(), alice = Keypair.generate(), bob = Keypair.generate();
   for (const k of [admin, alice, bob]) await fund(conn, k, 20);
   const program = loadProgram(conn, admin);
   const asUser = (k: Keypair) => loadProgram(conn, k);
@@ -55,10 +55,11 @@ async function main() {
   const balOrZero = async (a: PublicKey) => { try { return await bal(a); } catch { return 0n; } };
 
   sh("1. initialize and faucet");
-  await program.methods.initialize(admin.publicKey, 150, 300, 3600, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc();
+  check("initialize by anyone but the upgrade authority is refused", (await errName(asUser(alice).methods.initialize(alice.publicKey, 150, 300, 3600, 50, 60, 150).accountsPartial({ admin: alice.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: PROGRAM_ID, programData: PROGRAM_DATA }).signers([alice]).rpc())) === "Unauthorized");
+  await program.methods.initialize(admin.publicKey, 150, 300, 3600, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: PROGRAM_ID, programData: PROGRAM_DATA }).signers([admin]).rpc();
   let cfg: any = await (program.account as any).config.fetch(config);
   expectEq("config admin", cfg.admin.toBase58(), admin.publicKey.toBase58()); expectEq("base fee bps", cfg.baseFeeBps, 150); expectEq("next market id", cfg.nextMarketId.toString(), "0");
-  check("a second initialize is refused", (await errName(program.methods.initialize(admin.publicKey, 1, 1, 900, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([admin]).rpc())) !== null);
+  check("a second initialize is refused", (await errName(program.methods.initialize(admin.publicKey, 1, 1, 900, 50, 60, 150).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId, program: PROGRAM_ID, programData: PROGRAM_DATA }).signers([admin]).rpc())) !== null);
   const faucet = async (k: Keypair) => asUser(k).methods.faucet().accountsPartial({ user: k.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, userUsdc: ata(k), faucetState: pda([Buffer.from("faucet"), k.publicKey.toBuffer()]), tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
   for (const k of [admin, alice, bob]) await faucet(k);
   expectEq("alice has 1,000 test USDC", await bal(ata(alice)), 1_000_000_000n);
@@ -509,6 +510,20 @@ async function main() {
   expectEq("every micro-USDC accounted for", total, minted);
   sh("11. compute units from transaction metadata (real runtime, Anchor, token transfers)");
   for (const [k, v] of Object.entries(cuLog)) { console.log(`  ${k.padEnd(24)} ${v.join(", ")} CU`); { const lim = k.startsWith("rebuild_kernel") ? 1_400_000 : 200_000; check(`${k} under ${lim === 200_000 ? "the 200,000 default" : "the 1,400,000 maximum (needs a raised limit)"}`, v.every((x) => x > 0 && x < lim)); } }
+  sh("N. key rotation: the keeper is replaceable, the admin role moves only to a key that signs");
+  { const newKeeper = Keypair.generate(), newAdmin = Keypair.generate(); await fund(conn, newAdmin, 2);
+    expectEq("only the admin can replace the keeper", await errName(asUser(bob).methods.setKeeper(newKeeper.publicKey).accountsPartial({ admin: bob.publicKey, config }).signers([bob]).rpc()), "Unauthorized");
+    await program.methods.setKeeper(newKeeper.publicKey).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
+    let c2: any = await (program.account as any).config.fetch(config); expectEq("the keeper was replaced", c2.keeper.toBase58(), newKeeper.publicKey.toBase58());
+    expectEq("only the admin can hand over the admin role", await errName(asUser(bob).methods.transferAdmin().accountsPartial({ admin: bob.publicKey, newAdmin: newAdmin.publicKey, config }).signers([bob, newAdmin]).rpc()), "Unauthorized");
+    check("the admin role cannot move without the new admin's signature", (await errName(program.methods.transferAdmin().accountsPartial({ admin: admin.publicKey, newAdmin: newAdmin.publicKey, config }).signers([admin]).rpc())) !== null);
+    await program.methods.transferAdmin().accountsPartial({ admin: admin.publicKey, newAdmin: newAdmin.publicKey, config }).signers([admin, newAdmin]).rpc();
+    c2 = await (program.account as any).config.fetch(config); expectEq("the admin role moved", c2.admin.toBase58(), newAdmin.publicKey.toBase58());
+    expectEq("the old admin is locked out", await errName(program.methods.setFees(150, 300, 0).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc()), "Unauthorized");
+    await asUser(newAdmin).methods.transferAdmin().accountsPartial({ admin: newAdmin.publicKey, newAdmin: admin.publicKey, config }).signers([newAdmin, admin]).rpc();
+    await program.methods.setKeeper(admin.publicKey).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
+    c2 = await (program.account as any).config.fetch(config); expectEq("roles restored", c2.admin.toBase58() + c2.keeper.toBase58(), admin.publicKey.toBase58() + admin.publicKey.toBase58()); }
+
   process.exit(summary() ? 0 : 1);
 }
 main().catch((e) => { console.error(e); process.exit(2); });
