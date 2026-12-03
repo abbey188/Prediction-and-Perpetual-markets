@@ -155,6 +155,9 @@ async function pass(c: Ctx) {
 
 async function main() {
   const c = setup(); log("keeper", c.kp.publicKey.toBase58(), "running", KEEP.join(","), "vault seed", SEED_USDC.toString(), "USDC");
-  for (;;) { await pass(c); if (process.env.ONCE) break; await sleep(6000); }
+  for (;;) {
+    try { await pass(c); } catch (e: any) { if (process.env.ONCE) throw e; log("pass failed, retrying:", String(e?.message ?? e).slice(0, 160)); await sleep(15000); }   // a network blip must not stop the keeper
+    if (process.env.ONCE) break; await sleep(6000);
+  }
 }
 main().catch((e) => { console.error(e); process.exit(1); });
