@@ -17,8 +17,10 @@ Everything here is read from the program's code (`programs/wickless/src/lib.rs`)
 | Set fees (admin) | Base fee, utilisation surcharge, inventory charge | Base and surcharge at most 10%, inventory strength at most 50%; new positions only |
 | Define or change an asset (admin) | Feeds, epochs, tables, limits for markets created afterwards | Does not affect existing markets |
 | Pause (admin) | Stops new markets and new positions | Claims and settlement continue |
-| Seed a vault (admin) | Adds funds to a market vault | Only adds |
-| Sweep (admin) | Takes the vault's surplus after settlement | Before the claim deadline, only what exceeds the amount still owed; after the deadline (7 days after expiry) the whole vault |
+| Seed a vault (admin) | Adds funds to a market vault | Only adds; refused on a pool market |
+| Sweep (admin) | Takes the vault's surplus after settlement | Refused on a pool market (the pool takes its surplus back instead). Before the claim deadline, only what exceeds the amount still owed; after the deadline (7 days after expiry) the whole vault |
+| Run the treasury pool (admin) | Create it, set limits, pause, allow or switch off a wallet | Cannot move pool USDC, mint or burn shares, or stop a withdrawal while nothing is deployed. See `docs/TREASURY-POOL.md` |
+| Fund a market from the pool (keeper or admin) | Moves pool USDC into one market vault | Within the per-market and total limits; only to a market vault; the market must be open and start empty |
 | Close a market (admin) | Returns rent | Only when the vault is empty |
 | Upload and finalise tables, run the calibrator (admin) | Creates pricing tables | A rebuilt table is validated by the program and only new markets can use it |
 

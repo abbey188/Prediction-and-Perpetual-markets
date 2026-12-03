@@ -7,11 +7,14 @@ use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 pub mod errors;
 pub mod math;
 pub mod oracle;
+pub mod pool;
 pub mod state;
 
 use errors::WickError;
 use math::*;
 use state::*;
+
+fn pool_seeds<'a>(bump: &'a [u8; 1]) -> [&'a [u8]; 2] { [b"pool", bump] }
 
 declare_id!("EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu");
 
@@ -232,6 +235,7 @@ pub mod wickless {
 
     /// Put test USDC into a market's vault so it can take positions (admin only).
     pub fn seed_vault(ctx: Context<SeedVault>, amount: u64) -> Result<()> {
+        require!(ctx.accounts.funding.data_is_empty(), WickError::PoolFunded);
         token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
             from: ctx.accounts.admin_usdc.to_account_info(), to: ctx.accounts.vault.to_account_info(), authority: ctx.accounts.admin.to_account_info() }), amount)
     }
@@ -340,11 +344,12 @@ pub mod wickless {
     /// After settlement or a void the admin may take whatever the vault holds above the amounts still owed to claimants.
     /// Once the claim period has ended, the admin may take the whole vault.
     pub fn sweep_surplus(ctx: Context<Sweep>) -> Result<()> {
+        require!(ctx.accounts.funding.data_is_empty(), WickError::PoolFunded);
         let now = Clock::get()?.unix_timestamp;
         let m = ctx.accounts.market.load()?;
         require!(m.state == STATE_SETTLED || m.state == STATE_VOID, WickError::NotSettled);
         let unclaimed = if m.state == STATE_SETTLED { m.owed.saturating_sub(m.claimed_total) } else { m.premium_total.saturating_sub(m.refunded_total) };
-        let amount = if now >= m.expiry_ts + m.claim_deadline_secs as i64 { ctx.accounts.vault.amount } else { ctx.accounts.vault.amount.saturating_sub(unclaimed) };
+        let amount = pool::releasable(ctx.accounts.vault.amount, unclaimed, now >= m.expiry_ts + m.claim_deadline_secs as i64);
         let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
         drop(m);
         if amount > 0 {
@@ -368,6 +373,140 @@ pub mod wickless {
         };
         emit!(Solvency { market: ctx.accounts.market.key(), state: m.state, held, required });
         require!(held >= required, WickError::Insolvent);
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ treasury pool (curated, allowlisted liquidity providers)
+
+    /// Create the pool and its USDC account. One pool per program.
+    pub fn pool_init(ctx: Context<PoolInit>, max_market_bps: u16, max_deployed_bps: u16, min_deposit: u64) -> Result<()> {
+        require!(max_market_bps > 0 && max_market_bps <= max_deployed_bps && max_deployed_bps <= 10_000 && min_deposit > 0, WickError::BadParams);
+        let p = &mut ctx.accounts.pool;
+        p.total_shares = 0; p.deployed = 0; p.realised_pnl = 0; p.fundings_closed = 0; p.paused = false;
+        p.min_deposit = min_deposit; p.max_market_bps = max_market_bps; p.max_deployed_bps = max_deployed_bps;
+        p.bump = ctx.bumps.pool; p.vault_bump = ctx.bumps.pool_vault;
+        Ok(())
+    }
+
+    /// Change the limits (they apply to future fundings) or pause deposits and fundings.
+    pub fn pool_set_params(ctx: Context<PoolParams>, max_market_bps: u16, max_deployed_bps: u16, min_deposit: u64, paused: bool) -> Result<()> {
+        require!(max_market_bps > 0 && max_market_bps <= max_deployed_bps && max_deployed_bps <= 10_000 && min_deposit > 0, WickError::BadParams);
+        let p = &mut ctx.accounts.pool;
+        p.max_market_bps = max_market_bps; p.max_deployed_bps = max_deployed_bps; p.min_deposit = min_deposit; p.paused = paused;
+        Ok(())
+    }
+
+    /// Allow a wallet to provide liquidity up to a ceiling, or switch it off. A wallet switched off can still withdraw.
+    pub fn lp_permit_set(ctx: Context<LpPermitSet>, wallet: Pubkey, active: bool, max_deposit: u64) -> Result<()> {
+        let permit = &mut ctx.accounts.permit;
+        permit.wallet = wallet; permit.active = active; permit.max_deposit = max_deposit; permit.bump = ctx.bumps.permit;
+        Ok(())
+    }
+
+    /// Put USDC into the pool for shares at the current net asset value. Only while nothing is deployed, and only for allowlisted wallets.
+    pub fn pool_deposit(ctx: Context<PoolDeposit>, amount: u64) -> Result<()> {
+        require!(!ctx.accounts.pool.paused && !ctx.accounts.config.paused, WickError::PoolPaused);
+        require!(ctx.accounts.permit.active, WickError::NotPermitted);
+        require!(ctx.accounts.pool.deployed == 0, WickError::PoolLocked);
+        require!(amount >= ctx.accounts.pool.min_deposit, WickError::BelowMinimum);
+        let nav = ctx.accounts.pool_vault.amount;
+        let shares = pool::shares_for_deposit(amount, ctx.accounts.pool.total_shares, nav).ok_or(WickError::BelowMinimum)?;
+        let lp = &mut ctx.accounts.lp_position;
+        if lp.wallet == Pubkey::default() { lp.wallet = ctx.accounts.lp.key(); lp.bump = ctx.bumps.lp_position; }
+        let basis = lp.cost_basis.checked_add(amount).ok_or(WickError::Overflow)?;
+        require!(basis <= ctx.accounts.permit.max_deposit, WickError::DepositCap);
+        lp.shares = lp.shares.checked_add(shares).ok_or(WickError::Overflow)?; lp.cost_basis = basis;
+        let pool = &mut ctx.accounts.pool;
+        pool.total_shares = pool.total_shares.checked_add(shares).ok_or(WickError::Overflow)?;
+        token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
+            from: ctx.accounts.lp_usdc.to_account_info(), to: ctx.accounts.pool_vault.to_account_info(), authority: ctx.accounts.lp.to_account_info() }), amount)?;
+        emit!(PoolDeposited { lp: ctx.accounts.lp.key(), amount, shares, nav_before: nav });
+        Ok(())
+    }
+
+    /// Burn shares for USDC at the current net asset value. Only while nothing is deployed. Never needs the allowlist, so funds cannot be trapped.
+    pub fn pool_withdraw(ctx: Context<PoolWithdraw>, shares: u64) -> Result<()> {
+        require!(ctx.accounts.pool.deployed == 0, WickError::PoolLocked);
+        require!(shares > 0 && shares <= ctx.accounts.lp_position.shares, WickError::InsufficientShares);
+        let nav = ctx.accounts.pool_vault.amount;
+        let amount = pool::value_of_shares(shares, ctx.accounts.pool.total_shares, nav).ok_or(WickError::Overflow)?;
+        let lp = &mut ctx.accounts.lp_position;
+        lp.cost_basis = pool::basis_after_withdraw(lp.cost_basis, shares, lp.shares);
+        lp.shares -= shares;
+        let pool = &mut ctx.accounts.pool;
+        pool.total_shares -= shares;
+        let bump = [pool.bump];
+        let seeds = pool_seeds(&bump);
+        token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+            from: ctx.accounts.pool_vault.to_account_info(), to: ctx.accounts.lp_usdc.to_account_info(), authority: ctx.accounts.pool.to_account_info() }, &[&seeds]), amount)?;
+        emit!(PoolWithdrawn { lp: ctx.accounts.lp.key(), shares, amount, nav_before: nav });
+        Ok(())
+    }
+
+    /// Fund an open market's vault from the pool, within the pool's limits. The keeper (or admin) chooses the market and amount; the money can only go to a market vault.
+    pub fn pool_fund_market(ctx: Context<PoolFundMarket>, amount: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(!ctx.accounts.pool.paused && !ctx.accounts.config.paused, WickError::PoolPaused);
+        { let m = ctx.accounts.market.load()?; require!(m.state == STATE_OPEN && now < m.entry_close_ts, WickError::NotOpen); }
+        let f = &mut ctx.accounts.funding;
+        if f.market == Pubkey::default() {
+            require!(ctx.accounts.market_vault.amount == 0, WickError::VaultNotFresh);
+            f.market = ctx.accounts.market.key(); f.bump = ctx.bumps.funding;
+        }
+        require!(!f.closed, WickError::AlreadyClosed);
+        let (cash, deployed) = (ctx.accounts.pool_vault.amount, ctx.accounts.pool.deployed);
+        require!(pool::funding_ok(amount, f.funded, cash, deployed, ctx.accounts.pool.max_market_bps, ctx.accounts.pool.max_deployed_bps), WickError::CapExceeded);
+        f.funded += amount;
+        let funded = f.funded;
+        let pool = &mut ctx.accounts.pool;
+        pool.deployed += amount;
+        let bump = [pool.bump];
+        let seeds = pool_seeds(&bump);
+        token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+            from: ctx.accounts.pool_vault.to_account_info(), to: ctx.accounts.market_vault.to_account_info(), authority: ctx.accounts.pool.to_account_info() }, &[&seeds]), amount)?;
+        emit!(MarketFunded { market: ctx.accounts.market.key(), amount, funded, deployed: ctx.accounts.pool.deployed });
+        Ok(())
+    }
+
+    /// Anyone, once a pool-funded market has settled or voided: move what the vault holds above the claimants' share back to the pool.
+    /// After the claim period ends it moves the whole vault.
+    pub fn pool_release(ctx: Context<PoolRelease>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let m = ctx.accounts.market.load()?;
+        require!(m.state == STATE_SETTLED || m.state == STATE_VOID, WickError::NotFinal);
+        let unclaimed = if m.state == STATE_SETTLED { m.owed.saturating_sub(m.claimed_total) } else { m.premium_total.saturating_sub(m.refunded_total) };
+        let amount = pool::releasable(ctx.accounts.market_vault.amount, unclaimed, now >= m.expiry_ts + m.claim_deadline_secs as i64);
+        let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
+        drop(m);
+        if amount > 0 {
+            let seeds = market_seeds(&id_bytes, &bump);
+            token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+                from: ctx.accounts.market_vault.to_account_info(), to: ctx.accounts.pool_vault.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]), amount)?;
+        }
+        let f = &mut ctx.accounts.funding;
+        f.returned = f.returned.checked_add(amount).ok_or(WickError::Overflow)?;
+        emit!(MarketReleased { market: ctx.accounts.market.key(), amount, returned: f.returned });
+        Ok(())
+    }
+
+    /// Anyone, once the surplus has been released: record the result and take the funding off the pool's deployed total.
+    /// What stays in the vault belongs to claimants. When nothing is deployed any more, deposits and withdrawals open.
+    pub fn pool_close_funding(ctx: Context<PoolCloseFunding>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let m = ctx.accounts.market.load()?;
+        require!(m.state == STATE_SETTLED || m.state == STATE_VOID, WickError::NotFinal);
+        let unclaimed = if m.state == STATE_SETTLED { m.owed.saturating_sub(m.claimed_total) } else { m.premium_total.saturating_sub(m.refunded_total) };
+        require!(pool::releasable(ctx.accounts.market_vault.amount, unclaimed, now >= m.expiry_ts + m.claim_deadline_secs as i64) == 0, WickError::NotReleased);
+        drop(m);
+        let f = &mut ctx.accounts.funding;
+        require!(!f.closed, WickError::AlreadyClosed);
+        f.closed = true;
+        let pnl = i64::try_from(f.returned as i128 - f.funded as i128).map_err(|_| WickError::Overflow)?;
+        let pool = &mut ctx.accounts.pool;
+        pool.deployed = pool.deployed.checked_sub(f.funded).ok_or(WickError::Overflow)?;
+        pool.realised_pnl = pool.realised_pnl.checked_add(pnl).ok_or(WickError::Overflow)?;
+        pool.fundings_closed += 1;
+        emit!(FundingClosed { market: ctx.accounts.market.key(), funded: f.funded, returned: f.returned, pnl, realised: pool.realised_pnl, deployed: pool.deployed });
         Ok(())
     }
 
@@ -479,6 +618,11 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
 #[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64 }
 #[event] pub struct Quoted { pub market: Pubkey, pub units: u64, pub premium: u64, pub fair: u64, pub fee_bps: u64, pub worst: u64, pub spot: u64, pub price_side: u64 }
 #[event] pub struct Solvency { pub market: Pubkey, pub state: u8, pub held: u64, pub required: u64 }
+#[event] pub struct PoolDeposited { pub lp: Pubkey, pub amount: u64, pub shares: u64, pub nav_before: u64 }
+#[event] pub struct PoolWithdrawn { pub lp: Pubkey, pub shares: u64, pub amount: u64, pub nav_before: u64 }
+#[event] pub struct MarketFunded { pub market: Pubkey, pub amount: u64, pub funded: u64, pub deployed: u64 }
+#[event] pub struct MarketReleased { pub market: Pubkey, pub amount: u64, pub returned: u64 }
+#[event] pub struct FundingClosed { pub market: Pubkey, pub funded: u64, pub returned: u64, pub pnl: i64, pub realised: i64, pub deployed: u64 }
 #[event] pub struct MarketSettled { pub market: Pubkey, pub price: u64, pub owed: u64, pub samples: u8 }
 
 #[derive(Accounts)]
@@ -545,6 +689,8 @@ pub struct SeedVault<'info> {
     pub market: AccountLoader<'info, Market>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
+    /// CHECK: the pool's funding record for this market, which must not exist (a pool market is funded and swept only by the pool)
+    #[account(seeds = [b"funding", market.key().as_ref()], bump)] pub funding: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -617,7 +763,91 @@ pub struct Sweep<'info> {
     #[account(mut)] pub market: AccountLoader<'info, Market>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
+    /// CHECK: the pool's funding record for this market, which must not exist (a pool market is funded and swept only by the pool)
+    #[account(seeds = [b"funding", market.key().as_ref()], bump)] pub funding: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct PoolInit<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init, payer = admin, space = 8 + Pool::INIT_SPACE, seeds = [b"pool"], bump)] pub pool: Account<'info, Pool>,
+    #[account(init, payer = admin, token::mint = usdc_mint, token::authority = pool, seeds = [b"pool_vault"], bump)] pub pool_vault: Account<'info, TokenAccount>,
+    #[account(address = config.usdc_mint)] pub usdc_mint: Account<'info, Mint>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PoolParams<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+}
+
+#[derive(Accounts)]
+#[instruction(wallet: Pubkey)]
+pub struct LpPermitSet<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = admin, space = 8 + LpPermit::INIT_SPACE, seeds = [b"permit", wallet.as_ref()], bump)] pub permit: Account<'info, LpPermit>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PoolDeposit<'info> {
+    #[account(mut)] pub lp: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+    #[account(mut, seeds = [b"pool_vault"], bump = pool.vault_bump)] pub pool_vault: Account<'info, TokenAccount>,
+    #[account(seeds = [b"permit", lp.key().as_ref()], bump = permit.bump)] pub permit: Account<'info, LpPermit>,
+    #[account(init_if_needed, payer = lp, space = 8 + LpPosition::INIT_SPACE, seeds = [b"lp", lp.key().as_ref()], bump)] pub lp_position: Account<'info, LpPosition>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = lp)] pub lp_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PoolWithdraw<'info> {
+    #[account(mut)] pub lp: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+    #[account(mut, seeds = [b"pool_vault"], bump = pool.vault_bump)] pub pool_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"lp", lp.key().as_ref()], bump = lp_position.bump)] pub lp_position: Account<'info, LpPosition>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = lp)] pub lp_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct PoolFundMarket<'info> {
+    #[account(mut, constraint = keeper.key() == config.keeper || keeper.key() == config.admin @ WickError::Unauthorized)] pub keeper: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+    #[account(mut, seeds = [b"pool_vault"], bump = pool.vault_bump)] pub pool_vault: Account<'info, TokenAccount>,
+    pub market: AccountLoader<'info, Market>,
+    #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub market_vault: Account<'info, TokenAccount>,
+    #[account(init_if_needed, payer = keeper, space = 8 + Funding::INIT_SPACE, seeds = [b"funding", market.key().as_ref()], bump)] pub funding: Account<'info, Funding>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PoolRelease<'info> {
+    #[account(seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+    #[account(mut, seeds = [b"pool_vault"], bump = pool.vault_bump)] pub pool_vault: Account<'info, TokenAccount>,
+    pub market: AccountLoader<'info, Market>,
+    #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub market_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"funding", market.key().as_ref()], bump = funding.bump)] pub funding: Account<'info, Funding>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct PoolCloseFunding<'info> {
+    #[account(mut, seeds = [b"pool"], bump = pool.bump)] pub pool: Account<'info, Pool>,
+    pub market: AccountLoader<'info, Market>,
+    #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub market_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"funding", market.key().as_ref()], bump = funding.bump)] pub funding: Account<'info, Funding>,
 }
 
 #[derive(Accounts)]

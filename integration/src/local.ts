@@ -69,6 +69,7 @@ async function main() {
   const adm00 = await bal(ata(admin)); await program.methods.adminMint(new BN(500_000_000)).accountsPartial({ admin: admin.publicKey, config, usdcMint: usdc, mintAuthority: mintAuth, adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
   expectEq("the admin mint adds exactly the requested test USDC", (await bal(ata(admin))) - adm00, 500_000_000n);
   const minted = 3_500_000_000n;
+  const U6_ = 1_000_000n;
 
   sh("2. pricing tables and asset configuration live on-chain as data");
   const sym = (s: string) => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
@@ -523,6 +524,160 @@ async function main() {
     await asUser(newAdmin).methods.transferAdmin().accountsPartial({ admin: newAdmin.publicKey, newAdmin: admin.publicKey, config }).signers([newAdmin, admin]).rpc();
     await program.methods.setKeeper(admin.publicKey).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
     c2 = await (program.account as any).config.fetch(config); expectEq("roles restored", c2.admin.toBase58() + c2.keeper.toBase58(), admin.publicKey.toBase58() + admin.publicKey.toBase58()); }
+
+  sh("O. treasury pool: allowlisted liquidity providers fund market vaults and take back what is left");
+  {
+    const pool = pda([Buffer.from("pool")]), poolVault = pda([Buffer.from("pool_vault")]);
+    const permitPda = (w: PublicKey) => pda([Buffer.from("permit"), w.toBuffer()]);
+    const lpPda = (w: PublicKey) => pda([Buffer.from("lp"), w.toBuffer()]);
+    const fundingPda = (m: PublicKey) => pda([Buffer.from("funding"), m.toBuffer()]);
+    const carol = Keypair.generate(), dave = Keypair.generate(), eve = Keypair.generate(), t1 = Keypair.generate(), t2 = Keypair.generate();
+    for (const k of [carol, dave, eve, t1, t2]) { await fund(conn, k, 5); await faucet(k); }
+    const bnn = (x: bigint | number) => new BN(x.toString());
+    const poolAcc = async () => (program.account as any).pool.fetch(pool);
+    const poolInit = (who: Keypair, mm: number, md: number, min: bigint) => asUser(who).methods.poolInit(mm, md, bnn(min)).accountsPartial({ admin: who.publicKey, config, pool, poolVault, usdcMint: usdc, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+    const params = (who: Keypair, mm: number, md: number, min: bigint, paused: boolean) => asUser(who).methods.poolSetParams(mm, md, bnn(min), paused).accountsPartial({ admin: who.publicKey, config, pool }).signers([who]).rpc();
+    const permit = (who: Keypair, wallet: PublicKey, active: boolean, max: bigint) => asUser(who).methods.lpPermitSet(wallet, active, bnn(max)).accountsPartial({ admin: who.publicKey, config, permit: permitPda(wallet), systemProgram: SystemProgram.programId }).signers([who]).rpc();
+    const deposit = (k: Keypair, amount: bigint) => asUser(k).methods.poolDeposit(bnn(amount)).accountsPartial({ lp: k.publicKey, config, pool, poolVault, permit: permitPda(k.publicKey), lpPosition: lpPda(k.publicKey), lpUsdc: ata(k), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
+    const withdraw = (k: Keypair, shares: bigint) => asUser(k).methods.poolWithdraw(bnn(shares)).accountsPartial({ lp: k.publicKey, config, pool, poolVault, lpPosition: lpPda(k.publicKey), lpUsdc: ata(k), tokenProgram: TOKEN_PROGRAM_ID }).signers([k]).rpc();
+    const fundMarket = (who: Keypair, pk: PublicKey, amount: bigint) => asUser(who).methods.poolFundMarket(bnn(amount)).accountsPartial({ keeper: who.publicKey, config, pool, poolVault, market: pk, marketVault: vaultPda(pk), funding: fundingPda(pk), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+    const release = (pk: PublicKey) => program.methods.poolRelease().accountsPartial({ pool, poolVault, market: pk, marketVault: vaultPda(pk), funding: fundingPda(pk), tokenProgram: TOKEN_PROGRAM_ID }).rpc();
+    const closeFunding = (pk: PublicKey) => program.methods.poolCloseFunding().accountsPartial({ pool, market: pk, marketVault: vaultPda(pk), funding: fundingPda(pk) }).rpc();
+    const funding = async (pk: PublicKey) => (program.account as any).funding.fetch(fundingPda(pk));
+    const mk = async (pk: PublicKey) => (program.account as any).market.fetch(pk);
+    const waitPast = async (ts: number) => { while (Date.now() / 1000 < ts + 2) await sleep(1000); };
+
+    // ---- set-up: only the admin creates the pool; limits are validated
+    expectEq("only the admin can create the pool", await errName(poolInit(bob, 5000, 8000, 100n * U6_)), "Unauthorized");
+    expectEq("a per-market limit above the total limit is refused", await errName(poolInit(admin, 9000, 8000, 100n * U6_)), "BadParams");
+    expectEq("a zero minimum deposit is refused", await errName(poolInit(admin, 5000, 8000, 0n)), "BadParams");
+    await poolInit(admin, 5000, 8000, 100n * U6_);
+    let P: any = await poolAcc();
+    expectEq("the pool starts empty", P.totalShares.toString() + P.deployed.toString() + P.realisedPnl.toString(), "000");
+    expectEq("the pool's USDC account is owned by the pool PDA", (await getAccount(conn, poolVault)).owner.toBase58(), pool.toBase58());
+    expectEq("a second pool is refused", (await errName(poolInit(admin, 5000, 8000, 100n * U6_))) !== null, true);
+    expectEq("only the admin can change the pool's limits", await errName(params(bob, 5000, 8000, 100n * U6_, false)), "Unauthorized");
+    const tracked = async () => { let s = 0n; for (const a of [ata(carol), ata(dave), ata(t1), ata(t2), poolVault]) s += await bal(a); return s; };
+
+    // ---- allowlist and deposits
+    expectEq("only the admin can allow a wallet", await errName(permit(bob, carol.publicKey, true, 600n * U6_)), "Unauthorized");
+    await permit(admin, carol.publicKey, true, 600n * U6_); await permit(admin, dave.publicKey, true, 1_000n * U6_);
+    check("a wallet that was never allowed cannot deposit", (await errName(deposit(eve, 200n * U6_))) !== null);
+    expectEq("a deposit below the minimum is refused", await errName(deposit(carol, 50n * U6_)), "BelowMinimum");
+    expectEq("a deposit above the wallet's ceiling is refused", await errName(deposit(carol, 601n * U6_)), "DepositCap");
+    const snap0 = await tracked();
+    await deposit(carol, 400n * U6_);
+    let cp: any = await (program.account as any).lpPosition.fetch(lpPda(carol.publicKey));
+    expectEq("the first deposit mints one share per micro-USDC", cp.shares.toString(), (400n * U6_).toString());
+    expectEq("the ceiling counts what is already in the pool", await errName(deposit(carol, 300n * U6_)), "DepositCap");
+    await permit(admin, dave.publicKey, false, 1_000n * U6_);
+    expectEq("a wallet switched off cannot deposit", await errName(deposit(dave, 600n * U6_)), "NotPermitted");
+    await permit(admin, dave.publicKey, true, 1_000n * U6_);
+    await deposit(dave, 600n * U6_);
+    P = await poolAcc();
+    expectEq("shares in the pool equal the deposits at one to one", P.totalShares.toString(), (1_000n * U6_).toString());
+    expectEq("the pool holds both deposits", await bal(poolVault), 1_000n * U6_);
+
+    // ---- fund three markets from the pool; the limits are 50% of net asset value per market and 80% in total
+    const nid = Number(((await (program.account as any).config.fetch(config)).nextMarketId).toString());
+    const X = marketPda(nid), Y = marketPda(nid + 1), Z = marketPda(nid + 2), B = marketPda(nid + 3);
+    for (let i = 0; i < 4; i++) await create(nid + i, 0, "40000000000");
+    expectEq("a wallet that is neither keeper nor admin cannot fund a market", await errName(fundMarket(bob, X, 100n * U6_)), "Unauthorized");
+    expectEq("a market may take at most 50% of the pool", await errName(fundMarket(admin, X, 500n * U6_ + 1n)), "CapExceeded");
+    await program.methods.seedVault(bnn(10n * U6_)).accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), adminUsdc: ata(admin), funding: fundingPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+    expectEq("a market that already holds money cannot be pool funded", await errName(fundMarket(admin, B, 100n * U6_)), "VaultNotFresh");
+    await fundMarket(admin, X, 400n * U6_);
+    let fx = await funding(X);
+    expectEq("the funding record holds what the market received", fx.funded.toString() + "/" + fx.returned.toString(), `${400n * U6_}/0`);
+    expectEq("the market vault holds exactly the funding", await bal(vaultPda(X)), 400n * U6_);
+    expectEq("a top-up counts what the market already holds", await errName(fundMarket(admin, X, 101n * U6_)), "CapExceeded");
+    expectEq("the admin cannot seed a pool market", await errName(program.methods.seedVault(bnn(U6_)).accountsPartial({ admin: admin.publicKey, config, market: X, vault: vaultPda(X), adminUsdc: ata(admin), funding: fundingPda(X), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc()), "PoolFunded");
+    await fundMarket(admin, Y, 200n * U6_); await fundMarket(admin, Z, 100n * U6_);
+    expectEq("all markets together may take at most 80% of the pool", await errName(fundMarket(admin, Y, 101n * U6_)), "CapExceeded");
+    await fundMarket(admin, Y, 100n * U6_);
+    P = await poolAcc();
+    expectEq("deployed equals the sum of the fundings", P.deployed.toString(), (800n * U6_).toString());
+    expectEq("a deposit while capital is deployed is refused", await errName(deposit(dave, 100n * U6_)), "PoolLocked");
+    expectEq("a withdrawal while capital is deployed is refused", await errName(withdraw(carol, 10n * U6_)), "PoolLocked");
+
+    // ---- trades on the pool's markets
+    for (const t of [t1, t2]) await faucet(t).catch(() => {});
+    const trade = (pk: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => open(pk, vaultPda(pk), k, n, ia, ib, units, short);
+    await trade(X, t1, 1, 24, 40, 30_000_000n, false); await trade(X, t2, 1, 24, 40, 30_000_000n, true); await trade(X, t1, 2, 20, 44, 25_000_000n, false);
+    await trade(Z, t1, 1, 24, 40, 20_000_000n, false);
+
+    // ---- expiry: market X settles, Y settles with no positions, Z is voided (nobody recorded a sample)
+    const xm0: any = await mk(X); await waitPast(Number(xm0.expiryTs.toString()));
+    expectEq("the surplus cannot be released before the market is final", await errName(release(X)), "NotFinal");
+    expectEq("a funding cannot be closed before the market is final", await errName(closeFunding(X)), "NotFinal");
+    for (const pk of [X, Y]) { await sample(pk); await settle(pk); }
+    const xm: any = await mk(X); const xVaultBefore = await bal(vaultPda(X));
+    expectEq("a settled market cannot take more pool funding", await errName(fundMarket(admin, X, 1n * U6_)), "NotOpen");
+    expectEq("the admin cannot sweep a pool market", await errName(program.methods.sweepSurplus().accountsPartial({ admin: admin.publicKey, config, market: X, vault: vaultPda(X), adminUsdc: ata(admin), funding: fundingPda(X), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc()), "PoolFunded");
+    expectEq("a funding cannot be closed while a surplus is still in the vault", await errName(closeFunding(X)), "NotReleased");
+    const pv0 = await bal(poolVault); await release(X);
+    const owedX = BigInt(xm.owed.toString()), premX = BigInt(xm.premiumTotal.toString());
+    const releasedX = xVaultBefore - owedX;
+    expectEq("release returns exactly what the vault holds above what claimants are owed", (await bal(poolVault)) - pv0, releasedX);
+    expectEq("the vault keeps exactly the claimants' share", await bal(vaultPda(X)), owedX);
+    expectEq("a second release finds nothing more to return", (await release(X), (await bal(poolVault)) - pv0), releasedX);
+    await closeFunding(X);
+    P = await poolAcc(); fx = await funding(X);
+    expectEq("closing records the result: premiums minus what is owed", BigInt(fx.returned.toString()) - BigInt(fx.funded.toString()), premX - owedX);
+    expectEq("realised result equals premiums minus owed", P.realisedPnl.toString(), (premX - owedX).toString());
+    expectEq("the funding comes off the deployed total", P.deployed.toString(), (400n * U6_).toString());
+    expectEq("a funding cannot be closed twice", await errName(closeFunding(X)), "AlreadyClosed");
+    // claimants are still paid in full after the pool has taken its surplus
+    const tc0 = await bal(ata(t1)), tc1 = await bal(ata(t2));
+    await claim(X, vaultPda(X), t1, 1); await claim(X, vaultPda(X), t2, 1); await claim(X, vaultPda(X), t1, 2);
+    const dust = await bal(vaultPda(X));
+    check("claims after the pool took its surplus are paid and leave only rounding dust", dust >= 0n && dust <= 8n, `dust ${dust}`);
+    check("claimants received what the market owed them, less the dust", (await bal(ata(t1))) - tc0 + (await bal(ata(t2))) - tc1 === owedX - dust);
+    // Y had no positions: its whole vault is surplus
+    const yv = await bal(vaultPda(Y)); await release(Y); await closeFunding(Y);
+    expectEq("a market with no positions returns its whole funding", (await funding(Y)).returned.toString(), yv.toString());
+    { const fy = await funding(Y); expectEq("and records a result of zero", (BigInt(fy.returned.toString()) - BigInt(fy.funded.toString())).toString(), "0"); }
+    // Z: voided, premiums refunded, funding returned in full
+    const zm0: any = await mk(Z); await waitPast(Number(zm0.expiryTs.toString()) + 60);
+    await program.methods.voidMarket().accountsPartial({ caller: admin.publicKey, market: Z }).signers([admin]).rpc();
+    const z1 = await bal(ata(t1)); await claim(Z, vaultPda(Z), t1, 1);
+    check("a voided market refunds the premium", (await bal(ata(t1))) > z1);
+    await release(Z); await closeFunding(Z);
+    expectEq("a voided pool market returns exactly its funding", (await funding(Z)).returned.toString(), (100n * U6_).toString());
+    P = await poolAcc();
+    expectEq("nothing is deployed once every funding is closed", P.deployed.toString(), "0");
+    expectEq("the pool's cash equals deposits plus the realised result", (await bal(poolVault)).toString(), (1_000n * U6_ + BigInt(P.realisedPnl.toString())).toString());
+    // after the claim period the last rounding dust goes back too
+    await waitPast(Number(xm0.expiryTs.toString()) + 150);
+    const pvd = await bal(poolVault); await release(X);
+    expectEq("after the claim period the whole remaining vault returns to the pool", (await bal(poolVault)) - pvd, dust);
+    expectEq("the market vault is now empty", await bal(vaultPda(X)), 0n);
+
+    // ---- deposits and withdrawals reopen at the new net asset value
+    const nav = await bal(poolVault); P = await poolAcc(); const ts = BigInt(P.totalShares.toString());
+    const want = (100n * U6_ * ts) / nav;
+    await deposit(dave, 100n * U6_);
+    const dp: any = await (program.account as any).lpPosition.fetch(lpPda(dave.publicKey));
+    expectEq("a new deposit buys shares at the current net asset value (rounded down)", BigInt(dp.shares.toString()) - 600n * U6_, want);
+    check("a deposit cannot return more than it cost when taken straight back", (await (async () => { const b0 = await bal(ata(dave)); await withdraw(dave, want); return (await bal(ata(dave))) - b0; })()) <= 100n * U6_);
+    await permit(admin, carol.publicKey, false, 600n * U6_);
+    const cb0 = await bal(ata(carol)); P = await poolAcc(); const navC = await bal(poolVault); const tsC = BigInt(P.totalShares.toString());
+    await withdraw(carol, 400n * U6_);
+    expectEq("a wallet switched off can still withdraw, at net asset value", (await bal(ata(carol))) - cb0, (400n * U6_ * navC) / tsC);
+    expectEq("a withdrawal of more shares than owned is refused", await errName(withdraw(carol, 1n)), "InsufficientShares");
+    cp = await (program.account as any).lpPosition.fetch(lpPda(carol.publicKey));
+    expectEq("the wallet's position is empty after taking everything out", cp.shares.toString() + "/" + cp.costBasis.toString(), "0/0");
+    check("a wallet that never deposited cannot withdraw", (await errName(withdraw(eve, 1n))) !== null);
+    // pausing stops deposits and fundings, not withdrawals
+    await params(admin, 5000, 8000, 100n * U6_, true);
+    expectEq("a paused pool takes no deposits", await errName(deposit(dave, 100n * U6_)), "PoolPaused");
+    const wd = await bal(ata(dave)); await withdraw(dave, BigInt(((await (program.account as any).lpPosition.fetch(lpPda(dave.publicKey))).shares).toString()) / 2n);
+    check("but withdrawals still work", (await bal(ata(dave))) > wd);
+    await params(admin, 5000, 8000, 100n * U6_, false);
+    // conservation: nothing was created or lost across the whole cycle
+    const snap1 = await tracked();
+    expectEq("USDC across LPs, traders, the pool and its markets is unchanged by the whole cycle (the pool's result is the traders' loss, and the reverse)", snap1, snap0);
+  }
 
   process.exit(summary() ? 0 : 1);
 }

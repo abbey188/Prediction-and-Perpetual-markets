@@ -71,6 +71,9 @@ export const pdas = (programId: PublicKey) => {
     vault: (market: PublicKey) => f([Buffer.from("vault"), market.toBuffer()]),
     position: (market: PublicKey, owner: PublicKey, nonce: bigint | number) => f([Buffer.from("pos"), market.toBuffer(), owner.toBuffer(), u64(nonce)]),
     faucet: (owner: PublicKey) => f([Buffer.from("faucet"), owner.toBuffer()]),
+    pool: f([Buffer.from("pool")]), poolVault: f([Buffer.from("pool_vault")]),
+    permit: (wallet: PublicKey) => f([Buffer.from("permit"), wallet.toBuffer()]), lp: (wallet: PublicKey) => f([Buffer.from("lp"), wallet.toBuffer()]),
+    funding: (market: PublicKey) => f([Buffer.from("funding"), market.toBuffer()]),
   };
 };
 

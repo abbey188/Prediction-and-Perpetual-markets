@@ -150,3 +150,50 @@ pub struct Calibrator {
     pub _pad: [u8; 3],
     pub asset: [u8; 8],
 }
+
+/// The curated treasury pool: capital from allowlisted liquidity providers that funds market vaults and takes back what is left after settlement.
+/// Deposits and withdrawals are open only while nothing is deployed, so net asset value is simply the cash the pool holds.
+#[account]
+#[derive(InitSpace)]
+pub struct Pool {
+    pub total_shares: u64,
+    pub deployed: u64,          // principal currently out in markets (cost basis), micro-USDC
+    pub realised_pnl: i64,      // cumulative result of closed fundings, micro-USDC
+    pub min_deposit: u64,
+    pub fundings_closed: u32,
+    pub max_market_bps: u16,    // one market may hold at most this share of the pool's net asset value at cost
+    pub max_deployed_bps: u16,  // all markets together may hold at most this share
+    pub paused: bool,           // no new deposits or fundings (withdrawals still work when nothing is deployed)
+    pub bump: u8,
+    pub vault_bump: u8,
+}
+
+/// One wallet the admin has allowed to provide liquidity, with its own ceiling.
+#[account]
+#[derive(InitSpace)]
+pub struct LpPermit {
+    pub wallet: Pubkey,
+    pub active: bool,           // switched off, a wallet can still withdraw but not deposit
+    pub max_deposit: u64,       // most this wallet may have in the pool at cost, micro-USDC
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct LpPosition {
+    pub wallet: Pubkey,
+    pub shares: u64,
+    pub cost_basis: u64,        // USDC put in and not yet taken out, micro-USDC
+    pub bump: u8,
+}
+
+/// What the pool put into one market and what it has taken back. Its existence marks the market as pool funded: the admin can neither seed nor sweep it.
+#[account]
+#[derive(InitSpace)]
+pub struct Funding {
+    pub market: Pubkey,
+    pub funded: u64,
+    pub returned: u64,
+    pub closed: bool,
+    pub bump: u8,
+}

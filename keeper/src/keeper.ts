@@ -9,6 +9,8 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { Ctx, SC, FEEDS, bn, forecastSigma, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
 
 const SEED_USDC = BigInt(process.env.SEED_USDC ?? "3000");
+// POOL=1: new markets are funded from the treasury pool (within its on-chain limits) instead of from the admin's own USDC, and finished pool markets are released and closed out.
+const POOL = process.env.POOL === "1";
 const KEEP = (process.env.KEEP ?? "SOL:1").split(",").map((s) => s.trim()).filter(Boolean);
 const LOG_FILE = new URL("../state/actions.jsonl", import.meta.url).pathname;
 const hex = (b: number[]) => Buffer.from(b).toString("hex");
@@ -83,10 +85,25 @@ async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<
     const cal = asset && (dep.calibrators[`${asset}_${hrs >= 72 ? 72 : hrs >= 24 ? 24 : 4}H`]);
     if (cal) { try { const sig = await c.program.methods.recordOutcome().accountsPartial({ caller: c.kp.publicKey, calibrator: new PublicKey(cal), market: key, kernel: m.kernel }).rpc(); record("record_outcome", key.toBase58(), sig); } catch (e: any) { log("outcome not recorded:", String(e?.message ?? e).slice(0, 120)); } }
   }
+  const fundingKey = P.funding(key); const poolFunded = !!(await c.connection.getAccountInfo(fundingKey));
+  if (poolFunded) {
+    // a pool market: hand the surplus back to the pool as soon as the market is final, record the result, and sweep the rounding dust after the claim period
+    const vault = P.vault(key); const rel = { pool: P.pool, poolVault: P.poolVault, market: key, marketVault: vault, funding: fundingKey, tokenProgram: TOKEN_PROGRAM_ID };
+    const f = await c.program.account.funding.fetch(fundingKey);
+    if (!f.closed) {
+      const sig1 = await c.program.methods.poolRelease().accountsPartial(rel).rpc(); record("pool_release", key.toBase58(), sig1);
+      const sig2 = await c.program.methods.poolCloseFunding().accountsPartial({ pool: P.pool, market: key, marketVault: vault, funding: fundingKey }).rpc(); record("pool_close_funding", key.toBase58(), sig2, { funded: toBig(f.funded).toString() });
+    } else if (t >= expiry + Number(m.claimDeadlineSecs)) {
+      const bal = Number((await c.connection.getTokenAccountBalance(vault).catch(() => ({ value: { amount: "0" } }))).value.amount);
+      if (bal > 0) { const sig = await c.program.methods.poolRelease().accountsPartial(rel).rpc(); record("pool_release", key.toBase58(), sig, { dust: bal }); }
+      const sig = await c.program.methods.closeMarket().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("close_market", key.toBase58(), sig);
+    }
+    return;
+  }
   if (t >= expiry + Number(m.claimDeadlineSecs)) {
     const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey); const vault = P.vault(key);
     const bal = Number((await c.connection.getTokenAccountBalance(vault).catch(() => ({ value: { amount: "0" } }))).value.amount);
-    if (bal > 0) { const sig = await c.program.methods.sweepSurplus().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("sweep_surplus", key.toBase58(), sig); }
+    if (bal > 0) { const sig = await c.program.methods.sweepSurplus().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, adminUsdc: ata, funding: fundingKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("sweep_surplus", key.toBase58(), sig); }
     const sig = await c.program.methods.closeMarket().accountsPartial({ admin: c.kp.publicKey, config: P.config, market: key, vault, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); record("close_market", key.toBase58(), sig);
   }
 }
@@ -107,7 +124,9 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
     const sig = await withPrices(c, feeds, stale ? "push" : "existing", async (get) => [
       await c.program.methods.createMarket(idx, bn(Math.round(sigma * 1e12))).accountsPartial({ authority: c.kp.publicKey, config: P.config, asset: P.asset(asset), kernel: e.kernel, market, vault, usdcMint: P.usdc, priceA: get(feedA), priceB: get(ac.kind === 1 ? hex(ac.feedIdB) : feedA), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).instruction(),
-      await c.program.methods.seedVault(bn(SEED_USDC * 1_000_000n)).accountsPartial({ admin: c.kp.publicKey, config: P.config, market, vault, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).instruction(),
+      POOL
+        ? await c.program.methods.poolFundMarket(bn(SEED_USDC * 1_000_000n)).accountsPartial({ keeper: c.kp.publicKey, config: P.config, pool: P.pool, poolVault: P.poolVault, market, marketVault: vault, funding: P.funding(market), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).instruction()
+        : await c.program.methods.seedVault(bn(SEED_USDC * 1_000_000n)).accountsPartial({ admin: c.kp.publicKey, config: P.config, market, vault, adminUsdc: ata, funding: P.funding(market), tokenProgram: TOKEN_PROGRAM_ID }).instruction(),
     ]);
     record("create_market", market.toBase58(), sig, { asset, epoch: idx, id: id.toString(), sigma });
   }

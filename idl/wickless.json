@@ -959,6 +959,88 @@
       ]
     },
     {
+      "name": "lp_permit_set",
+      "docs": [
+        "Allow a wallet to provide liquidity up to a ceiling, or switch it off. A wallet switched off can still withdraw."
+      ],
+      "discriminator": [
+        157,
+        142,
+        232,
+        152,
+        222,
+        88,
+        238,
+        132
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "permit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "wallet",
+          "type": "pubkey"
+        },
+        {
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "name": "max_deposit",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "open_position",
       "discriminator": [
         135,
@@ -1236,6 +1318,782 @@
         },
         {
           "name": "max_cost",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "pool_close_funding",
+      "docs": [
+        "Anyone, once the surplus has been released: record the result and take the funding off the pool's deployed total.",
+        "What stays in the vault belongs to claimants. When nothing is deployed any more, deposits and withdrawals open."
+      ],
+      "discriminator": [
+        224,
+        114,
+        193,
+        227,
+        122,
+        50,
+        224,
+        69
+      ],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "market_vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "funding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "pool_deposit",
+      "docs": [
+        "Put USDC into the pool for shares at the current net asset value. Only while nothing is deployed, and only for allowlisted wallets."
+      ],
+      "discriminator": [
+        26,
+        109,
+        164,
+        79,
+        207,
+        145,
+        204,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "lp",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "permit",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lp"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lp"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "pool_fund_market",
+      "docs": [
+        "Fund an open market's vault from the pool, within the pool's limits. The keeper (or admin) chooses the market and amount; the money can only go to a market vault."
+      ],
+      "discriminator": [
+        157,
+        174,
+        50,
+        140,
+        35,
+        149,
+        216,
+        187
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "market_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "funding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "pool_init",
+      "docs": [
+        "Create the pool and its USDC account. One pool per program."
+      ],
+      "discriminator": [
+        101,
+        32,
+        173,
+        233,
+        127,
+        225,
+        198,
+        71
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "max_market_bps",
+          "type": "u16"
+        },
+        {
+          "name": "max_deployed_bps",
+          "type": "u16"
+        },
+        {
+          "name": "min_deposit",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "pool_release",
+      "docs": [
+        "Anyone, once a pool-funded market has settled or voided: move what the vault holds above the claimants' share back to the pool.",
+        "After the claim period ends it moves the whole vault."
+      ],
+      "discriminator": [
+        229,
+        88,
+        173,
+        25,
+        20,
+        90,
+        33,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "pool",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "market_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "funding",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "pool_set_params",
+      "docs": [
+        "Change the limits (they apply to future fundings) or pause deposits and fundings."
+      ],
+      "discriminator": [
+        91,
+        155,
+        207,
+        138,
+        183,
+        211,
+        54,
+        252
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "max_market_bps",
+          "type": "u16"
+        },
+        {
+          "name": "max_deployed_bps",
+          "type": "u16"
+        },
+        {
+          "name": "min_deposit",
+          "type": "u64"
+        },
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "pool_withdraw",
+      "docs": [
+        "Burn shares for USDC at the current net asset value. Only while nothing is deployed. Never needs the allowlist, so funds cannot be trapped."
+      ],
+      "discriminator": [
+        50,
+        1,
+        23,
+        25,
+        135,
+        221,
+        159,
+        182
+      ],
+      "accounts": [
+        {
+          "name": "lp",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lp"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "shares",
           "type": "u64"
         }
       ]
@@ -1604,6 +2462,29 @@
         {
           "name": "admin_usdc",
           "writable": true
+        },
+        {
+          "name": "funding",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
         },
         {
           "name": "token_program",
@@ -2013,6 +2894,29 @@
           "writable": true
         },
         {
+          "name": "funding",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         }
@@ -2263,6 +3167,19 @@
       ]
     },
     {
+      "name": "Funding",
+      "discriminator": [
+        50,
+        175,
+        214,
+        196,
+        200,
+        110,
+        145,
+        161
+      ]
+    },
+    {
       "name": "Kernel",
       "discriminator": [
         129,
@@ -2276,6 +3193,32 @@
       ]
     },
     {
+      "name": "LpPermit",
+      "discriminator": [
+        176,
+        90,
+        137,
+        195,
+        237,
+        188,
+        185,
+        184
+      ]
+    },
+    {
+      "name": "LpPosition",
+      "discriminator": [
+        105,
+        241,
+        37,
+        200,
+        224,
+        2,
+        252,
+        90
+      ]
+    },
+    {
       "name": "Market",
       "discriminator": [
         219,
@@ -2286,6 +3229,19 @@
         227,
         198,
         154
+      ]
+    },
+    {
+      "name": "Pool",
+      "discriminator": [
+        241,
+        154,
+        109,
+        4,
+        17,
+        177,
+        109,
+        188
       ]
     },
     {
@@ -2304,6 +3260,45 @@
   ],
   "events": [
     {
+      "name": "FundingClosed",
+      "discriminator": [
+        190,
+        26,
+        110,
+        166,
+        120,
+        148,
+        163,
+        71
+      ]
+    },
+    {
+      "name": "MarketFunded",
+      "discriminator": [
+        249,
+        206,
+        114,
+        184,
+        7,
+        199,
+        207,
+        177
+      ]
+    },
+    {
+      "name": "MarketReleased",
+      "discriminator": [
+        7,
+        196,
+        176,
+        163,
+        99,
+        8,
+        243,
+        150
+      ]
+    },
+    {
       "name": "MarketSettled",
       "discriminator": [
         237,
@@ -2314,6 +3309,32 @@
         117,
         215,
         99
+      ]
+    },
+    {
+      "name": "PoolDeposited",
+      "discriminator": [
+        148,
+        17,
+        86,
+        50,
+        113,
+        125,
+        70,
+        132
+      ]
+    },
+    {
+      "name": "PoolWithdrawn",
+      "discriminator": [
+        23,
+        62,
+        221,
+        23,
+        53,
+        222,
+        69,
+        207
       ]
     },
     {
@@ -2546,6 +3567,66 @@
       "code": 6037,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6038,
+      "name": "NotPermitted",
+      "msg": "This wallet is not on the pool's allowlist"
+    },
+    {
+      "code": 6039,
+      "name": "PoolPaused",
+      "msg": "The pool is paused"
+    },
+    {
+      "code": 6040,
+      "name": "PoolLocked",
+      "msg": "Capital is deployed: deposits and withdrawals open when every funded market is closed out"
+    },
+    {
+      "code": 6041,
+      "name": "CapExceeded",
+      "msg": "This funding would exceed the pool's limits"
+    },
+    {
+      "code": 6042,
+      "name": "NotFinal",
+      "msg": "The market is not settled or voided yet"
+    },
+    {
+      "code": 6043,
+      "name": "BelowMinimum",
+      "msg": "Below the minimum deposit, or too small to mint a share"
+    },
+    {
+      "code": 6044,
+      "name": "DepositCap",
+      "msg": "This wallet's ceiling in the pool would be exceeded"
+    },
+    {
+      "code": 6045,
+      "name": "InsufficientShares",
+      "msg": "Not enough shares"
+    },
+    {
+      "code": 6046,
+      "name": "PoolFunded",
+      "msg": "This market is funded by the pool; the admin cannot seed or sweep it"
+    },
+    {
+      "code": 6047,
+      "name": "VaultNotFresh",
+      "msg": "A pool market must start with an empty vault"
+    },
+    {
+      "code": 6048,
+      "name": "NotReleased",
+      "msg": "The market still holds a surplus: release it to the pool first"
+    },
+    {
+      "code": 6049,
+      "name": "AlreadyClosed",
+      "msg": "This funding is already closed out"
     }
   ],
   "types": [
@@ -2826,6 +3907,69 @@
       }
     },
     {
+      "name": "Funding",
+      "docs": [
+        "What the pool put into one market and what it has taken back. Its existence marks the market as pool funded: the admin can neither seed nor sweep it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "funded",
+            "type": "u64"
+          },
+          {
+            "name": "returned",
+            "type": "u64"
+          },
+          {
+            "name": "closed",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FundingClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "funded",
+            "type": "u64"
+          },
+          {
+            "name": "returned",
+            "type": "u64"
+          },
+          {
+            "name": "pnl",
+            "type": "i64"
+          },
+          {
+            "name": "realised",
+            "type": "i64"
+          },
+          {
+            "name": "deployed",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "Kernel",
       "docs": [
         "A pricing table as data. Created by the client with the right size and owner, then filled in chunks and finalised.",
@@ -2901,6 +4045,57 @@
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpPermit",
+      "docs": [
+        "One wallet the admin has allowed to provide liquidity, with its own ceiling."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "max_deposit",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpPosition",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "cost_basis",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -3087,6 +4282,50 @@
       }
     },
     {
+      "name": "MarketFunded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "funded",
+            "type": "u64"
+          },
+          {
+            "name": "deployed",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "returned",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "MarketSettled",
       "type": {
         "kind": "struct",
@@ -3106,6 +4345,106 @@
           {
             "name": "samples",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Pool",
+      "docs": [
+        "The curated treasury pool: capital from allowlisted liquidity providers that funds market vaults and takes back what is left after settlement.",
+        "Deposits and withdrawals are open only while nothing is deployed, so net asset value is simply the cash the pool holds."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "total_shares",
+            "type": "u64"
+          },
+          {
+            "name": "deployed",
+            "type": "u64"
+          },
+          {
+            "name": "realised_pnl",
+            "type": "i64"
+          },
+          {
+            "name": "min_deposit",
+            "type": "u64"
+          },
+          {
+            "name": "fundings_closed",
+            "type": "u32"
+          },
+          {
+            "name": "max_market_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_deployed_bps",
+            "type": "u16"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PoolDeposited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lp",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "nav_before",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PoolWithdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lp",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "nav_before",
+            "type": "u64"
           }
         ]
       }

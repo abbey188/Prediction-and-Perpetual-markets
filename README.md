@@ -17,6 +17,7 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 | Document | What it answers |
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit, the market lifecycle, how pair markets work, how to add a pair, what runs where |
+| [`docs/TREASURY-POOL.md`](docs/TREASURY-POOL.md) | The curated liquidity pool: who can provide liquidity, how it funds markets, limits, accounting, what the keeper cannot do |
 | [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md) | What was built, the audit for mocks and secrets, tests, weaknesses, what comes next |
 | [`docs/devnet-evidence.md`](docs/devnet-evidence.md) | Live lifecycle, pair market, 4-hour epochs, upgrade, with transaction links |
 | [`docs/TRUST-MODEL.md`](docs/TRUST-MODEL.md) | Exactly what the admin and keeper can and cannot do, read from the code |
@@ -30,6 +31,7 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 | The vault cannot owe more than it holds | Admission rule plus public `check_solvency`; conservation checked by the fuzz (`integration/src/fuzz.ts`) |
 | Max loss is the stake | Signed cost limit is a hard ceiling; positions that cost more than they can pay are refused (`GuaranteedLoss`) |
 | App quotes equal the program's | On-chain quote views match the TypeScript engine within 0.0001 USDC (`keeper/src/quote.ts`) |
+| The treasury pool cannot be drained by the keeper | Pool money can only move into a market vault, inside on-chain per-market and total limits; the admin cannot seed or sweep a pool market (`docs/TREASURY-POOL.md`, local regression section O) |
 | Pair markets settle on a real ratio | ETH/BTC, BTC/SOL, ETH/SOL and DOGE/SOL markets, independently recomputed to the micro-USDC (`docs/devnet-evidence.md`) |
 
 ## Layout
