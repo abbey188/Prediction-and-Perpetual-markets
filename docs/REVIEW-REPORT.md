@@ -167,7 +167,7 @@ Both the keeper and the app take a list of RPC endpoints with failover. The app'
 
 A curated pool of allowlisted liquidity providers, for institutional rather than retail use. The admin allows a wallet with a ceiling (`lp_permit_set`); a wallet switched off can still withdraw. Providers deposit USDC for shares at net asset value (the first deposit mints one share per micro-USDC; every rounding favours the pool). The keeper or admin funds an open market from the pool (`pool_fund_market`) inside two limits set at creation (50% of the pool per market, 80% in total on devnet); money can only go from the pool to a market vault, and a pool market must start with an empty vault. Once a market settles or voids anyone can release the surplus above what claimants are owed back to the pool (`pool_release`) and record the result (`pool_close_funding`); claimants are still paid in full afterwards from what the vault kept. Deposits and withdrawals open only while nothing is deployed, so net asset value is simply the cash. The admin can neither seed nor sweep a pool market.
 
-Live cycle on devnet (3 Dec): two providers deposited 400 and 600 USDC; three 30-minute markets (SOL, BTC, ETH/BTC) were each funded with 200 USDC; they settled; the keeper released and closed out; the realised result was +46.68 USDC on 600 deployed (one market losing 15.84, two gaining about 31); providers withdrew 418.673597 USDC for 400 shares and 314.005198 for 300, both equal to the independent formula. A second cycle with the hot key added two more fundings (result +21.66). Five fundings closed; realised +68.343547 USDC. The other side of these trades was the project's own test wallets, so this proves the mechanism, not a yield.
+Live cycle on devnet (3 Dec): two providers deposited 400 and 600 USDC; three 30-minute markets (SOL, BTC, ETH/BTC) were each funded with 200 USDC; they settled; the keeper released and closed out; the realised result was +46.68 USDC on 600 deployed (one market losing 15.84, two gaining about 31); providers withdrew 418.673597 USDC for 400 shares and 314.005198 for 300, both equal to the independent formula. A second cycle with the hot key added two more fundings (result +21.66), and a third market on the upgraded program lost 21.99 (both positions paid their full 30 USDC). Six fundings closed; realised +46.355189 USDC. The other side of these trades was the project's own test wallets, so this proves the mechanism, not a yield.
 
 ## 8. The app
 
@@ -221,7 +221,7 @@ On-chain quote against the engine on every open market (micro-USDC exact on most
 | Pricing tables | 20 in use, all equal to the repository's data; 5 unused tables were deleted on 3 Dec (0.2138 SOL returned) |
 | Markets | 35 created (ids 0 to 34): 32 settled, 3 open (the 3-day SOL and BTC markets 19 and 20 expire 5 Dec 18:41 UTC; a 30 minute market 34) |
 | Fees | Base 150 bps, surcharge up to 300 bps, inventory strength 1000 bps |
-| Pool | Cash 235.66 USDC plus 100 deployed, 300 shares, realised +68.343547 USDC over five closed fundings |
+| Pool | Cash 313.68 USDC, nothing deployed, 300 shares (share price 1.0456), realised +46.355189 USDC over six closed fundings |
 
 **What was settled and checked independently:** four 30 minute epochs per asset, four 4-hour epochs (2 Dec), four 24-hour epochs (SOL, BTC, ETH, DOGE; 3 Dec), four pair markets (ETH/BTC, BTC/SOL, ETH/SOL, DOGE/SOL), the pool's markets, the hot key's markets. Every median recomputed from the stored samples matched; every payout claimed equalled the independent arithmetic.
 
