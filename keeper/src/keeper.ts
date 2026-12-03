@@ -7,7 +7,7 @@ import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { Ctx, SC, FEEDS, bn, forecastSigma, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
+import { Ctx, SC, FEEDS, bn, forecastSigma, priorityFee, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
 
 const SEED_USDC = BigInt(process.env.SEED_USDC ?? "3000");
 // POOL=1: new markets are funded from the treasury pool (within its on-chain limits) instead of from the admin's own USDC, and finished pool markets are released and closed out.
@@ -42,7 +42,7 @@ async function withPrices(c: Ctx, feeds: string[], mode: "existing" | "push" | {
   if (mode === "push") await b.addUpdatePriceFeed(upd.data, 0); else await b.addPostPriceUpdates(upd.data);
   // updated shard accounts live at fixed addresses; posted ephemeral accounts are looked up through the builder
   await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await build(mode === "push" ? shard : (f: string) => get(f.startsWith("0x") ? f : "0x" + f))).map((instruction) => ({ instruction, signers: [] })));
-  const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: 20_000 });
+  const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: await priorityFee(c.connection, [c.programId]) });
   // Send in order and wait for each, so a failure names the real reason (the SDK's own sender hides it behind a versioned-transaction lookup error).
   let last = "";
   for (const { tx, signers } of txs) {

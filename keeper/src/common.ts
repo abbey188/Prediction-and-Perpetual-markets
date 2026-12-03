@@ -131,6 +131,24 @@ export function sigmaFromCloses(cs: { t: number; c: number }[], asset: string, h
 }
 export async function forecastSigma(asset: string, horizonHours: number): Promise<number> { return sigmaFromCloses(await closesFor(asset, 760), asset, horizonHours); }
 
+
+// ------------------------------------------------------------------ priority fee
+/** Micro-lamports per compute unit for a transaction touching these accounts. Helius's getPriorityFeeEstimate where the endpoint has it (mainnet), otherwise the median of the
+ *  recent non-zero fees from the standard getRecentPrioritizationFees. Clamped to [1,000, 2,000,000] so a spike cannot become a large bill. Cached for 20 s. */
+let feeMemo: { at: number; v: number } | null = null;
+export async function priorityFee(connection: Connection, accounts: PublicKey[]): Promise<number> {
+  if (feeMemo && Date.now() - feeMemo.at < 20_000) return feeMemo.v;
+  const clamp = (x: number) => Math.min(2_000_000, Math.max(1_000, Math.round(x))); let v: number | null = null;
+  if (/helius/.test(connection.rpcEndpoint)) {
+    try { const r = await fetch(connection.rpcEndpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPriorityFeeEstimate", params: [{ accountKeys: accounts.map((a) => a.toBase58()), options: { priorityLevel: "Medium" } }] }) });
+      const x = ((await r.json()) as any)?.result?.priorityFeeEstimate; if (typeof x === "number" && x >= 0) v = clamp(x); } catch { /* standard method below */ }
+  }
+  if (v === null) {
+    try { const rows = await connection.getRecentPrioritizationFees({ lockedWritableAccounts: accounts }); const nz = rows.map((r) => r.prioritizationFee).filter((f) => f > 0).sort((a, b) => a - b); v = clamp(nz.length ? nz[Math.floor(nz.length / 2)] : 0); } catch { v = 1_000; }
+  }
+  feeMemo = { at: Date.now(), v }; return v;
+}
+
 export function slotTime(expiry: number, window: number, n: number, j: number) { return expiry - window + Math.floor((window * (j + 1)) / n); }
 export const popcount = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
 export const bn = (x: bigint | number | string) => new BN(x.toString());

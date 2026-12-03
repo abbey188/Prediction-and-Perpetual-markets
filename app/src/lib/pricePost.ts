@@ -25,13 +25,13 @@ export const sponsoredIsUsable = (s: { oldest: number; skew: number }, maxAge = 
  * `updateData` is the base64 update blob(s) from /api/price-update. Returns versioned transactions with the ephemeral signers already applied;
  * the caller signs them with the wallet and sends them in order.
  */
-export async function postAndConsume(connection: Connection, wallet: WalletLike, updateData: string[], consumers: (get: (feedHex: string) => PublicKey) => Promise<TransactionInstruction[]>) {
+export async function postAndConsume(connection: Connection, wallet: WalletLike, updateData: string[], consumers: (get: (feedHex: string) => PublicKey) => Promise<TransactionInstruction[]>, cuPrice = 20_000) {
   const { PythSolanaReceiver } = await import("@pythnetwork/pyth-solana-receiver");
   const receiver = new PythSolanaReceiver({ connection, wallet: wallet as any });
   const b = receiver.newTransactionBuilder({ closeUpdateAccounts: true });
   await b.addPostPriceUpdates(updateData);
   await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await consumers((f) => get(f.startsWith("0x") ? f : "0x" + f))).map((instruction) => ({ instruction, signers: [] })));
-  const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: 20_000 });
+  const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: cuPrice });
   return txs as { tx: VersionedTransaction; signers: any[] }[];
 }
 

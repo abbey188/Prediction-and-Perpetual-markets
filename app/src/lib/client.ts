@@ -3,7 +3,7 @@
 import * as anchor from "@anchor-lang/core";
 import BN from "bn.js";
 import { Buffer } from "buffer";
-import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import idl from "@/lib/wickless.idl.json";
 import type { LiveMarket, PositionRow } from "@/lib/live";
@@ -61,15 +61,21 @@ export async function getTestUsdc(connection: Connection, wallet: WalletLike) {
 export async function usdcBalance(connection: Connection, owner: PublicKey): Promise<bigint> {
   try { return BigInt((await connection.getTokenAccountBalance(usdcAta(owner))).value.amount); } catch { return 0n; }
 }
+/** A priority fee from the app's server (Helius's estimate on mainnet, recent network fees elsewhere), as the instruction that sets it. Never blocks a trade: no estimate, no instruction. */
+async function priorityFee(accounts: PublicKey[]): Promise<number> {
+  try { const r = await fetch(`/api/priority-fee?accounts=${accounts.map((a) => a.toBase58()).join(",")}`, { cache: "no-store" }); const j = await r.json(); return r.ok && Number.isFinite(j.microLamports) ? j.microLamports : 0; } catch { return 0; }
+}
+const feeIx = (microLamports: number) => (microLamports > 0 ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports })] : []);
 /** Run a trade that reads the market's price(s). If the sponsored Pyth accounts are fresh (and, for a pair, close together) the trade is one transaction on them;
  *  otherwise a signed update is fetched from the server and posted in the user's own bundle first, so a trade never waits for anyone to have pushed a price. */
 async function tradeWithPrices(connection: Connection, wallet: WalletLike, m: LiveMarket, build: (priceA: PublicKey, priceB: PublicKey) => Promise<TransactionInstruction>) {
   const feeds = m.kind === 1 ? [m.feedA, m.feedB] : [m.feedA];
+  const fee = await priorityFee([PROGRAM_ID, new PublicKey(m.key), addr.vault(new PublicKey(m.key))]);
   const state = await sponsoredState(connection, feeds, Math.floor(Date.now() / 1000)).catch(() => null);
-  if (state && sponsoredIsUsable(state)) return send(connection, wallet, [await build(addr.price(m.feedA), addr.price(m.kind === 1 ? m.feedB : m.feedA))]);
+  if (state && sponsoredIsUsable(state)) return send(connection, wallet, [...feeIx(fee), await build(addr.price(m.feedA), addr.price(m.kind === 1 ? m.feedB : m.feedA))]);
   const r = await fetch(`/api/price-update?ids=${feeds.join(",")}`, { cache: "no-store" });
   const j = await r.json(); if (!r.ok) throw new Error(`could not fetch a price update: ${j.error ?? r.status}`);
-  const txs = await postAndConsume(connection, wallet, j.data, async (get) => [await build(get(m.feedA), get(m.kind === 1 ? m.feedB : m.feedA))]);
+  const txs = await postAndConsume(connection, wallet, j.data, async (get) => [await build(get(m.feedA), get(m.kind === 1 ? m.feedB : m.feedA))], fee || 20_000);
   return sendInOrder(connection, wallet, txs);
 }
 export async function openRange(connection: Connection, wallet: WalletLike, m: LiveMarket, ia: number, ib: number, units: bigint, short: boolean, maxCost: bigint) {

@@ -43,9 +43,31 @@ Long plus short on the same band is +0.020 payout units, which is the fee. The s
 
 The ETH/BTC 4h pricing table has kurtosis 54.8. The largest standardised outcomes are dated events (20 May 2024, +14% in a few hours on the ETH ETF news, z of about 20; 9 Nov 2023; 13 Jul 2023), not data errors. The table is meant to be heavy. Removing the events would underprice tails.
 
-## 4. Reproduce
+## 4. How large should the inventory charge be?
+
+`keeper/src/exp-inventory.ts`. The program's quote has an optional inventory charge `k` (basis points, off today) that grows with how much a trade adds to the book's worst case. This replays the app's exact port of the program's pricing over **2,103 real 24-hour markets** (BTC, ETH, SOL, every day since 1 Jan 2025): a 3,000 USDC vault, 18 hourly entries of 20 to 50 USDC of payout on a +-3 node range around the spot, volatility from the published method, settlement at the price 24 hours later. Several crowds trade it. Base fee 1.5%, surcharge up to 3%.
+
+| Crowd | k = 0 (today) | k = 500 | **k = 1000** | k = 2000 | k = 5000 |
+| --- | --- | --- | --- | --- | --- |
+| everyone buys long: vault result / premium | +0.92% | +1.90% | **+2.86%** | +4.71% | +9.86% |
+| everyone buys short | +2.07% | +2.99% | **+3.88%** | +5.62% | +10.47% |
+| balanced (alternating) | +1.54% | +1.82% | **+2.10%** | +2.66% | +4.30% |
+| momentum crowd | +3.05% | +3.52% | **+3.99%** | +4.92% | +7.58% |
+| contrarian crowd | -0.06% | +0.53% | **+1.11%** | +2.26% | +5.53% |
+| fee a trader pays / premium, one-sided crowd | 1.5% | 2.5% | **3.4%** | 5.3% | 10.4% |
+| fee a trader pays / premium, balanced crowd | 1.5% | 1.8% | **2.1%** | 2.6% | 4.3% |
+
+**Reading it honestly.**
+- On average the vault already makes a small positive result against every crowd here, including a one-sided one (the contrarian crowd is the exception, at break-even). The earlier concern about drift beating the fee is real for the worst crowds and worst days, not for the average.
+- **The inventory charge does not reduce risk, it pays for it.** The share of markets losing more than 5% of the vault barely moves (one-sided crowd: 32.4% at k = 0, 32.0% at k = 1000, 29.0% at k = 5000) and the worst market stays near -370 USDC on a 3,000 USDC vault. What reduces the tail is exposure: the slope cap, the 25% price floor, and the pool's per-market and total caps. A third of one-sided markets losing more than 5% of the vault is the number a liquidity provider should be shown.
+- The charge is cheap for balanced flow (+0.6 points of premium at k = 1000) and bites on one-sided flow (+1.9 points), which is the intent.
+- **k = 1000 is the small value chosen:** it roughly doubles the fee on a one-sided crowd without making a balanced trader pay noticeably more. k = 5000 (the program's maximum) is a 10% fee on one-sided flow and would price users out.
+- Flow here is synthetic (the crowds are my definitions); the data and the pricing engine are real. Real flow will differ.
+
+## 5. Reproduce
 
 ```
 python3 tools/fetch_candles.py <dir> 2023-01-01 BTC-USD ETH-USD SOL-USD
 python3 tools/exp_intramarket_vol.py <dir> 24      # also 4 and 72
+cd keeper && npx tsx src/exp-inventory.ts <dir> 3000   # the inventory charge replay (about 3 minutes)
 ```
