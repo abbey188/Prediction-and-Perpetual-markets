@@ -581,7 +581,7 @@ async function main() {
     // ---- fund three markets from the pool; the limits are 50% of net asset value per market and 80% in total
     const nid = Number(((await (program.account as any).config.fetch(config)).nextMarketId).toString());
     const X = marketPda(nid), Y = marketPda(nid + 1), Z = marketPda(nid + 2), B = marketPda(nid + 3);
-    for (let i = 0; i < 4; i++) await create(nid + i, 0, "40000000000");
+    for (let i = 0; i < 4; i++) await create(nid + i, 0, "40000000000", { kernel: K2.publicKey });
     expectEq("a wallet that is neither keeper nor admin cannot fund a market", await errName(fundMarket(bob, X, 100n * U6_)), "Unauthorized");
     expectEq("a market may take at most 50% of the pool", await errName(fundMarket(admin, X, 500n * U6_ + 1n)), "CapExceeded");
     await program.methods.seedVault(bnn(10n * U6_)).accountsPartial({ admin: admin.publicKey, config, market: B, vault: vaultPda(B), adminUsdc: ata(admin), funding: fundingPda(B), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
@@ -602,7 +602,7 @@ async function main() {
 
     // ---- trades on the pool's markets
     for (const t of [t1, t2]) await faucet(t).catch(() => {});
-    const trade = (pk: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => open(pk, vaultPda(pk), k, n, ia, ib, units, short);
+    const trade = (pk: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => open(pk, vaultPda(pk), k, n, ia, ib, units, short, 1_000_000_000n, SOL_ACC, K2.publicKey);
     await trade(X, t1, 1, 24, 40, 30_000_000n, false); await trade(X, t2, 1, 24, 40, 30_000_000n, true); await trade(X, t1, 2, 20, 44, 25_000_000n, false);
     await trade(Z, t1, 1, 24, 40, 20_000_000n, false);
 

@@ -1,5 +1,5 @@
 // What a position pays at a settlement price: the same arithmetic as the program, so the app can show the payout before claiming.
-import { SC } from "@/lib/engine/quote";
+import { SC } from "./engine/quote";
 const nodePrice = (lo: bigint, hi: bigint, k: number) => lo + ((hi - lo) * BigInt(k)) / 64n;
 export function payoutOf(p: { kind: number; ia: number; ib: number; short: boolean; units: string; shape: number[]; gridLo: string; gridHi: string }, x: bigint): bigint {
   const lo = BigInt(p.gridLo), hi = BigInt(p.gridHi), units = BigInt(p.units);
