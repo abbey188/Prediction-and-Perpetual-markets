@@ -31,6 +31,7 @@ Date: 3 December 2026. Scope: `programs/wickless`, the keeper and the app's serv
 | 8 | A position cannot be closed for its rent once its market account is gone | Low | Open; rent is about 0.002 SOL per position |
 | 9 | Events use `emit!` (log based) | Info | Open; `emit_cpi!` is more robust for indexers |
 | 10 | Config, market and asset accounts have no reserved padding, so adding a field needs a migration | Design | New features use new accounts instead of changing these |
+| 11 | Admin parameter changes (fees, epochs, tables) take effect immediately; no hold-up period | Medium before real funds | Open. Raised by the perps admin checklist in the third-party auditor-skill (hold-up before changes apply). Plan: queue changes and apply after a delay, with an event, and put the upgrade authority behind a multisig |
 
 ## Not covered
 Independent audit, formal verification, economic attack simulation beyond the fuzz, mainnet oracle behaviour, and the upgrade authority being a single devnet key (should be a multisig before real funds).

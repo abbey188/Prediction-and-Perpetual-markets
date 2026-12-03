@@ -18,6 +18,13 @@ async function candles(product: string, granularity: number, start: number, end:
 }
 
 
+/** A pair has no exchange product of its own: its candles are the ratio of the two legs' USD candles on the times both have (open to open, close to close). */
+async function pairCandles(legA: string, legB: string, granularity: number, start: number, end: number): Promise<Row[]> {
+  const [ra, rb] = await Promise.all([candles(`${legA}-USD`, granularity, start, end), candles(`${legB}-USD`, granularity, start, end)]);
+  const mb = new Map(rb.map((r) => [r[0], r]));
+  return ra.filter((r) => mb.has(r[0])).map((r) => { const q = mb.get(r[0])!; const o = r[3] / q[3], c = r[4] / q[4]; return [r[0], Math.min(o, c), Math.max(o, c), o, c, 0] as Row; });
+}
+
 export async function GET(req: Request) {
   const url = new URL(req.url); const symbol = url.searchParams.get("symbol") ?? "SOL";
   const hours = Math.min(Math.max(Number(url.searchParams.get("hours") ?? 8), 2), 192);
@@ -27,7 +34,7 @@ export async function GET(req: Request) {
     const key = process.env.PYTH_API_KEY;
     const [h, minute] = await Promise.all([
       fetch(`${HERMES}?ids[]=${a.feed}${a.feedB ? `&ids[]=${a.feedB}` : ""}&parsed=true`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, cache: "no-store" }),
-      candles(a.product, 300, now - hours * 3600, now),
+      a.legs ? pairCandles(a.legs[0], a.legs[1], 300, now - hours * 3600, now) : candles(a.product!, 300, now - hours * 3600, now),
     ]);
     if (!h.ok) return Response.json({ error: `pyth ${h.status}`, detail: (await h.text()).slice(0, 200) }, { status: 502 });
     const parsed = (await h.json()).parsed as { id: string; price: { price: string; conf: string; expo: number; publish_time: number } }[];

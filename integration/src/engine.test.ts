@@ -49,4 +49,20 @@ check("later in the epoch the narrower remaining horizon makes an ATM range cost
 const crowded = { ...m, liab: Array.from({ length: GRID }, (_, k) => contrib(v5.ia, v5.ib, 4_000_000_000n, false, k)) };
 const qc = quote(crowded, cfg, spot, now, vault, v5.ia, v5.ib, 100_000_000n, false);
 check("a crowded book raises the fee (utilisation surcharge)", qc.feeBps > ql.feeBps, `${ql.feeBps} bps -> ${qc.feeBps} bps`);
+console.log("\nregistry: the one list of assets and pairs the app, keeper and setup all read");
+{
+  const { readFileSync } = await import("node:fs");
+  const reg = JSON.parse(readFileSync(new URL("../../app/src/lib/registry.json", import.meta.url), "utf8"));
+  const gen = readFileSync(new URL("../../tools/gen_ts_kernels.py", import.meta.url), "utf8");
+  const names: string[] = [...(/names = \[([^\]]*)\]/.exec(gen)![1].matchAll(/'([A-Z0-9_]+)'/g))].map((x) => x[1]);
+  check("every table id in the registry exists in the generated tables", Object.values<any>({ ...reg.assets, ...reg.pairs }).every((x) => x.firstTable + 1 < KERNELS.length));
+  for (const [k, a] of Object.entries<any>(reg.assets)) check(`${k}: has a feed, and its tables are ${k}_4H / ${k}_24H / ${k}_3D`, !!reg.feeds[k] && names[a.firstTable] === `${k}_4H` && names[a.firstTable + 1] === `${k}_24H` && names[a.firstTable + 2] === `${k}_3D`);
+  for (const [k, p] of Object.entries<any>(reg.pairs)) {
+    check(`${k}: both legs are listed assets with feeds, and the symbol fits the 8 byte on-chain field`, !!reg.assets[p.a] && !!reg.assets[p.b] && !!reg.feeds[p.a] && !!reg.feeds[p.b] && p.a !== p.b && k.length <= 8);
+    check(`${k}: its tables are ${p.a}_${p.b}_4H and ${p.a}_${p.b}_24H`, names[p.firstTable] === `${p.a}_${p.b}_4H` && names[p.firstTable + 1] === `${p.a}_${p.b}_24H`);
+    check(`${k}: the symbol is the two legs joined`, k === p.a + p.b);
+  }
+  check("no two registry entries share a feed id", new Set(Object.values(reg.feeds)).size === Object.keys(reg.feeds).length);
+}
+
 process.exit(summary() ? 0 : 1);

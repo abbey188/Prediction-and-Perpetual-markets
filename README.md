@@ -16,6 +16,7 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
 | Document | What it answers |
 | --- | --- |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit, the market lifecycle, how pair markets work, how to add a pair, what runs where |
 | [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md) | What was built, the audit for mocks and secrets, tests, weaknesses, what comes next |
 | [`docs/devnet-evidence.md`](docs/devnet-evidence.md) | Live lifecycle, pair market, 4-hour epochs, upgrade, with transaction links |
 | [`docs/TRUST-MODEL.md`](docs/TRUST-MODEL.md) | Exactly what the admin and keeper can and cannot do, read from the code |
@@ -37,10 +38,11 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 | --- | --- |
 | `programs/wickless/` | Anchor program: epoch markets, range and shape positions, pricing tables and calibrator, oracle reads, settlement, claims, quote views |
 | `keeper/` | Price posting, slot proofs, market lifecycle; setup, trader, quote and verify scripts |
-| `integration/` | On-chain regression on a local validator with real cloned Pyth accounts (213 checks), program-level fuzz, engine tests |
+| `integration/` | On-chain regression on a local validator with real cloned Pyth accounts (221 checks), program-level fuzz, engine tests |
 | `app/` | Next.js app and the TypeScript quote engine (an exact port of the program's arithmetic) |
+| `app/src/lib/registry.json` | The one list of assets, pairs, feed ids and table positions that the app, keeper and setup read |
 | `tools/` | Fetch public spot candles and fit the pricing tables that are written to on-chain accounts |
-| `docs/` | Review report, evidence, trust model, handoff |
+| `docs/` | Architecture, review report, evidence, trust model, security review, handoff |
 
 ## Building
 

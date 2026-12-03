@@ -15,16 +15,15 @@ export const KEYPAIR_PATH = (process.env.KEYPAIR ?? `${homedir()}/.config/solana
 export const DEPLOY_FILE = new URL("../state/deployment.json", import.meta.url).pathname;
 
 export const SC = 1_000_000_000_000n;
-export const FEEDS: Record<string, string> = {
-  SOL: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
-  BTC: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
-  ETH: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
-  DOGE: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c",
+// What the product trades comes from one registry shared with the app (app/src/lib/registry.json); nothing here lists assets or pairs.
+const REGISTRY = JSON.parse(readFileSync(new URL("../../app/src/lib/registry.json", import.meta.url), "utf8")) as {
+  feeds: Record<string, string>; assets: Record<string, { name: string; firstTable: number }>; pairs: Record<string, { a: string; b: string; name: string; coeffKey: string; firstTable: number }>;
 };
-/** Pair assets: the ratio of two feeds. `product` is the Coinbase product used for the volatility forecast, `coeffKey` the HAR coefficient set, `first` the id of its 4h table (24h follows). */
-export const PAIRS: Record<string, { a: string; b: string; product: string; coeffKey: string; first: number }> = {
-  ETHBTC: { a: "ETH", b: "BTC", product: "ETH-BTC", coeffKey: "ETH/BTC", first: 20 },
-};
+export const FEEDS: Record<string, string> = REGISTRY.feeds;
+/** Pair assets: the ratio of two feeds. `coeffKey` is the HAR coefficient set, `first` the id of its 4h table (24h follows). The volatility forecast is built from the two legs' USD candles, the same series the tables were fitted on. */
+export const PAIRS: Record<string, { a: string; b: string; coeffKey: string; first: number }> = Object.fromEntries(Object.entries(REGISTRY.pairs).map(([k, p]) => [k, { a: p.a, b: p.b, coeffKey: p.coeffKey, first: p.firstTable }]));
+/** First table id of each single asset (4h, 24h, 3d follow). */
+export const FIRST_TABLE: Record<string, number> = Object.fromEntries(Object.entries(REGISTRY.assets).map(([k, a]) => [k, a.firstTable]));
 export const sym = (s: string): number[] => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
 export const hexBytes = (h: string): number[] => Array.from(Buffer.from(h, "hex"));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -108,9 +107,14 @@ async function candles(product: string, hours: number): Promise<{ t: number; c: 
   }
   return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([t, c]) => ({ t, c }));
 }
+/** Hourly closes of a pair, a / b, from the two USD series on the hours both have (how the tables were fitted). */
+async function ratioCandles(a: string, b: string, hours: number): Promise<{ t: number; c: number }[]> {
+  const [ca, cb] = await Promise.all([candles(`${a}-USD`, hours), candles(`${b}-USD`, hours)]);
+  const mb = new Map(cb.map((x) => [x.t, x.c])); return ca.filter((x) => mb.has(x.t)).map((x) => ({ t: x.t, c: x.c / mb.get(x.t)! }));
+}
 export async function forecastSigma(asset: string, horizonHours: number): Promise<number> {
   const pair = PAIRS[asset];
-  const cs = await candles(pair ? pair.product : `${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
+  const cs = pair ? await ratioCandles(pair.a, pair.b, 760) : await candles(`${asset}-USD`, 760); const c = cs.map((x) => x.c); const n = c.length;
   const lr = c.slice(1).map((x, i) => Math.log(x / c[i])); // lr[i] is the return into candle i+1
   const rv = (w: number) => lr.slice(-w).reduce((s, x) => s + x * x, 0) / w;
   const sd = (w: number) => { const x = lr.slice(-w); const m = x.reduce((s, y) => s + y, 0) / w; return Math.sqrt(Math.max(x.reduce((s, y) => s + y * y, 0) / w - m * m, 1e-14)); };

@@ -22,7 +22,7 @@ async function main() {
     const spot = pair ? ((await readOne(hex(m.feedIdA))) * SC) / (await readOne(feedB)) : await readOne(hex(m.feedIdA));
     const full = await c.program.account.market.fetch(mk.publicKey); const vb = BigInt((await c.connection.getTokenAccountBalance(accs.vault)).value.amount);
     const state = { gridLo: toBig(m.gridLo), gridHi: toBig(m.gridHi), sigma: toBig(m.sigma), refPrice: toBig(m.refPrice), openTs: toBig(m.openTs), expiryTs: toBig(m.expiryTs), table, smax: toBig(m.smax), liab: full.liab.map((x: any) => toBig(x)), longAdjBps: toBig(m.longAdjBps), shortAdjBps: toBig(m.shortAdjBps) };
-    const label = `market ${m.id} ${pair ? Object.entries(PAIRS).find(([, p]) => FEEDS[p.a] === hex(m.feedIdA))?.[1].product : a} ${Number(m.expiryTs - m.openTs) / 3600}h`;
+    const label = `market ${m.id} ${pair ? Object.entries(PAIRS).find(([, p]) => FEEDS[p.a] === hex(m.feedIdA) && FEEDS[p.b] === feedB)?.[0] : a} ${Number(m.expiryTs - m.openTs) / 3600}h`;
     const entryOpen = Number(m.entryCloseTs) > now();
     const onchain = await sim(c.program.methods.quoteRange(24, 40, bn(U), false).accountsPartial(accs));
     const ts = quote(state, cf, spot, BigInt(now()), vb, 24, 40, U, false);

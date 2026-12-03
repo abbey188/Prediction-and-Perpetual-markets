@@ -4,10 +4,10 @@ import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } 
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { readFileSync } from "node:fs";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
-import { Ctx, PAIRS, bn, forecastSigma, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
+import { Ctx, FIRST_TABLE, PAIRS, bn, forecastSigma, log, pdas, readDeployment, setup, sleep, sym, writeDeployment, hexBytes, FEEDS } from "./common.js";
 
 // Table ids in app/src/lib/engine/kernels.ts: per asset, 4h then 24h then 3d.
-const FIRST_ID: Record<string, number> = { SOL: 4, BTC: 7, ETH: 10, DOGE: 13 };
+const FIRST_ID = FIRST_TABLE;
 const ASSETS_TO_SETUP = (process.env.ASSETS ?? "SOL").split(",").map((s) => s.trim()).filter(Boolean).filter((a) => !PAIRS[a]);
 const PAIRS_TO_SETUP = (process.env.PAIR_ASSETS ?? "").split(",").map((s) => s.trim()).filter((a) => PAIRS[a]);
 const KERNEL_IDS: Record<string, number> = {

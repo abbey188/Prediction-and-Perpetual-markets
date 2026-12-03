@@ -127,7 +127,7 @@ export default function Home() {
         </section>
 
         <aside className="rounded-lg border border-line bg-surface p-4">
-          {!model ? (!live.live ? <p className="text-mute">Loading live prices…</p> : <p className="rounded border border-line p-3 text-sm text-mute">No {ASSETS[symbol].feedB ? "pair" : "market"} is open for {symbol === "ETHBTC" ? "ETH/BTC" : symbol} {epoch} right now. Markets are opened by the keeper and take entries only for the first part of each epoch; pick another epoch or asset, or check back shortly. Nothing is quoted here until a market exists on-chain.</p>) : (<div className="flex flex-col gap-4">
+          {!model ? (!live.live ? <p className="text-mute">Loading live prices…</p> : <p className="rounded border border-line p-3 text-sm text-mute">No {ASSETS[symbol].feedB ? "pair" : "market"} is open for {ASSETS[symbol].name} {epoch} right now. Markets are opened by the keeper and take entries only for the first part of each epoch; pick another epoch or asset, or check back shortly. Nothing is quoted here until a market exists on-chain.</p>) : (<div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-1" role="group" aria-label="Direction">{[false, true].map((s) => <button key={String(s)} onClick={() => setShort(s)} className={`rounded py-2 text-sm font-medium ${short === s ? (s ? "bg-down text-bg" : "bg-up text-bg") : "border border-line text-mute"}`}>{s ? "Short" : "Long"}</button>)}</div>
 
             {lens === "trader" && <div>
