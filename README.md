@@ -1,10 +1,25 @@
 # Wickless
 
-Defined-risk range and shape positions on Solana tokens and token pairs. A position pays USDC according to where a price, or the ratio of two prices, settles. The most you can lose is your stake: no liquidation, no funding rate. Cash-settled in test USDC from Pyth, collateralised by a vault that prices every position from tables stored on-chain.
+**Perp-style exposure with a floor, and prediction-style precision, on one position.** Pick a price band or draw any payoff shape on a Solana token or a token pair; pay your stake; lose at most your stake. No liquidation, no funding rate, no order book. Cash-settled in test USDC from Pyth and priced on chain from frozen, hashable tables.
 
 **Status:** hackathon build for Solana Perps and Prediction Markets (submissions close 8 December 2026, 4:00pm ET). Devnet and test funds only. Unaudited.
 
 Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
+
+| | A typical perpetual | A typical binary prediction market | Wickless |
+| --- | --- | --- | --- |
+| Worst case | Liquidation, sometimes before the move you wanted | Lose the stake | **Lose the stake** |
+| Payoff | Linear in price | Yes or no | **A band or any shape of the price, or of a ratio of two prices** |
+| Needs a counterparty book | Yes | Yes | **No: priced from on-chain tables against a collateralised vault** |
+| Where the price comes from | Oracle plus funding | The market's own order flow | **Pyth, settled on the median of five first-update proofs** |
+
+## Verify it in sixty seconds
+
+```
+cd keeper && pnpm install && pnpm audit -- --so <a build of this source>
+```
+
+No key, nothing sent. It checks that the deployed program is this source, that every pricing table equals the data generated in this repository, that every market passes the program's own solvency check, that every settlement was computed as claimed, that the treasury pool's books balance, and that each market's volatility follows the published method. A reviewer's guide is in [`docs/FOR-JUDGES.md`](docs/FOR-JUDGES.md).
 
 ## Evidence standard
 
@@ -16,6 +31,9 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
 | Document | What it answers |
 | --- | --- |
+| [`docs/FOR-JUDGES.md`](docs/FOR-JUDGES.md) | A five-minute path through the repository, with the commands to run |
+| [`docs/DEEP-REVIEW.md`](docs/DEEP-REVIEW.md) | An unflattering review of the mathematics, economics, security and product, and what changed because of it |
+| [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | Backtests behind the pricing decisions, with the honest reading of each |
 | [`docs/GAPS.md`](docs/GAPS.md) | Every gap the reviews raised, closed or open, and why |
 | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | RPCs, keys, roles, every variable, health and monitoring |
 | [`docs/KEEPER-RUNBOOK.md`](docs/KEEPER-RUNBOOK.md) | Running the keeper as a scheduled tick, free |
