@@ -30,7 +30,7 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 | The vault cannot owe more than it holds | Admission rule plus public `check_solvency`; conservation checked by the fuzz (`integration/src/fuzz.ts`) |
 | Max loss is the stake | Signed cost limit is a hard ceiling; positions that cost more than they can pay are refused (`GuaranteedLoss`) |
 | App quotes equal the program's | On-chain quote views match the TypeScript engine within 0.0001 USDC (`keeper/src/quote.ts`) |
-| Pair markets settle on a real ratio | ETH/BTC market 21, independently recomputed to the micro-USDC |
+| Pair markets settle on a real ratio | ETH/BTC, BTC/SOL, ETH/SOL and DOGE/SOL markets, independently recomputed to the micro-USDC (`docs/devnet-evidence.md`) |
 
 ## Layout
 

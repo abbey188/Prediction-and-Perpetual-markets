@@ -1,7 +1,4 @@
 {
-  "program": "EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu",
-  "cluster": "devnet",
-  "note": "Pricing table accounts finalised on devnet. Names are asset_horizon (the 24h tables were re-uploaded with the correct horizon label); ETHBTC is the ETH/BTC pair.",
   "kernels": {
     "SOL_4H": "ELsbS7XYH9iYUymWgeSiZvvzw9y9pM8QeiGFqwWS6AeA",
     "SOL_3D": "5qqZ2pTVYE2zWvPWxXWt3MVCYQ2aVswCTNT6h1M9ijS1",
@@ -16,8 +13,15 @@
     "ETH_24H": "CvP7sNM8dz6DBBrCFCr4dJe3izN12Pz4kfa2disF183",
     "DOGE_24H": "9UHmyiSsGRKu6X1tRr1PWE9MFUViiuho8cjwWPov4kRr",
     "ETHBTC_4H": "HP1SJgh9h7WZZh9Y1xEjMkEvY9qbAkbwqzSxEegKSHNo",
-    "ETHBTC_24H": "FBYw4ay4JYT83KSgSRF38wF8N6jtSgeiU1Nz6GnSxzjz"
+    "ETHBTC_24H": "FBYw4ay4JYT83KSgSRF38wF8N6jtSgeiU1Nz6GnSxzjz",
+    "BTCSOL_4H": "9vTRaMD5mKGoiVPx1fSRHQZ2V1aDtw27iHzoh4mt5a6k",
+    "BTCSOL_24H": "GkCQFPbSA9JjwSombA2GsB2zEcbbb2b2oDLbD9wcA481",
+    "ETHSOL_4H": "6eJ931C77WYfekuYK6EZCCxZ4VSQbFpsLWKbM4795xZ9",
+    "ETHSOL_24H": "BmKpBGvLUTJBKbfEYTL9skZU3iDF35bGsESupyMyixrt",
+    "DOGESOL_4H": "9Yq7AdhFgFeRgGWWEHddYN7oCdZCGYajTWPUfMDxehwb",
+    "DOGESOL_24H": "2RhqcgLP7aPpMaQzHhW6vuqUR2WPKetpMCRnrBKTqB3c"
   },
+  "calibrators": {},
   "epochs": {
     "SOL:0": 14400,
     "SOL:1": 1800,
@@ -37,7 +41,15 @@
     "DOGE:3": 259200,
     "ETHBTC:0": 14400,
     "ETHBTC:1": 1800,
-    "ETHBTC:2": 86400
-  },
-  "calibrators": {}
+    "ETHBTC:2": 86400,
+    "BTCSOL:0": 14400,
+    "BTCSOL:1": 1800,
+    "BTCSOL:2": 86400,
+    "ETHSOL:0": 14400,
+    "ETHSOL:1": 1800,
+    "ETHSOL:2": 86400,
+    "DOGESOL:0": 14400,
+    "DOGESOL:1": 1800,
+    "DOGESOL:2": 86400
+  }
 }

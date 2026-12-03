@@ -84,3 +84,19 @@ Markets 11 to 14 (SOL, BTC, ETH, DOGE) opened 18:38 UTC with 2,000 USDC vaults, 
 | 14 | DOGE | 0.058263 |
 
 No trader positions were opened on these four markets, so no payouts are shown; payouts on 30-minute, 4-hour-style and pair markets are in the sections above, and the 24-hour market 15 holds four live positions that settle on 3 Dec.
+
+## Three more pairs: BTC/SOL, ETH/SOL, DOGE/SOL (markets 22 to 24, 3 Dec)
+
+Each pair has its own 4-hour and 24-hour table, uploaded and frozen on devnet, and a 30-minute test epoch on the 4-hour table. One live market per pair, 2,000 USDC vault, four positions each (long range, short range, bell shape, V shape), real Pyth prices for both legs.
+
+| Pair | Market | Create | Settlement ratio (median of 5) | Median recomputed independently | Payouts claimed vs recomputed |
+| --- | --- | --- | --- | --- | --- |
+| BTC/SOL | 22 | [tx](https://explorer.solana.com/tx/reppXvS6EthpRFUeYtQRo5eSEBkjVM9cQz7eJNSRf73AKxLaHCaTb6QP5uyRC1ZtYxJkBHU1n9egfZnPatLKzDh?cluster=devnet) | 791.394868 | match | 0, 2.647336, 6.663964, 30.353511 USDC: all equal |
+| ETH/SOL | 23 | [tx](https://explorer.solana.com/tx/BUFmVnZ7rrjay5nL7C8XuYPjQpG55RRfaDZ7vtreEemxiDivxgScmJ1zjkGDvYZUnSQn7YgA3bxKc8Gv9T8ipyc?cluster=devnet) | 23.562501 | match | 44.245117, 0, 4.137158, 34.423262 USDC: all equal |
+| DOGE/SOL | 24 | [tx](https://explorer.solana.com/tx/3GfNMPKtwJpXz8QEPeKgrcgRjmHW49MrGUtHkaGfVna9Em2HEevdUoTH1s311PM92X7dwCpyc6zX2NBE6UxsjYiM?cluster=devnet) | 0.000820 | match | 1.681858, 43.481663, 5.663473, 33.265148 USDC: all equal |
+
+- Every sample was the first Pyth update at its slot time (publish time minus slot time 0 s in all 15 samples).
+- Live `quote_range` equalled the TypeScript engine to the micro-USDC on ETH/SOL (12.487078) and DOGE/SOL (10.036936).
+- The vault total owed differed from the sum of the recomputed payouts by at most 6 micro-USDC (rounding in the sum of per-position payouts).
+- Finding: the first BTC/SOL open was refused with `StaleOracle` because the sponsored BTC price account on devnet was old; it worked after the keeper pushed fresh prices. Trading non-SOL assets on devnet currently depends on the keeper pushing prices. Planned fix: the app attaches a fresh Pyth update in the user's own transaction.
+- Table and asset set-up used 0.26 SOL. Asset definitions: [BTC/SOL](https://explorer.solana.com/tx/23QsZmCKsUrTjU7fzSGWao2F8573QN4ANS5eC3qv124twHqDG8BdgttPHssx2pn5zUTfhA2KuxdXbyMBKryG6s1B?cluster=devnet), [ETH/SOL](https://explorer.solana.com/tx/3EQWQdQeKr1AJBJZvQMxtV8KfDRaeTV84NCVf63jF9avZjfdpF5K3NTK2DiW73ipK7WZStCw92V9LmWseNszH3pJ?cluster=devnet), [DOGE/SOL](https://explorer.solana.com/tx/5X6HvBBFLyvHtGD5WbUy4vNxQh3iYKqCJCJzYnd9aXQJ9srax8RcXHxpKQYUriZ1wRqhdtBe46pNYUzRTKbhxTsm?cluster=devnet).
