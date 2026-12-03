@@ -21,6 +21,10 @@ A single public endpoint is not enough for sustained use: `api.devnet.solana.com
 - **Browser:** talks only to the app's own `/api/rpc`, which allows a fixed list of read and send methods and limits each client to 240 requests a minute (`RPC_RATE_PER_MIN`). The keys inside the URLs never leave the server.
 - **WebSockets** are not used anywhere; transactions are confirmed by polling, so any HTTPS-only provider works.
 
+### Helius (developer plan)
+
+From Helius's own documentation: the developer plan is 10M credits a month, 50 RPC requests a second and 10 a second for the DAS and enhanced APIs. A standard call costs 1 credit, `getProgramAccounts` 10, `getTransactionsForAddress` 10 or more, a webhook event 1, the priority-fee API 1, and Sender nothing. Checked against our key on devnet: `getTransactionsForAddress` works and `getPriorityFeeEstimate` does not (method not found), so the priority-fee call is a mainnet feature and devnet needs the standard `getRecentPrioritizationFees`. Credits matter here because the app and the keeper read every market with `getProgramAccounts`: the app caches that for 10 seconds, which bounds it to about 2.6M credits a month however many people look.
+
 ## Pyth Hermes
 
 - The program accepts only verified Pyth updates; Hermes is where the keeper and the app fetch them.

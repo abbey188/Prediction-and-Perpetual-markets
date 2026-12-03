@@ -1,10 +1,11 @@
 // The live protocol state for the app: fee schedule and every market that has not been closed, with its vault balance. Decoded on the server and cached for a few seconds.
 import { connection as dynamic } from "next/server";
 import { P, marketView, parsePriceAccount, priceAccount, serverProgram } from "@/lib/server/chain";
+// 10 s: each refresh reads every market (getProgramAccounts, 10 Helius credits), so this cache is what keeps a busy page inside the plan's credits
 let memo: { at: number; body: any } | null = null;
 export async function GET() {
   await dynamic();
-  if (memo && Date.now() - memo.at < 3000) return Response.json(memo.body);
+  if (memo && Date.now() - memo.at < 10_000) return Response.json(memo.body);
   try {
     const { program, connection } = serverProgram();
     const [cfg, all] = await Promise.all([program.account.config.fetch(P.config()), program.account.market.all()]);
