@@ -2,6 +2,7 @@
 import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID } from "../../app/src/lib/engine/quote.js";
 import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
+import { parseHelius, medianNonZero } from "../../app/src/lib/feeParse.js";
 import { check, summary } from "./util.js";
 
 const spot = 100n * SC;
@@ -49,6 +50,13 @@ check("later in the epoch the narrower remaining horizon makes an ATM range cost
 const crowded = { ...m, liab: Array.from({ length: GRID }, (_, k) => contrib(v5.ia, v5.ib, 4_000_000_000n, false, k)) };
 const qc = quote(crowded, cfg, spot, now, vault, v5.ia, v5.ib, 100_000_000n, false);
 check("a crowded book raises the fee (utilisation surcharge)", qc.feeBps > ql.feeBps, `${ql.feeBps} bps -> ${qc.feeBps} bps`);
+console.log("\npriority fee parsing");
+check("Helius's documented answer is read as micro-lamports per compute unit", parseHelius('{"jsonrpc":"2.0","result":{"priorityFeeEstimate":120000.0},"id":1}') === 120000);
+check("a Helius error (method not found on devnet) is not a fee", parseHelius('{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":1}') === null);
+check("a malformed answer is not a fee", parseHelius("not json") === null && parseHelius('{"result":{"priorityFeeEstimate":"x"}}') === null);
+check("the standard answer is the median of the non-zero fees", medianNonZero('{"result":[{"prioritizationFee":0},{"prioritizationFee":5},{"prioritizationFee":1},{"prioritizationFee":9}]}') === 5);
+check("all-zero recent fees give zero (the caller applies its floor)", medianNonZero('{"result":[{"prioritizationFee":0},{"prioritizationFee":0}]}') === 0);
+
 console.log("\nregistry: the one list of assets and pairs the app, keeper and setup all read");
 {
   const { readFileSync } = await import("node:fs");
