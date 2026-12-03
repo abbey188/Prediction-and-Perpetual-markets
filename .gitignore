@@ -11,3 +11,4 @@ target/
 # local tooling, not part of the project
 .agents/
 skills-lock.json
+!.env.example
