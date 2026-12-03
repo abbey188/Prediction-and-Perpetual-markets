@@ -14,7 +14,7 @@ Every gap raised by the external review (`docs/REVIEW-REPORT.md`), by the securi
 | 5b | Keeper-proposed volatility | **Closed by design** | Bounded on chain by each epoch's `sigma_min` and `sigma_max` |
 | 5c | Upgrade authority is one key | **Open, mainnet task** | See the time-lock reasoning below. Move it to a multisig before any real funds; devnet keeps one key |
 | 5d | No independent audit | **Open** | Self-review, third-party checklist pass, fuzz and regression are in the repository; a professional audit is a mainnet task |
-| 6 | Devnet only | **Accepted** | Hackathon scope. Mainnet build is `--no-default-features`, which removes the test-money instructions and uses the production timings |
+| 6 | Devnet only | **Accepted** | Hackathon scope. The mainnet build is `--no-default-features`, which removes the test-money instructions |
 | 7 | Repository is private | **Needs you** | Public or collaborator access is your decision |
 
 ## The reviewer's ranked list

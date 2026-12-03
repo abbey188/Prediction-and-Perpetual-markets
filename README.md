@@ -16,6 +16,10 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
 | Document | What it answers |
 | --- | --- |
+| [`docs/GAPS.md`](docs/GAPS.md) | Every gap the reviews raised, closed or open, and why |
+| [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | RPCs, keys, roles, every variable, health and monitoring |
+| [`docs/KEEPER-RUNBOOK.md`](docs/KEEPER-RUNBOOK.md) | Running the keeper as a scheduled tick, free |
+| [`docs/QUOTE-VIEWS.md`](docs/QUOTE-VIEWS.md) | Pricing a position from another program or front end |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit, the market lifecycle, how pair markets work, how to add a pair, what runs where |
 | [`docs/TREASURY-POOL.md`](docs/TREASURY-POOL.md) | The curated liquidity pool: who can provide liquidity, how it funds markets, limits, accounting, what the keeper cannot do |
 | [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md) | What was built, the audit for mocks and secrets, tests, weaknesses, what comes next |
@@ -31,6 +35,7 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 | The vault cannot owe more than it holds | Admission rule plus public `check_solvency`; conservation checked by the fuzz (`integration/src/fuzz.ts`) |
 | Max loss is the stake | Signed cost limit is a hard ceiling; positions that cost more than they can pay are refused (`GuaranteedLoss`) |
 | App quotes equal the program's | On-chain quote views match the TypeScript engine within 0.0001 USDC (`keeper/src/quote.ts`) |
+| Everything on chain checks out, by anyone | `cd keeper && pnpm audit`: program bytes, every pricing table against the repository's data, the program's own solvency check on every market, every settlement recomputed, the pool's accounting, the oracle configuration (54 checks, no key needed) |
 | The treasury pool cannot be drained by the keeper | Pool money can only move into a market vault, inside on-chain per-market and total limits; the admin cannot seed or sweep a pool market (`docs/TREASURY-POOL.md`, local regression section O) |
 | Pair markets settle on a real ratio | ETH/BTC, BTC/SOL, ETH/SOL and DOGE/SOL markets, independently recomputed to the micro-USDC (`docs/devnet-evidence.md`) |
 

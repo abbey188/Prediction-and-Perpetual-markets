@@ -162,3 +162,14 @@ The admin made a new key the program's keeper (`set_keeper`, [tx](https://explor
 - **13 refusals (13 of 13).** Tried for real with the hot key: it cannot change fees, pause, replace the keeper, hand over the admin role, sweep or close a market, define an asset, change the pool's limits, allow itself as a provider, deposit or withdraw as a provider, fund past the per-market limit, or seed a vault from its own wallet. (`keeper/src/hotchecks.ts`)
 - **Health report.** Each tick wrote `state/health.json` (no problems reported; marketsWaitingToSettle 0 at the end), and exit codes 0, 1 and 2 were each exercised (healthy, a problem found, no RPC reachable).
 - **Pool after five closed fundings.** Cash 335.664752 USDC for 300 shares (share price 1.118883); realised result +68.343547 USDC across 1,000 USDC deployed over five markets, four gaining and one losing. Again the traders are the project's own test wallets, so this shows the mechanism, not an expected return.
+
+## Public audit of the whole deployment (3 Dec, 19:48 UTC)
+
+`cd keeper && pnpm audit -- --so <build of this source>` against the live devnet deployment, no key: **54 checks passed, 0 failed**.
+
+- The deployed program bytes equal a build of this source (625,040 bytes, sha256 `8a0c61aefd7d7bde...`), the rest of the account is zero padding. Upgrade authority and admin are the same single devnet wallet (noted as a mainnet task).
+- 25 pricing tables on chain: the 20 that epochs use each equal the table generated in this repository (hash shown per table); the 5 others are orphans from an early setup run, used by no epoch.
+- The program's own `check_solvency` simulated on all 34 markets: all pass.
+- All 32 settled markets: the median of the stored samples equals the settlement price and every sample was published inside its slot window.
+- The pool: total shares equal the providers' shares, deployed capital equals the open fundings, the realised result equals returned minus funded over the closed fundings (68.343547 USDC).
+- All four registry feed ids are served by Pyth Hermes; all eight assets' on-chain feed ids equal the registry.
