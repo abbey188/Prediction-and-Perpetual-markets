@@ -4,7 +4,7 @@ import Chart, { Body } from "@/components/Chart";
 import { ASSETS, EPOCHS, EpochKey } from "@/lib/assets";
 import { GRID, SC, nodePrice, quote, quoteShape, unitsForStake, unitsForStakeSpec, INTERVALS, MIN_WIDTH } from "@/lib/engine/quote";
 import { leverageRange, perpSummary, perpToRange } from "@/lib/engine/perp";
-import { nodeWeights, previewMarket, probAbove, toNum } from "@/lib/model";
+import { nodeWeights, probAbove, toNum } from "@/lib/model";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import Positions from "@/components/Positions";
@@ -19,11 +19,8 @@ const SHAPES: Record<Exclude<Payoff, "range">, { label: string; g: number[]; tex
   stay: { label: "Stay put", g: vee.map((x) => 255 - x), text: "Pays in full at today's price and nothing once it ends a full standard deviation away." },
   move: { label: "Big move", g: vee, text: "Pays more the further the price ends from today's, up or down." },
 };
-interface Data { symbol: string; price: number; conf: number; publishTime: number; now: number; hourlyVol: number; history: [number, number, number, number, number, number][] }
-const fx = (x: number) => BigInt(Math.round(x * 1e12));
+interface Data { symbol: string; price: number; conf: number; publishTime: number; now: number; history: [number, number, number, number, number, number][] }
 const usd = (m: bigint) => (Number(m) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const CFG = { baseFeeBps: 150n, surchargeMaxBps: 300n };
-const PREVIEW_VAULT = 10_000_000_000n; // preview assumption: 10,000 test USDC in the vault, empty book
 
 function fmtPrice(x: number) { return x >= 1000 ? x.toFixed(0) : x >= 10 ? x.toFixed(2) : x >= 1 ? x.toFixed(3) : x.toFixed(5); }
 /** Average-price bodies: each body spans `bucket` seconds and is drawn from the previous bucket's average to this one's. */
@@ -55,14 +52,16 @@ export default function Home() {
   }, [symbol, epoch]);
 
   const model = useMemo(() => {
-    if (!data) return null;
+    if (!liveMarket || !table || !live.live) return null;   // no open market, no quote: every number shown comes from a market that exists on-chain
     const pa = liveMarket ? live.live?.prices?.[liveMarket.feedA] : undefined; const pb = liveMarket && liveMarket.kind === 1 ? live.live?.prices?.[liveMarket.feedB] : undefined;
     const liveSpot = pa && (liveMarket!.kind === 0 || pb) ? { price: liveMarket!.kind === 1 ? ((BigInt(pa.price) * SC) / BigInt(pb!.price)).toString() : pa.price, publishTime: pb ? Math.min(pa.publishTime, pb.publishTime) : pa.publishTime } : undefined;
-    const spot = liveSpot ? BigInt(liveSpot.price) : fx(data.price), now = liveSpot ? BigInt(live.live!.serverTime) : BigInt(data.now), hours = EPOCHS[epoch].hours;   // a live market is priced on the on-chain oracle price, the one the program will use
-    const isLive = !!(liveMarket && table && live.live);
-    const m = isLive ? toMarketState(liveMarket!, table!) : previewMarket(symbol, data.price, data.hourlyVol, epoch, now, now + BigInt(hours * 3600));
-    const cfg = isLive ? { baseFeeBps: BigInt(live.live!.config.baseFeeBps), surchargeMaxBps: BigInt(live.live!.config.surchargeMaxBps), invKBps: BigInt(live.live!.config.invKBps) } : CFG;
-    const vaultBal = isLive ? BigInt(liveMarket!.vault) : PREVIEW_VAULT;
+    if (!liveSpot) return null;   // priced on the on-chain oracle price, the one the program will use
+    const spot = BigInt(liveSpot.price);
+    const now = BigInt(live.live.serverTime);
+    const isLive = true;
+    const m = toMarketState(liveMarket, table);
+    const cfg = { baseFeeBps: BigInt(live.live.config.baseFeeBps), surchargeMaxBps: BigInt(live.live.config.surchargeMaxBps), invKBps: BigInt(live.live.config.invKBps) };
+    const vaultBal = BigInt(liveMarket.vault);
     const lr = leverageRange(m.gridLo, m.gridHi, spot);
     const maxLev = Math.max(Math.min(40, Math.floor(lr.max)), Math.min(lr.max, Math.ceil(lr.min) + 20));
     const lev = Math.min(Math.max(leverage, lr.min), maxLev);
@@ -78,7 +77,7 @@ export default function Home() {
     const pFloor = probAbove(m.table, spot, sPrice, floorP), pCap = probAbove(m.table, spot, sPrice, capP);
     const columns = Array.from({ length: 22 }, (_, c) => nodeWeights(m, spot, 0.04 + (0.96 * (c + 1)) / 22));
     return { shape, isLive, maxLev, m, spot, lr, lev, view, a, b, units, q, floorP, capP, pAboveFloor: pFloor, pAboveCap: pCap, columns, sd: toNum(sPrice) };
-  }, [data, epoch, lens, leverage, stake, short, ia, ib, payoff, liveMarket, table, live.live]);
+  }, [epoch, lens, leverage, stake, short, ia, ib, payoff, liveMarket, table, live.live]);
 
   const age = data ? Math.max(0, data.now - data.publishTime) : null;
   const summary = model && model.q.ok && !model.shape ? perpSummary(model.spot, { ...model.view, ia: model.a, ib: model.b, floor: model.floorP, cap: model.capP }, model.units, model.q.premium, short) : null;
@@ -98,7 +97,7 @@ export default function Home() {
         <div className="flex items-center gap-3"><svg viewBox="0 0 9 15" width="14" height="23" aria-hidden>{Array.from({ length: 13 }).map((_, r) => Array.from({ length: 7 }).map((__, c) => <rect key={`${r}${c}`} x={c + 1} y={r + 1} width={0.9} height={0.9} fill={`var(--b${Math.min(5, Math.max(0, Math.round(((c / 6) * 0.55 + ((12 - r) / 12) * 0.45 - 0.3) / 0.48 * 5)))})`} />))}</svg><span className="text-lg font-semibold tracking-tight">wickless</span></div>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`${chip} text-amber`}>devnet · test funds</span>
-          <span className={`${chip} ${model?.isLive ? "text-up" : "text-mute"}`}>{model?.isLive ? `live market #${liveMarket!.id}` : "no open market · indicative quote"}</span>
+          <span className={`${chip} ${model ? "text-up" : "text-mute"}`}>{model ? `live market #${liveMarket!.id}` : "no open market"}</span>
           <WalletMultiButton style={{ height: 30, fontSize: 12, padding: "0 12px", borderRadius: 4 }} />
           <span className={`${chip} flex items-center gap-2`}><span className="inline-block h-2 w-2 rounded-full" style={{ background: age !== null && age <= 15 ? "var(--live)" : "var(--warn)", boxShadow: age !== null && age <= 15 ? "0 0 8px var(--live)" : "none" }} />{age === null ? "connecting" : age <= 15 ? `Pyth live · ${age}s` : `Pyth ${age}s old`}</span>
         </div>
@@ -128,7 +127,7 @@ export default function Home() {
         </section>
 
         <aside className="rounded-lg border border-line bg-surface p-4">
-          {!model ? <p className="text-mute">Loading live prices…</p> : (<div className="flex flex-col gap-4">
+          {!model ? (!live.live ? <p className="text-mute">Loading live prices…</p> : <p className="rounded border border-line p-3 text-sm text-mute">No {ASSETS[symbol].feedB ? "pair" : "market"} is open for {symbol === "ETHBTC" ? "ETH/BTC" : symbol} {epoch} right now. Markets are opened by the keeper and take entries only for the first part of each epoch; pick another epoch or asset, or check back shortly. Nothing is quoted here until a market exists on-chain.</p>) : (<div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-1" role="group" aria-label="Direction">{[false, true].map((s) => <button key={String(s)} onClick={() => setShort(s)} className={`rounded py-2 text-sm font-medium ${short === s ? (s ? "bg-down text-bg" : "bg-up text-bg") : "border border-line text-mute"}`}>{s ? "Short" : "Long"}</button>)}</div>
 
             {lens === "trader" && <div>

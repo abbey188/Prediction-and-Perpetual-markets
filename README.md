@@ -1,26 +1,52 @@
 # Wickless
 
-Scalar prediction market on Solana. A position pays USDC according to where a token's price, or its ratio to SOL, settles between a floor and a cap. Cash-settled from a Pyth price, fully collateralised, priced by a per-market vault. Maximum loss is the stake. Nothing to liquidate, no funding.
+Defined-risk range and shape positions on Solana tokens and token pairs. A position pays USDC according to where a price, or the ratio of two prices, settles. The most you can lose is your stake: no liquidation, no funding rate. Cash-settled in test USDC from Pyth, collateralised by a vault that prices every position from tables stored on-chain.
 
-**Status:** work in progress for the Solana Perps and Prediction Markets hackathon (submissions close 8 December 2026, 4:00pm ET). Devnet and test funds only. Unaudited.
+**Status:** hackathon build for Solana Perps and Prediction Markets (submissions close 8 December 2026, 4:00pm ET). Devnet and test funds only. Unaudited.
+
+Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
 ## Evidence standard
 
-- Results that count are **live tests on Solana devnet** with real Pyth prices and real transactions, each linked to an explorer transaction.
-- **No mock-ups.** No mocked screens, mocked price feeds or simulated markets in this repository.
+- Results that count are live tests on Solana devnet with real Pyth prices and real transactions, each linked to an explorer transaction in [`docs/devnet-evidence.md`](docs/devnet-evidence.md).
+- No mocked screens, mocked price feeds or simulated markets. If no market is open the app says so and quotes nothing.
+- The deployed program is byte-identical to a build of this source with default features (check in [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md)).
+
+## What to read first
+
+| Document | What it answers |
+| --- | --- |
+| [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md) | What was built, the audit for mocks and secrets, tests, weaknesses, what comes next |
+| [`docs/devnet-evidence.md`](docs/devnet-evidence.md) | Live lifecycle, pair market, 4-hour epochs, upgrade, with transaction links |
+| [`docs/TRUST-MODEL.md`](docs/TRUST-MODEL.md) | Exactly what the admin and keeper can and cannot do, read from the code |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Live state and operating notes |
+
+## Claims and where to check them
+
+| Claim | Check |
+| --- | --- |
+| Nobody can change a settlement price | `settle` is open to anyone; the price is the median of five samples, each the first Pyth update at its slot time (`programs/wickless/src/oracle.rs`, `lib.rs`) |
+| The vault cannot owe more than it holds | Admission rule plus public `check_solvency`; conservation checked by the fuzz (`integration/src/fuzz.ts`) |
+| Max loss is the stake | Signed cost limit is a hard ceiling; positions that cost more than they can pay are refused (`GuaranteedLoss`) |
+| App quotes equal the program's | On-chain quote views match the TypeScript engine within 0.0001 USDC (`keeper/src/quote.ts`) |
+| Pair markets settle on a real ratio | ETH/BTC market 21, independently recomputed to the micro-USDC |
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `programs/wickless/` | Anchor program: epoch markets, range positions, collateral guard, oracle reads, settlement on a price average, claims |
-| `keeper/` | The keeper: price posting, settlement slot proofs, market lifecycle; setup and trader scripts |
-| `integration/` | On-chain tests on a local validator with real cloned Pyth accounts, and the TypeScript engine tests |
-| `app/` | Next.js app and the TypeScript pricing engine (exact port of the program's arithmetic) |
-| `tools/` | `fetch_candles.py` and `fit_kernels.py`: produce the pricing tables that are written to on-chain accounts from public Coinbase spot candles |
+| `programs/wickless/` | Anchor program: epoch markets, range and shape positions, pricing tables and calibrator, oracle reads, settlement, claims, quote views |
+| `keeper/` | Price posting, slot proofs, market lifecycle; setup, trader, quote and verify scripts |
+| `integration/` | On-chain regression on a local validator with real cloned Pyth accounts (213 checks), program-level fuzz, engine tests |
+| `app/` | Next.js app and the TypeScript quote engine (an exact port of the program's arithmetic) |
+| `tools/` | Fetch public spot candles and fit the pricing tables that are written to on-chain accounts |
+| `docs/` | Review report, evidence, trust model, handoff |
 
-Code is added here as it is built during the hackathon.
+## Building
 
-## Credits
+```
+cargo test --manifest-path programs/wickless/Cargo.toml
+cargo build-sbf --tools-version v1.54 --arch v3 --manifest-path programs/wickless/Cargo.toml   # needs the Agave 4.x toolchain
+```
 
-Planned scaffold and maths library: [Mattdgn/pm-amm](https://github.com/Mattdgn/pm-amm) (MIT). It will be declared here when used.
+Mainnet builds must use `--no-default-features` so the test-money instructions (`faucet`, `admin_mint`) are compiled out. The `relaxed-slots` feature is for local-validator regression only and is never deployed.

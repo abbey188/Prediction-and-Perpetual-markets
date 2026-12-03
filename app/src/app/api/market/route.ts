@@ -17,12 +17,6 @@ async function candles(product: string, granularity: number, start: number, end:
   return [...out.values()].sort((a, b) => a[0] - b[0]);
 }
 
-/** Hourly volatility: the highest of the 7, 14 and 30 day estimates, as the program's markets use. */
-function hourlyVol(hourly: Row[]): number {
-  const lr: number[] = []; for (let i = 1; i < hourly.length; i++) if (hourly[i][0] - hourly[i - 1][0] === 3600) lr.push(Math.log(hourly[i][4] / hourly[i - 1][4]));
-  const sd = (w: number) => { const x = lr.slice(-w); const m = x.reduce((a, b) => a + b, 0) / x.length; return Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / x.length); };
-  return Math.max(sd(168), sd(336), sd(720));
-}
 
 export async function GET(req: Request) {
   const url = new URL(req.url); const symbol = url.searchParams.get("symbol") ?? "SOL";
@@ -31,10 +25,9 @@ export async function GET(req: Request) {
   const now = Math.floor(Date.now() / 1000);
   try {
     const key = process.env.PYTH_API_KEY;
-    const [h, minute, hourly] = await Promise.all([
+    const [h, minute] = await Promise.all([
       fetch(`${HERMES}?ids[]=${a.feed}${a.feedB ? `&ids[]=${a.feedB}` : ""}&parsed=true`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, cache: "no-store" }),
       candles(a.product, 300, now - hours * 3600, now),
-      candles(a.product, 3600, now - 31 * 86400, now),
     ]);
     if (!h.ok) return Response.json({ error: `pyth ${h.status}`, detail: (await h.text()).slice(0, 200) }, { status: 502 });
     const parsed = (await h.json()).parsed as { id: string; price: { price: string; conf: string; expo: number; publish_time: number } }[];
@@ -45,6 +38,6 @@ export async function GET(req: Request) {
     const price = pb ? val(p) / val(pb) : val(p);
     const conf = pb ? price * Math.hypot(Number(p.conf) / Number(p.price), Number(pb.conf) / Number(pb.price)) : Number(p.conf) * 10 ** p.expo;
     p.publish_time = pb ? Math.min(p.publish_time, pb.publish_time) : p.publish_time;
-    return Response.json({ symbol, price, conf, publishTime: p.publish_time, now, hourlyVol: hourlyVol(hourly), history: minute, source: { price: "Pyth Hermes", history: "Coinbase spot" } });
+    return Response.json({ symbol, price, conf, publishTime: p.publish_time, now, history: minute, source: { price: "Pyth Hermes", history: "Coinbase spot" } });
   } catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
 }
