@@ -134,3 +134,17 @@ Totals: realised result +46.683994 USDC on 600 deployed, one market losing (ETH/
 - **Local regression.** 279 checks pass (58 on the pool), and the program fuzz passes on three seeds on the upgraded build.
 
 The traders in this cycle are the project's own test wallets, so the result shows the mechanism, not a return anyone should expect: a pool can lose on a market and gain on another, and nothing is promised.
+
+## 24-hour epochs: first live results (markets 15 to 18, expired 3 Dec 18:41 UTC)
+
+Four 24-hour markets (SOL, BTC, ETH, DOGE), each opened with a HAR volatility forecast, settled with all five slot samples (each the first Pyth update at its slot time). The median settlement price was recomputed independently from the recorded samples for each, and matched on chain.
+
+| Market | Reference | Settled | Move | Forecast sigma | Move in standard deviations |
+| --- | --- | --- | --- | --- | --- |
+| 15 SOL | 71.8286 | 67.1220 | -6.78% | 2.95% | -2.30 |
+| 16 BTC | 59,386.41 | 51,974.11 | -13.33% | 2.57% | -5.20 |
+| 17 ETH | 1,664.50 | 1,580.47 | -5.18% | 2.97% | -1.74 |
+| 18 DOGE | 0.0585 | 0.0548 | -6.44% | 3.18% | -2.02 |
+
+- Market 15 held four test positions opened on the upgraded program. All four were claimed and each payout equalled the independent arithmetic: 0 and 0 (a shape and a long range, which lost), 66.467363 (a short range) and 52.997304 USDC (a shape).
+- All four assets fell together by 5 to 13 percent in the day. One day is not a calibration test, but it was a heavy-tailed day for a forecast of 2.6 to 3.2 percent: BTC moved 5.2 standard deviations. The pricing tables have heavy tails built in (fitted on pooled outcomes with kurtosis), and the vault stayed solvent throughout (`check_solvency` is open to anyone), but a move this large is the kind of event worth watching in the calibrator's outcome record.
