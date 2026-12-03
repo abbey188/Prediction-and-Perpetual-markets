@@ -61,14 +61,14 @@ A pair is the ratio of two Pyth prices, `a / b`, and is the same market type wit
 | Need | Today | Notes |
 | --- | --- | --- |
 | Chain | Solana devnet, public RPC | Rate limited. A private RPC URL can be supplied through the environment; it is never stored in the repo. |
-| Prices | Pyth Hermes | Key supplied by the environment or an egress proxy. |
+| Prices | Pyth Hermes | Key supplied by the environment or an egress proxy. Trades post their own fresh signed update in the user's bundle when the sponsored accounts are stale, so trading does not depend on the keeper. |
 | Keeper | Run as a bounded job around settlement windows | Every step is idempotent, so a late or repeated run only costs delay. Not always on; see below. |
 | App | Next.js, runs locally | Hosting is a separate step. |
 | Database | None | The chain holds all state. History and charts are read from accounts, events and Hermes. |
 
 ### Keeper liveness
 
-Nothing the keeper does is exclusive. Samples can be recorded after the fact from Hermes history while a market is open, anyone can settle or void, and a missed window ends in a refund rather than a loss. A scheduled run (for example every few minutes) is therefore enough; continuous uptime is not required for safety, only for freshness of the price accounts that trading reads on devnet.
+Nothing the keeper does is exclusive. Samples can be recorded after the fact from Hermes history while a market is open, anyone can settle or void, and a missed window ends in a refund rather than a loss. A scheduled run (for example every few minutes) is therefore enough; continuous uptime is not required for safety, only for opening markets on schedule and recording settlement slots.
 
 ## Trust boundaries
 

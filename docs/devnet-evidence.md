@@ -100,3 +100,16 @@ Each pair has its own 4-hour and 24-hour table, uploaded and frozen on devnet, a
 - The vault total owed differed from the sum of the recomputed payouts by at most 6 micro-USDC (rounding in the sum of per-position payouts).
 - Finding: the first BTC/SOL open was refused with `StaleOracle` because the sponsored BTC price account on devnet was old; it worked after the keeper pushed fresh prices. Trading non-SOL assets on devnet currently depends on the keeper pushing prices. Planned fix: the app attaches a fresh Pyth update in the user's own transaction.
 - Table and asset set-up used 0.26 SOL. Asset definitions: [BTC/SOL](https://explorer.solana.com/tx/23QsZmCKsUrTjU7fzSGWao2F8573QN4ANS5eC3qv124twHqDG8BdgttPHssx2pn5zUTfhA2KuxdXbyMBKryG6s1B?cluster=devnet), [ETH/SOL](https://explorer.solana.com/tx/3EQWQdQeKr1AJBJZvQMxtV8KfDRaeTV84NCVf63jF9avZjfdpF5K3NTK2DiW73ipK7WZStCw92V9LmWseNszH3pJ?cluster=devnet), [DOGE/SOL](https://explorer.solana.com/tx/5X6HvBBFLyvHtGD5WbUy4vNxQh3iYKqCJCJzYnd9aXQJ9srax8RcXHxpKQYUriZ1wRqhdtBe46pNYUzRTKbhxTsm?cluster=devnet).
+
+## Fresh price inside the user's own transaction (3 Dec)
+
+Before: trading a non-SOL asset on devnet needed the keeper to have pushed a price (first BTC/SOL open failed with `StaleOracle`). Now the app checks the sponsored price accounts and, when they are not fresh enough (older than 45 s, or for a pair the two legs more than 3 s apart), fetches a signed Pyth update from its server and posts it in the user's own bundle: post update, trade, close update accounts, signed in one wallet prompt. No program change: the program already accepts price accounts owned by the Pyth receiver, the same ones used for settlement samples.
+
+| Test | Result |
+| --- | --- |
+| BTC/SOL market 25, sponsored legs 7 s apart (the case that failed before) | Position opened through the post path: [tx](https://explorer.solana.com/tx/yQseGNAFuhsqkMecw5d1Xgp4fP4YqLAieDnfR8BxYsYE8E8cWMV1Rk1NaToxG3Dr27tYSz6HxVFgjuCZxupveFu?cluster=devnet) |
+| ETH/BTC market 26 and BTC market 27 (script, forced post path) | Positions opened: [ETH/BTC](https://explorer.solana.com/tx/327Q8h6qCosPanVinmKYTaawWHjT2WkUESGqKZDbgCGB4Q9Eu1vSLE8uxu4Cd3oqjwyKwHsFca4wxjgcW4Lzr8Mr?cluster=devnet), [BTC](https://explorer.solana.com/tx/3VxPWm5kDZHqErCAwKtoqD99x5b6qhW34nzH2ChYDiYmrRmvucdgGvffTAvZMntitCmB6iPrraeCtXHhJt3Wz6AK?cluster=devnet); the trade transaction names no sponsored account |
+| Browser, BTC/SOL market 25, through the app UI with a Phantom-compatible provider signing with a devnet test key outside the page | Wallet connected, one price-update request, "Position opened", [tx](https://explorer.solana.com/tx/2eZFo3T9zn3K7o75zXLD6aF9GWxud8cL25DxBMbk7v4dvhUE4FVxKmgKYBvzphsCwzBR1oKx7tCCpbXZnhtAJsLQ?cluster=devnet) finalized |
+| `/api/price-update` | Serves only the product's listed feed ids, at most two; an unlisted feed or three feeds returns 400 |
+
+The Hermes key stays on the server. The test wallet is a devnet-only key held outside the repository; no real wallet extension was used, so the first run with Phantom itself is still to do.

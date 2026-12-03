@@ -7,6 +7,7 @@ import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstructi
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import idl from "@/lib/wickless.idl.json";
 import type { LiveMarket, PositionRow } from "@/lib/live";
+import { postAndConsume, sendInOrder, sponsoredIsUsable, sponsoredState } from "@/lib/pricePost";
 
 export const PROGRAM_ID = new PublicKey((idl as { address: string }).address);
 const PUSH_ORACLE = new PublicKey("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
@@ -60,15 +61,24 @@ export async function getTestUsdc(connection: Connection, wallet: WalletLike) {
 export async function usdcBalance(connection: Connection, owner: PublicKey): Promise<bigint> {
   try { return BigInt((await connection.getTokenAccountBalance(usdcAta(owner))).value.amount); } catch { return 0n; }
 }
+/** Run a trade that reads the market's price(s). If the sponsored Pyth accounts are fresh (and, for a pair, close together) the trade is one transaction on them;
+ *  otherwise a signed update is fetched from the server and posted in the user's own bundle first, so a trade never waits for anyone to have pushed a price. */
+async function tradeWithPrices(connection: Connection, wallet: WalletLike, m: LiveMarket, build: (priceA: PublicKey, priceB: PublicKey) => Promise<TransactionInstruction>) {
+  const feeds = m.kind === 1 ? [m.feedA, m.feedB] : [m.feedA];
+  const state = await sponsoredState(connection, feeds, Math.floor(Date.now() / 1000)).catch(() => null);
+  if (state && sponsoredIsUsable(state)) return send(connection, wallet, [await build(addr.price(m.feedA), addr.price(m.kind === 1 ? m.feedB : m.feedA))]);
+  const r = await fetch(`/api/price-update?ids=${feeds.join(",")}`, { cache: "no-store" });
+  const j = await r.json(); if (!r.ok) throw new Error(`could not fetch a price update: ${j.error ?? r.status}`);
+  const txs = await postAndConsume(connection, wallet, j.data, async (get) => [await build(get(m.feedA), get(m.kind === 1 ? m.feedB : m.feedA))]);
+  return sendInOrder(connection, wallet, txs);
+}
 export async function openRange(connection: Connection, wallet: WalletLike, m: LiveMarket, ia: number, ib: number, units: bigint, short: boolean, maxCost: bigint) {
   const p = program(connection, wallet); const nonce = Date.now() % 1_000_000_000;
-  const ix = await p.methods.openPosition(new BN(nonce), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial(accountsFor(wallet.publicKey, m, nonce)).instruction();
-  return send(connection, wallet, [ix]);
+  return tradeWithPrices(connection, wallet, m, (priceA, priceB) => p.methods.openPosition(new BN(nonce), ia, ib, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ ...accountsFor(wallet.publicKey, m, nonce), priceA, priceB }).instruction());
 }
 export async function openShape(connection: Connection, wallet: WalletLike, m: LiveMarket, shape: number[], units: bigint, short: boolean, maxCost: bigint) {
   const p = program(connection, wallet); const nonce = Date.now() % 1_000_000_000;
-  const ix = await p.methods.openShapePosition(new BN(nonce), shape, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial(accountsFor(wallet.publicKey, m, nonce)).instruction();
-  return send(connection, wallet, [ix]);
+  return tradeWithPrices(connection, wallet, m, (priceA, priceB) => p.methods.openShapePosition(new BN(nonce), shape, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ ...accountsFor(wallet.publicKey, m, nonce), priceA, priceB }).instruction());
 }
 export async function claimAndClose(connection: Connection, wallet: WalletLike, row: PositionRow) {
   const p = program(connection, wallet); const user = wallet.publicKey; const market = new PublicKey(row.market); const position = new PublicKey(row.key);

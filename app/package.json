@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.0",
+    "@pythnetwork/pyth-solana-receiver": "^0.14.0",
     "@solana/spl-token": "^0.4.9",
     "@solana/wallet-adapter-base": "^0.9.27",
     "@solana/wallet-adapter-phantom": "^0.9.28",
