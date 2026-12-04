@@ -86,7 +86,7 @@ async function main() {
   sh("random trades");
   const ok: string[] = []; const refused: Record<string, number> = {}; const unexpected: string[] = []; let insolvent = 0, nonce = 0, guaranteedLoss = 0, transient = 0;
   const positions: { m: (typeof mk)[number]; u: Keypair; nonce: number; kind: "range" | "shape"; ia: number; ib: number; g: number[]; short: boolean; units: bigint; premium: bigint }[] = [];
-  const EXIT_EXPECTED = new Set(["Collateral", "SlopeCap", "TooSmall", "ExitClosed"]); const exitRefused: Record<string, number> = {}; const exitMismatch: string[] = []; let exitsDone = 0, exitProfit = 0, exitAbovePremium = 0;
+  const EXIT_EXPECTED = new Set(["ExitLiquidity", "TooSmall", "ExitClosed"]); const exitRefused: Record<string, number> = {}; const exitMismatch: string[] = []; let exitsDone = 0, exitProfit = 0, exitAbovePremium = 0;
   const EXPECTED = new Set(["Collateral", "SlopeCap", "PayoutCap", "TooSmall", "BadShape", "BadRange", "GuaranteedLoss"]);
   while (Date.now() - created < (ENTRY_SECS - 25) * 1000) {
     if (rnd() < 0.18 && positions.length) {   // an early exit of a random open position

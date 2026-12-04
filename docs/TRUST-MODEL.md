@@ -34,3 +34,8 @@ Everything here is read from the program's code (`programs/wickless/src/lib.rs`)
 - **Upgrade authority.** The deployer wallet can still upgrade the program. Before any real-funds use it should be a multisig or removed.
 - **Test-USDC instructions.** `faucet` and `admin_mint` exist because devnet needs test money. A mainnet build must compile them out.
 - **No independent audit.**
+
+## Added 4 Dec: treasury and exit backstop
+
+- **Admin** can create the treasury, set its share of each fee (at most 50%, applies to later trades only) and withdraw what it holds. It cannot touch a vault or the pool through it. The keeper cannot do any of this (hot-key refusals in `hotchecks.ts`).
+- **Exits** can draw on the pool for a shortfall, but only into the vault of the market being exited, only up to the pool's per-market and total limits, and only while the pool is not paused. Nobody chooses the amount: it is the arithmetic shortfall of that exit.

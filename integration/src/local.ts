@@ -728,6 +728,43 @@ async function main() {
       await setSched(admin, nowS, 0, 0, 0);
       await fundMarket(admin, S, 10n * U6_);
       expectEq("with the schedule removed funding is unrestricted again", (await funding(S)).funded.toString(), (110n * U6_).toString()); }
+
+    // ---- an exit the vault cannot cover is topped up by the pool; it is refused only when the pool cannot
+    { const idT = Number(((await (program.account as any).config.fetch(config)).nextMarketId).toString());
+      await create(idT, 0, "40000000000", { sym: "SOLX", kernel: POOLED_KP }); await create(idT + 1, 0, "40000000000", { sym: "SOLX", kernel: POOLED_KP });
+      const T = marketPda(idT), T2 = marketPda(idT + 1);
+      const CU = ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 });
+      const openT = (pk: PublicKey, k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean) => open(pk, vaultPda(pk), k, n, ia, ib, units, short, 1_000_000_000n, SOL_ACC, POOLED_KP);
+      const exitT = (pk: PublicKey, k: Keypair, n: number) => asUser(k).methods.exitPosition().accountsPartial({ user: k.publicKey, config, market: pk, kernel: POOLED_KP, vault: vaultPda(pk), userUsdc: ata(k), position: posPda(pk, k, n), priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID }).preInstructions([CU]).signers([k]).rpc();
+      // a book the engine says leaves the vault short when the short range leaves: a short 24-38 of 4 USDC and a long 30-38 of 8.6 USDC on a 4 USDC vault
+      for (const [pk, fundIt] of [[T, true], [T2, false]] as const) {
+        if (fundIt) await fundMarket(admin, pk, 4n * U6_); else await program.methods.seedVault(bnn(4n * U6_)).accountsPartial({ admin: admin.publicKey, config, market: pk, vault: vaultPda(pk), adminUsdc: ata(admin), tokenProgram: TOKEN_PROGRAM_ID }).signers([admin]).rpc();
+        await openT(pk, t1, 1, 24, 38, 4_000_000n, true); await openT(pk, t2, 1, 30, 38, 8_600_000n, false);
+      }
+      const stateOf = async (pk: PublicKey) => { const a: any = await (program.account as any).market.fetch(pk); return { ...toState(a), settleWindowSecs: BigInt(a.settleWindowSecs) }; };
+      const cf0 = { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: 0n, lagKBps: 0n, windowSecs: 3600n };
+      { const st = await stateOf(T); const vb = await bal(vaultPda(T)); const eq = tsExit(st, cf0, solRaw.price, BigInt(Math.floor(Date.now() / 1000)), vb, { kind: "range", ia: 24, ib: 38 }, 4_000_000n, true);
+        check("the engine says this exit leaves the vault short", eq.ok && eq.shortfall > 0n, `shortfall ${eq.shortfall}`); }
+      expectEq("an exit the vault cannot cover is refused when the pool does not fund the market", await errName(exitT(T2, t1, 1)), "ExitLiquidity");
+      await params(admin, 5000, 8000, 100n * U6_, true);
+      expectEq("and when the pool is paused", await errName(exitT(T, t1, 1)), "ExitLiquidity");
+      await params(admin, 5000, 8000, 100n * U6_, false);
+      { const st = await stateOf(T); const vb = await bal(vaultPda(T)); const f0 = await funding(T); const dep0 = BigInt((await poolAcc()).deployed.toString()); const cash0 = await bal(poolVault); const u0 = await bal(ata(t1));
+        const sig = await exitT(T, t1, 1); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+        const eq = tsExit(st, cf0, solRaw.price, BigInt(tx!.blockTime!), vb, { kind: "range", ia: 24, ib: 38 }, 4_000_000n, true);
+        expectEq("the exit pays what the engine says", (await bal(ata(t1))) - u0, eq.payout);
+        expectEq("the pool topped the vault up by exactly the shortfall", cash0 - (await bal(poolVault)), eq.shortfall);
+        expectEq("the funding record counts the top-up", BigInt((await funding(T)).funded.toString()) - BigInt(f0.funded.toString()), eq.shortfall);
+        expectEq("and so does the pool's deployed total", BigInt((await poolAcc()).deployed.toString()) - dep0, eq.shortfall);
+        const ladder = Array.from({ length: GRID }, (_, k) => contrib(30, 38, 8_600_000n, false, k)); const w = ladder.reduce((m, v) => (v > m ? v : m), 0n);
+        expectEq("the vault now holds exactly the worst case of the book that remains", await bal(vaultPda(T)), w);
+        const ev = (await cpiEvents(conn, program, sig)).find((x) => x.name.toLowerCase() === "positionexited");
+        expectEq("PositionExited reports the top-up", BigInt(ev!.data.backstop.toString()), eq.shortfall);
+        await program.methods.checkSolvency().accountsPartial({ market: T, vault: vaultPda(T) }).rpc(); }
+      // the pool's per-market limit bounds the backstop: a market already at its limit gets no top-up
+      { const nav = (await bal(poolVault)) + BigInt((await poolAcc()).deployed.toString()); const cap = (nav * 5000n) / 10_000n; const held = BigInt((await funding(T)).funded.toString());
+        check("the top-up stayed inside the pool's per-market limit", held <= cap, `${held} <= ${cap}`); }
+    }
   }
 
 
@@ -745,7 +782,7 @@ async function main() {
     const MX = marketPda(idX), vX = vaultPda(MX);
     await seed(MX, vX, 300_000_000n);
     const stateX = async () => { const a: any = await (program.account as any).market.fetch(MX); return { ...toState(a), settleWindowSecs: BigInt(a.settleWindowSecs) }; };
-    const cfgX = async (lag: bigint) => { const c: any = await (program.account as any).config.fetch(config); return { baseFeeBps: BigInt(c.baseFeeBps), surchargeMaxBps: BigInt(c.surchargeMaxBps), invKBps: BigInt(c.invKBps), lagKBps: lag, windowSecs: 3600n }; };
+    const cfgX = async (lag: bigint): Promise<any> => { const c: any = await (program.account as any).config.fetch(config); return { baseFeeBps: BigInt(c.baseFeeBps), surchargeMaxBps: BigInt(c.surchargeMaxBps), invKBps: BigInt(c.invKBps), lagKBps: lag, windowSecs: 3600n }; };
     const openX = (k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n) =>
       asUser(k).methods.openPosition(bnn(n), ia, ib, bnn(units), short, bnn(maxCost)).accountsPartial({ user: k.publicKey, config, market: MX, vault: vX, userUsdc: ata(k), position: posPda(MX, k, n), kernel: P.pk, priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
     const exitX = (k: Keypair, owner: Keypair, n: number, o: { kernel?: PublicKey; a?: PublicKey } = {}) =>
@@ -823,6 +860,44 @@ async function main() {
       check("an empty book has no liability", (await liabOf()).every((v) => v === 0n)); }
     // what is left in the vault is the seed plus the fees and latency charges the vault earned: more than the seed
     check("the vault earned the spread: round trips leave it with more than the seed", (await bal(vX)) > 300_000_000n, `${await bal(vX)}`);
+
+    // ---- protocol revenue: a share of each fee goes to the treasury, the rest of the premium stays in the vault; latency and inventory charges are never shared
+    { const treasury = pda([Buffer.from("treasury")]), tVault = pda([Buffer.from("treasury_vault")]);
+      const tInit = (who: Keypair, share: number) => asUser(who).methods.treasuryInit(share).accountsPartial({ admin: who.publicKey, config, treasury, treasuryVault: tVault, usdcMint: usdc, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+      const tShare = (who: Keypair, share: number) => asUser(who).methods.treasurySetShare(share).accountsPartial({ admin: who.publicKey, config, treasury }).signers([who]).rpc();
+      const tTake = (who: Keypair, amount: bigint) => asUser(who).methods.treasuryWithdraw(bnn(amount)).accountsPartial({ admin: who.publicKey, config, treasury, treasuryVault: tVault, adminUsdc: ata(who), tokenProgram: TOKEN_PROGRAM_ID }).signers([who]).rpc();
+      expectEq("only the admin can create the treasury", await errName(tInit(bob, 2000)), "Unauthorized");
+      expectEq("a share above 50% is refused", await errName(tInit(admin, 5001)), "BadParams");
+      await tInit(admin, 2000);
+      expectEq("a second treasury is refused", (await errName(tInit(admin, 2000))) !== null, true);
+      expectEq("only the admin can change the share", await errName(tShare(bob, 100)), "Unauthorized");
+      expectEq("a share above 50% is refused when changing it too", await errName(tShare(admin, 5001)), "BadParams");
+      const feeOf = (q: any) => q.premium - q.fair - q.lag;           // inventory charge is off here, so premium = fair + fee + latency charge
+      { const st = await stateX(); const cf = { ...(await cfgX(200n)), protocolShareBps: 2000n }; const vb = await bal(vX); const t0 = await bal(tVault); const b0 = await bal(ata(alice));
+        const sig = await openX(alice, 40, 24, 40, 20_000_000n, false); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+        const q = tsQuote(st, cf, solRaw.price, BigInt(tx!.blockTime!), vb, 24, 40, 20_000_000n, false); const cut = (feeOf(q) * 2000n) / 10_000n;
+        expectEq("the user still pays exactly the quoted premium", b0 - (await bal(ata(alice))), q.premium);
+        expectEq("the treasury receives the share of the fee, rounded down", (await bal(tVault)) - t0, cut);
+        expectEq("the vault receives the rest of the premium", (await bal(vX)) - vb, q.premium - cut);
+        const tr: any = await (program.account as any).treasury.fetch(treasury); expectEq("the treasury records what it collected", BigInt(tr.collected.toString()), cut);
+        const ev = (await cpiEvents(conn, program, sig)).find((x) => x.name.toLowerCase() === "positionopened"); expectEq("PositionOpened reports the protocol's share", BigInt(ev!.data.protocolFee.toString()), cut);
+        check("the share is a fifth of the fee, and the fee is a small part of the premium", cut > 0n && cut * 5n <= feeOf(q) + 4n && cut < q.premium / 50n, `fee ${feeOf(q)} cut ${cut}`);
+        // the exit pays the same as before; its fee is shared the same way
+        const st2 = await stateX(); const vb2 = await bal(vX); const t1b = await bal(tVault); const u0 = await bal(ata(alice));
+        const sig2 = await exitX(alice, alice, 40); const tx2 = await conn.getTransaction(sig2, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+        const eq = tsExit(st2, cf, solRaw.price, BigInt(tx2!.blockTime!), vb2, { kind: "range", ia: 24, ib: 40 }, 20_000_000n, false);
+        expectEq("the exit pays what the engine says (the share comes out of the fee, not out of the payout)", (await bal(ata(alice))) - u0, eq.payout);
+        expectEq("the treasury receives its share of the exit fee", (await bal(tVault)) - t1b, eq.cut);
+        check("and the vault paid out the payout plus that share", vb2 - (await bal(vX)) === eq.payout + eq.cut, `${vb2 - (await bal(vX))}`); }
+      await tShare(admin, 0);
+      { const t0 = await bal(tVault); await openX(alice, 41, 24, 40, 20_000_000n, false); expectEq("a share of zero sends nothing to the treasury", (await bal(tVault)) - t0, 0n); await exitX(alice, alice, 41); }
+      await tShare(admin, 2000);
+      expectEq("only the admin can take money out of the treasury", await errName(tTake(bob, 1n)), "Unauthorized");
+      { const held = await bal(tVault); expectEq("more than the treasury holds is refused", await errName(tTake(admin, held + 1n)), "BelowMinimum");
+        const a0 = await bal(ata(admin)); await tTake(admin, held); expectEq("the admin takes the whole treasury", (await bal(ata(admin))) - a0, held);
+        const tr: any = await (program.account as any).treasury.fetch(treasury); expectEq("the treasury records what was withdrawn", BigInt(tr.withdrawn.toString()), held);
+        expectEq("collected equals withdrawn once emptied", BigInt(tr.collected.toString()), held); }
+    }
 
     // ---- an exit is closed once the settlement window begins, and in a market that is final
     const mx: any = await (program.account as any).market.fetch(MX); const openTs = Number(mx.openTs.toString()), expTs = Number(mx.expiryTs.toString());

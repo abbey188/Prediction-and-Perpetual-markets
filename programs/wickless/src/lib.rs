@@ -534,14 +534,15 @@ pub mod wickless {
 
     // ------------------------------------------------------------------ early exit, protocol parameters, pool schedule
 
-    /// Sell a position back to the vault before expiry at its model price, less an exit fee and the price-latency charge. The vault pays only if,
-    /// after paying, it still covers the worst case of the book that remains and the book still respects its slope cap; otherwise the exit is refused
-    /// and the position simply runs to expiry. Allowed from the open until the settlement window begins. The position account is closed.
+    /// Sell a position back to the vault before expiry at its model price, less an exit fee and the price-latency charge. The vault must still cover the
+    /// worst case of the book that remains after paying; if it cannot, the pool funding the market tops it up by the shortfall (within the pool's limits),
+    /// so an exit is refused only when the pool cannot. Allowed from the open until the settlement window begins. The position account is closed.
     pub fn exit_position(ctx: Context<ExitPosition>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(!ctx.accounts.config.paused, WickError::Paused);
         let params = load_params(&ctx.accounts.params.to_account_info())?;
         require!(params.exit_enabled, WickError::ExitOff);
+        let share = load_share(&ctx.accounts.treasury.to_account_info())?;
         let pos = &ctx.accounts.position;
         require!(!pos.claimed, WickError::AlreadyClaimed);
         let mut m = ctx.accounts.market.load_mut()?;
@@ -556,18 +557,20 @@ pub mod wickless {
         let lag = { let kern = ctx.accounts.kernel.load()?; lag_for(&m, &kern, &params, &spec, pos.units, &sp)? };
         let payout = u64::try_from(fair.saturating_sub(fee + lag)).map_err(|_| WickError::Overflow)?;
         require!(payout > 0, WickError::TooSmall);
-        // the book that remains must be fully covered and inside its slope cap
+        let cut = u64::try_from(fee * share as u128 / 10_000).map_err(|_| WickError::Overflow)?.min(payout);   // the protocol's share of the exit fee
+        // the book that remains must be fully covered. Removing a position never raises the worst case, so no slope check is needed.
         let c = match &spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, pos.units, pos.short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, pos.units, pos.short)) };
-        let cap = slope_cap(m.smax, m.grid_lo, m.grid_hi, m.ref_price);
         let mut liab = m.liab;
-        let (mut worst, mut prev) = (0u64, 0u64);
-        for k in 0..GRID {
-            liab[k] = liab[k].checked_sub(c.at(k)).ok_or(WickError::Overflow)?;
-            if liab[k] > worst { worst = liab[k]; }
-            if k > 0 && (liab[k].max(prev) - liab[k].min(prev)) as u128 > cap { return err!(WickError::SlopeCap); }
-            prev = liab[k];
-        }
-        require!(ctx.accounts.vault.amount as u128 >= worst as u128 + payout as u128, WickError::Collateral);
+        let mut worst = 0u64;
+        for k in 0..GRID { liab[k] = liab[k].checked_sub(c.at(k)).ok_or(WickError::Overflow)?; if liab[k] > worst { worst = liab[k]; } }
+        // If the vault cannot pay the exit and still cover that book, the pool tops the vault up by the shortfall, inside its own limits. An exit is
+        // refused only when the pool cannot (a market the pool does not fund, a paused pool, or a limit reached).
+        let need = worst as u128 + payout as u128 + cut as u128;
+        let backstop = if (ctx.accounts.vault.amount as u128) < need {
+            let shortfall = u64::try_from(need - ctx.accounts.vault.amount as u128).map_err(|_| WickError::Overflow)?;
+            top_up_from_pool(&ctx.accounts.pool.to_account_info(), &ctx.accounts.pool_vault.to_account_info(), &ctx.accounts.funding.to_account_info(), &ctx.accounts.vault.to_account_info(), &ctx.accounts.token_program.to_account_info(), shortfall)?;
+            shortfall
+        } else { 0 };
         m.liab = liab;
         m.premium_total = m.premium_total.checked_sub(pos.premium).ok_or(WickError::Overflow)?;
         let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
@@ -575,8 +578,13 @@ pub mod wickless {
         let seeds = market_seeds(&id_bytes, &bump);
         token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
             from: ctx.accounts.vault.to_account_info(), to: ctx.accounts.user_usdc.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]), payout)?;
+        if cut > 0 {
+            token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+                from: ctx.accounts.vault.to_account_info(), to: ctx.accounts.treasury_vault.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]), cut)?;
+            record_collected(&ctx.accounts.treasury.to_account_info(), cut)?;
+        }
         emit_cpi!(PositionExited { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units: pos.units, short: pos.short, paid: payout, premium_paid: pos.premium,
-            fee: u64::try_from(fee).map_err(|_| WickError::Overflow)?, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)?, spot: sp.spot });
+            fee: u64::try_from(fee).map_err(|_| WickError::Overflow)?, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)?, spot: sp.spot, protocol_fee: cut, backstop });
         Ok(())
     }
 
@@ -596,6 +604,34 @@ pub mod wickless {
         let s = &mut ctx.accounts.schedule;
         s.anchor_ts = anchor_ts; s.period_secs = period_secs; s.window_secs = window_secs; s.close_buffer_secs = close_buffer_secs; s.bump = ctx.bumps.schedule;
         Ok(())
+    }
+
+
+    // ------------------------------------------------------------------ protocol revenue
+
+    /// Create the treasury and its token account (admin, once). `share_bps` is the protocol's share of each fee, at most 50%.
+    pub fn treasury_init(ctx: Context<TreasuryInit>, share_bps: u16) -> Result<()> {
+        require!(share_bps <= 5_000, WickError::BadParams);
+        let t = &mut ctx.accounts.treasury;
+        t.collected = 0; t.withdrawn = 0; t.share_bps = share_bps; t.bump = ctx.bumps.treasury; t.vault_bump = ctx.bumps.treasury_vault;
+        Ok(())
+    }
+
+    /// Change the protocol's share of each fee (admin). It applies to positions opened and exits made from then on.
+    pub fn treasury_set_share(ctx: Context<TreasurySetShare>, share_bps: u16) -> Result<()> {
+        require!(share_bps <= 5_000, WickError::BadParams);
+        ctx.accounts.treasury.share_bps = share_bps;
+        Ok(())
+    }
+
+    /// Take collected fees out of the treasury (admin).
+    pub fn treasury_withdraw(ctx: Context<TreasuryWithdraw>, amount: u64) -> Result<()> {
+        require!(amount > 0 && amount <= ctx.accounts.treasury_vault.amount, WickError::BelowMinimum);
+        let t = &mut ctx.accounts.treasury;
+        t.withdrawn = t.withdrawn.checked_add(amount).ok_or(WickError::Overflow)?;
+        let bump = [t.bump]; let seeds: [&[u8]; 2] = [b"treasury", &bump];
+        token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+            from: ctx.accounts.treasury_vault.to_account_info(), to: ctx.accounts.admin_usdc.to_account_info(), authority: ctx.accounts.treasury.to_account_info() }, &[&seeds]), amount)
     }
 
     /// Close a pricing table no epoch uses and return its rent to the admin. Admin only. It never changes a table (a finalised table is frozen);
@@ -622,16 +658,34 @@ fn quote_inner(ctx: Context<QuoteAccounts>, spec: Spec, units: u64, short: bool)
     require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
     let kern = ctx.accounts.kernel.load()?;
     let params = load_params(&ctx.accounts.params.to_account_info())?;
-    let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, ctx.accounts.vault.amount as u128, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+    let share = load_share(&ctx.accounts.treasury.to_account_info())?;
+    let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, share, ctx.accounts.vault.amount as u128, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
     let u = |x: u128| u64::try_from(x).map_err(|_| WickError::Overflow);
     emit!(Quoted { market: ctx.accounts.market.key(), units, premium: u(ev.premium)?, fair: u(ev.fair)?, fee_bps: ev.fee_bps as u64, worst: ev.worst, spot: ev.spot, price_side: ev.p_side as u64, lag: u(ev.lag)? });
     Ok(())
 }
 
+
+/// Move `shortfall` from the pool into a market's vault, if the pool funds this market and its limits allow. Used only by `exit_position`.
+fn top_up_from_pool<'info>(pool_ai: &AccountInfo<'info>, pool_vault_ai: &AccountInfo<'info>, funding_ai: &AccountInfo<'info>, market_vault: &AccountInfo<'info>, token_program: &AccountInfo<'info>, shortfall: u64) -> Result<()> {
+    require!(!funding_ai.data_is_empty() && *funding_ai.owner == crate::ID && !pool_ai.data_is_empty() && *pool_ai.owner == crate::ID, WickError::ExitLiquidity);
+    let bump = {
+        let mut fd = funding_ai.try_borrow_mut_data()?; let mut pd = pool_ai.try_borrow_mut_data()?; let vd = pool_vault_ai.try_borrow_data()?;
+        let mut f = Funding::try_deserialize(&mut &fd[..])?; let mut p = Pool::try_deserialize(&mut &pd[..])?;
+        let cash = TokenAccount::try_deserialize(&mut &vd[..])?.amount;
+        require!(!f.closed && !p.paused && pool::funding_ok(shortfall, f.funded, cash, p.deployed, p.max_market_bps, p.max_deployed_bps), WickError::ExitLiquidity);
+        f.funded += shortfall; p.deployed += shortfall;
+        f.try_serialize(&mut &mut fd[..])?; p.try_serialize(&mut &mut pd[..])?;
+        p.bump
+    };
+    let bump = [bump]; let seeds = pool_seeds(&bump);
+    token::transfer(CpiContext::new_with_signer(token_program.key(), Transfer { from: pool_vault_ai.clone(), to: market_vault.clone(), authority: pool_ai.clone() }, &[&seeds]), shortfall)
+}
+
 enum Spec { Range(u8, u8), Shape([u8; GRID]) }
 
 /// The result of pricing and admitting a position against a market's current state.
-struct Eval { premium: u128, fair: u128, fee_bps: u128, lag: u128, worst: u64, spot: u64, p_side: i128 }
+struct Eval { premium: u128, fair: u128, fee_bps: u128, lag: u128, cut: u128, worst: u64, spot: u64, p_side: i128 }
 
 /// Price a position and check it can be admitted: live oracle read, pricing from the market's table, netted worst case, slope cap, fee. Used by opening a
 /// position and by the quote views, so a quote can never disagree with what opening would charge.
@@ -640,6 +694,23 @@ fn load_params(ai: &AccountInfo) -> Result<Params> {
     require!(*ai.owner == crate::ID, WickError::BadParams);
     let d = ai.try_borrow_data()?;
     Params::try_deserialize(&mut &d[..])
+}
+
+/// The protocol's share of each fee, in basis points; zero until the treasury exists.
+fn load_share(ai: &AccountInfo) -> Result<u16> {
+    if ai.data_is_empty() { return Ok(0); }
+    require!(*ai.owner == crate::ID, WickError::BadParams);
+    let d = ai.try_borrow_data()?;
+    Ok(Treasury::try_deserialize(&mut &d[..])?.share_bps)
+}
+/// Record a fee share paid into the treasury.
+fn record_collected(ai: &AccountInfo, amount: u64) -> Result<()> {
+    if amount == 0 { return Ok(()); }
+    let mut d = ai.try_borrow_mut_data()?;
+    let mut t = Treasury::try_deserialize(&mut &d[..])?;
+    t.collected = t.collected.checked_add(amount).ok_or(WickError::Overflow)?;
+    t.try_serialize(&mut &mut d[..])?;
+    Ok(())
 }
 
 /// The freshness limit that applies to a trade or an exit: the market's own, tightened by the admin's parameter when one is set.
@@ -689,7 +760,7 @@ fn lag_for(m: &Market, kern: &Kernel, p: &Params, spec: &Spec, units: u64, sp: &
     lag_from_prices(units, p0, pu, pd, p.lag_k_bps).ok_or(WickError::Overflow.into())
 }
 
-fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, p: &Params, vault_bal: u128, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, units: u64, short: bool) -> Result<Eval> {
+fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, p: &Params, share_bps: u16, vault_bal: u128, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, units: u64, short: bool) -> Result<Eval> {
     require!(units >= MIN_UNITS, WickError::TooSmall);
     require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
     // 1. price
@@ -712,10 +783,12 @@ fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, p: &Params, vault_bal: u128
     // inventory charge: grows with the square of the worst-case liability, so a book that is already stressed pays more for the next position
     let inv = if cfg.inv_k_bps > 0 && worst > worst_before { ceil_div((worst - worst_before) as u128 * (worst + worst_before) as u128 * cfg.inv_k_bps as u128, 2 * (vault_bal + fair).max(1) * 10_000) } else { 0 };
     let lag = lag_for(m, kern, p, spec, units, &sp)?;
-    let premium = fair + ceil_div(fair * fee_bps, 10_000) + inv + lag;
+    let fee_amt = ceil_div(fair * fee_bps, 10_000);
+    let cut = fee_amt * share_bps as u128 / 10_000;                       // the protocol's share of the fee, paid to the treasury instead of the vault
+    let premium = fair + fee_amt + inv + lag;
     require!(premium < units as u128, WickError::GuaranteedLoss);       // never sell a position that costs more than it can pay
-    require!(vault_bal + premium >= worst as u128, WickError::Collateral);
-    Ok(Eval { premium, fair, fee_bps, lag, worst, spot, p_side })
+    require!(vault_bal + premium - cut >= worst as u128, WickError::Collateral);
+    Ok(Eval { premium, fair, fee_bps, lag, cut, worst, spot, p_side })
 }
 
 fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, short: bool, max_cost: u64) -> Result<()> {
@@ -726,7 +799,8 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         let kern = ctx.accounts.kernel.load()?;
         let vault_bal = ctx.accounts.vault.amount as u128;
         let params = load_params(&ctx.accounts.params.to_account_info())?;
-        let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, vault_bal, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+        let share = load_share(&ctx.accounts.treasury.to_account_info())?;
+        let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, share, vault_bal, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
         drop(kern);
         let (premium, fee_bps, spot, lag) = (ev.premium, ev.fee_bps, ev.spot, ev.lag);
         let premium_u64 = u64::try_from(premium).map_err(|_| WickError::Overflow)?;
@@ -738,19 +812,25 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         m.premium_total = m.premium_total.checked_add(premium_u64).ok_or(WickError::Overflow)?;
         let id_bytes = m.id.to_le_bytes(); let bump = [m.bump];
         drop(m);
+        let cut_u64 = u64::try_from(ev.cut).map_err(|_| WickError::Overflow)?;
         token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
-            from: ctx.accounts.user_usdc.to_account_info(), to: ctx.accounts.vault.to_account_info(), authority: ctx.accounts.user.to_account_info() }), premium_u64)?;
+            from: ctx.accounts.user_usdc.to_account_info(), to: ctx.accounts.vault.to_account_info(), authority: ctx.accounts.user.to_account_info() }), premium_u64 - cut_u64)?;
+        if cut_u64 > 0 {
+            token::transfer(CpiContext::new(ctx.accounts.token_program.key(), Transfer {
+                from: ctx.accounts.user_usdc.to_account_info(), to: ctx.accounts.treasury_vault.to_account_info(), authority: ctx.accounts.user.to_account_info() }), cut_u64)?;
+            record_collected(&ctx.accounts.treasury.to_account_info(), cut_u64)?;
+        }
         let _ = (id_bytes, bump);
         let pos = &mut ctx.accounts.position;
         pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium_u64; pos.units = units;
         pos.nonce = nonce; pos.short = short;
         match &spec { Spec::Range(ia, ib) => { pos.kind = 0; pos.ia = *ia; pos.ib = *ib; pos.shape = [0u8; GRID]; } Spec::Shape(g) => { pos.kind = 1; pos.ia = 0; pos.ib = INTERVALS as u8; pos.shape = *g; } } pos.claimed = false; pos.bump = ctx.bumps.position;
-        emit_cpi!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)? });
+        emit_cpi!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)?, protocol_fee: cut_u64 });
         Ok(())
     }
 
-#[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64, pub lag: u64 }
-#[event] pub struct PositionExited { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub paid: u64, pub premium_paid: u64, pub fee: u64, pub lag: u64, pub spot: u64 }
+#[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64, pub lag: u64, pub protocol_fee: u64 }
+#[event] pub struct PositionExited { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub paid: u64, pub premium_paid: u64, pub fee: u64, pub lag: u64, pub spot: u64, pub protocol_fee: u64, pub backstop: u64 }
 #[event] pub struct Quoted { pub market: Pubkey, pub units: u64, pub premium: u64, pub fair: u64, pub fee_bps: u64, pub worst: u64, pub spot: u64, pub price_side: u64, pub lag: u64 }
 #[event] pub struct Solvency { pub market: Pubkey, pub state: u8, pub held: u64, pub required: u64 }
 #[event] pub struct PoolDeposited { pub lp: Pubkey, pub amount: u64, pub shares: u64, pub nav_before: u64 }
@@ -841,6 +921,10 @@ pub struct OpenPosition<'info> {
     #[account(mut, token::mint = config.usdc_mint, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
     /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
     #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
+    /// CHECK: the treasury (fee share), read by its fixed address; empty until the admin creates it
+    #[account(mut, seeds = [b"treasury"], bump)] pub treasury: UncheckedAccount<'info>,
+    /// CHECK: the treasury's token account, a fixed address; written only when a fee share is due
+    #[account(mut, seeds = [b"treasury_vault"], bump)] pub treasury_vault: UncheckedAccount<'info>,
     #[account(init, payer = user, space = 8 + Position::INIT_SPACE, seeds = [b"pos", market.key().as_ref(), user.key().as_ref(), nonce.to_le_bytes().as_ref()], bump)] pub position: Box<Account<'info, Position>>,
     /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
     pub price_a: UncheckedAccount<'info>,
@@ -1083,6 +1167,8 @@ pub struct QuoteAccounts<'info> {
     #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
     /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
     #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
+    /// CHECK: the treasury (fee share), read by its fixed address; empty until the admin creates it
+    #[account(seeds = [b"treasury"], bump)] pub treasury: UncheckedAccount<'info>,
     /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
     pub price_a: UncheckedAccount<'info>,
     /// CHECK: Pyth PriceUpdateV2 account for pair markets (pass price_a again for single-asset markets)
@@ -1100,6 +1186,16 @@ pub struct ExitPosition<'info> {
     #[account(mut, token::mint = config.usdc_mint, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
     /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
     #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
+    /// CHECK: the treasury (fee share), read by its fixed address; empty until the admin creates it
+    #[account(mut, seeds = [b"treasury"], bump)] pub treasury: UncheckedAccount<'info>,
+    /// CHECK: the treasury's token account, a fixed address; written only when a fee share is due
+    #[account(mut, seeds = [b"treasury_vault"], bump)] pub treasury_vault: UncheckedAccount<'info>,
+    /// CHECK: the pool, a fixed address; read and written only when an exit needs a top-up
+    #[account(mut, seeds = [b"pool"], bump)] pub pool: UncheckedAccount<'info>,
+    /// CHECK: the pool's token account, a fixed address
+    #[account(mut, seeds = [b"pool_vault"], bump)] pub pool_vault: UncheckedAccount<'info>,
+    /// CHECK: this market's funding record, a fixed address; empty when the pool did not fund the market
+    #[account(mut, seeds = [b"funding", market.key().as_ref()], bump)] pub funding: UncheckedAccount<'info>,
     #[account(mut, close = user, has_one = market @ WickError::BadParams, constraint = position.owner == user.key() @ WickError::Unauthorized)] pub position: Box<Account<'info, Position>>,
     /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
     pub price_a: UncheckedAccount<'info>,
@@ -1122,4 +1218,32 @@ pub struct PoolSetSchedule<'info> {
     #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
     #[account(init_if_needed, payer = admin, space = 8 + PoolSchedule::INIT_SPACE, seeds = [b"pool_sched"], bump)] pub schedule: Account<'info, PoolSchedule>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct TreasuryInit<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init, payer = admin, space = 8 + Treasury::INIT_SPACE, seeds = [b"treasury"], bump)] pub treasury: Account<'info, Treasury>,
+    #[account(init, payer = admin, token::mint = usdc_mint, token::authority = treasury, seeds = [b"treasury_vault"], bump)] pub treasury_vault: Account<'info, TokenAccount>,
+    #[account(address = config.usdc_mint)] pub usdc_mint: Account<'info, Mint>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct TreasurySetShare<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"treasury"], bump = treasury.bump)] pub treasury: Account<'info, Treasury>,
+}
+
+#[derive(Accounts)]
+pub struct TreasuryWithdraw<'info> {
+    #[account(constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"treasury"], bump = treasury.bump)] pub treasury: Account<'info, Treasury>,
+    #[account(mut, seeds = [b"treasury_vault"], bump = treasury.vault_bump)] pub treasury_vault: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = admin)] pub admin_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
 }

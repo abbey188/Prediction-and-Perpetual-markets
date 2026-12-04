@@ -59,7 +59,8 @@ Liveness already has four layers: anyone can record a slot, settle or void with 
 | Pricing not scored out of sample | **Closed**: `CALIBRATION.md` |
 | Unknown strength of the tests | **Closed for the pure modules**: `MUTATION-TESTING.md` |
 | Fuzz did not exercise exits | **Closed**: exits are in the fuzz and each is checked against the engine and the entry price. The pool and close paths are covered by the local regression, not by the fuzz |
-| No protocol revenue | **Open, decision needed**: fees stay in the vault |
+| No protocol revenue | **Closed**: a share of each fee (devnet: 20%) goes to a treasury only the admin can spend; the rest stays in the vault (`ARCHITECTURE.md`, protocol revenue) |
+| An exit could be refused when the vault was tight | **Closed except at the pool's limits**: the pool tops the vault up by the shortfall inside the same exit; refused only when the pool cannot (`TREASURY-POOL.md`) |
 | Held-out table errors: 6 of 140 band prices undercharged by more than two standard errors (worst 2.1 points), most at DOGE and DOGE/SOL | **Open, small**: a table refit with 2025 data and a jointly fitted tail would narrow it; the base fee covers 0.75 points |
 | Pool and keeper top-up not run live | **Open**: runs after the devnet upgrade |
 

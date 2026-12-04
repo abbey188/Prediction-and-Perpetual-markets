@@ -226,3 +226,15 @@ pub struct PoolSchedule {
     pub close_buffer_secs: u32,
     pub bump: u8,
 }
+
+/// The protocol's revenue: a share of every trading fee (and exit fee) is paid into the treasury's own token account; the rest stays in the market's vault.
+/// The latency and inventory charges are never shared: they exist to protect the vault. Spent only by the admin (`treasury_withdraw`).
+#[account]
+#[derive(InitSpace)]
+pub struct Treasury {
+    pub collected: u64,       // fee share paid in, micro-USDC
+    pub withdrawn: u64,       // taken out by the admin, micro-USDC
+    pub share_bps: u16,       // share of each fee that goes to the treasury, in basis points of the fee (at most 5,000)
+    pub bump: u8,
+    pub vault_bump: u8,
+}

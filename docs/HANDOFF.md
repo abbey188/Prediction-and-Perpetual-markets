@@ -4,7 +4,8 @@ Updated 4 Dec 2026, morning UTC. Submissions close Tue 8 Dec, 4:00pm ET. Devnet 
 
 ## Live on devnet (program `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`)
 
-- **Program:** upgraded 4 Dec 08:25 UTC to the early-exit and latency-charge build (42 instructions, 13 account types, 53 errors, sha256 `542a75f1...`). The deployed bytes equal a build of this source (`pnpm audit --so`, 60 of 60). Upgrade authority and admin: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only, key held by the project owner, never in the repository).
+- **Program:** upgraded 4 Dec 09:50 UTC to the exit-backstop and treasury build (45 instructions, 14 account types, 54 errors, sha256 `1df0cdc3...`). The deployed bytes equal a build of this source (`pnpm audit --so`, 62 of 62).
+- **Treasury (set 4 Dec):** 20% of each fee; `keeper/src/treasury.ts` shows and spends it (admin only). Upgrade authority and admin: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only, key held by the project owner, never in the repository).
 - **Keeper:** a separate hot key, `8c6SANBmJQ5aLCKbENiD43tb5SXTkXhZNd7Yt3urFtPg`, set with `set_keeper`. Its key file is outside the repository. The admin can replace it any time (`keeper/src/keeper-key.ts`).
 - **Assets:** SOL, BTC, ETH, DOGE (4h, 24h, 3d, plus a 30-minute test epoch) and four pairs (ETH/BTC, BTC/SOL, ETH/SOL, DOGE/SOL: 4h, 24h, 30-minute test epoch). One registry lists them all: `app/src/lib/registry.json`.
 - **Protocol parameters (set 4 Dec):** latency charge k = 10,000, a 30 second freshness window for trades and exits, exit on at the base fee. Change with `keeper/src/protocol.ts`.

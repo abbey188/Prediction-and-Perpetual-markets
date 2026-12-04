@@ -30,13 +30,14 @@ Coinbase candles (history) ───► keeper (volatility forecast) ┘        
 | Position | trade | Range or shape payoff, units, premium paid |
 | Calibrator | table family | Histogram of past outcomes that can rebuild a table on chain |
 | Params | program | Latency-charge strength, the freshness window for trades and exits, the exit fee and the exit switch (empty until the admin sets it: defaults apply) |
+| Treasury (and its token account) | program | The protocol's revenue: a share of every trading and exit fee. See "Protocol revenue" below |
 | Pool, LpPermit, LpPosition, Funding, PoolSchedule | pool, wallet, market | The treasury pool (`docs/TREASURY-POOL.md`) and its funding schedule |
 
 ## Market lifecycle
 
 1. **Create** (keeper): reads the asset's epoch, takes a volatility forecast within the on-chain min/max bounds, reads the live price, seeds the vault.
 2. **Open for entry** (first 75% of the epoch at most): users open range or shape positions. The program prices every one from the table, the vault's exposure and the time left, and refuses anything it cannot pay.
-3. **Exit** (optional, until the settlement window begins): `exit_position` sells a position back to the vault at the model price less the exit fee and the latency charge. The vault pays only if it still covers the worst case and slope cap of the book that remains.
+3. **Exit** (optional, until the settlement window begins): `exit_position` sells a position back to the vault at the model price less the exit fee and the latency charge. The vault must still cover the worst case of the book that remains; if its cash falls short, the pool that funds the market tops it up by the shortfall within the pool's own per-market and total limits, in the same transaction. An exit is refused (`ExitLiquidity`) only when the pool cannot: a market the pool does not fund, a paused pool, or a limit reached.
 4. **Settle**: five slot samples, each the first Pyth update at or after its slot time. The median is the settlement price. Anyone can record a sample or call settle.
 5. **Void**: if too few samples exist after a grace period, anyone can void the market and positions are refunded.
 6. **Claim**: positions pay from the vault; the claim window closes seven days after expiry.
@@ -77,3 +78,7 @@ Nothing the keeper does is exclusive. Samples can be recorded after the fact fro
 ## Trust boundaries
 
 See `docs/TRUST-MODEL.md` for the admin and keeper powers read from the code, and `docs/SECURITY-REVIEW.md` for the review and its findings.
+
+## Protocol revenue
+
+A share of each fee is paid to the treasury (`treasury_init`, `treasury_set_share`, at most 50% of the fee); the rest of the fee stays in the market's vault, where it is what keeps the vault solvent and pays liquidity providers. The share applies to the fee only, never to the price-latency charge or the inventory charge, which exist to protect the vault. The user pays the same premium either way, and the engine's quotes do not change. The share is taken at the moment of the trade or exit, so it is never at risk: it leaves the vault only as a fee that the vault has already earned. Only the admin can spend the treasury (`treasury_withdraw`), and the audit checks that it holds exactly what it collected minus what was withdrawn. There is no token and no buy-back: revenue pays for running the protocol (keeper, RPC, audit), and the vault and pool keep the rest.

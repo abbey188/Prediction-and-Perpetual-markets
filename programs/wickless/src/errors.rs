@@ -55,4 +55,5 @@ pub enum WickError {
     #[msg("Early exit is switched off")] ExitOff,
     #[msg("A position can be exited only while the market is open and before its settlement window")] ExitClosed,
     #[msg("The pool funds markets only outside its withdrawal window, and only markets that end before the next one")] OutsideFundingWindow,
+    #[msg("The vault cannot pay this exit right now and the pool cannot top it up within its limits")] ExitLiquidity,
 }

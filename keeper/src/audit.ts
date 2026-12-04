@@ -8,7 +8,7 @@
 //   5. Is the treasury pool's accounting consistent?   (shares, deployed capital and realised result against every position and funding)
 //   6. Is the oracle configuration real?               (feed ids against Pyth and the registry)
 //   7. Did the keeper follow the published volatility method? (each recent market's sigma against the forecast recomputed from public candles at its open)
-//   8. Are the protocol parameters and the pool's schedule in force and consistent? (latency charge, freshness window, exit, funding window)
+//   8. Are the protocol parameters, the pool's schedule and the treasury in force and consistent? (latency charge, freshness window, exit, funding window, fee share)
 // Exit 0 when every check passes, 1 when any fails.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -173,6 +173,13 @@ sh("8. protocol parameters and the pool's funding schedule");
     for (const f of fs) { const m: any = await c.program.account.market.fetchNullable(f.account.market); if (!m || Number(m.openTs) < Number(sch.anchorTs.toString())) continue; checked++; if (!fundingAllowed(sch, Number(m.openTs), Number(m.expiryTs)).ok) late++; }
     ok(`every open funding opened after the schedule began respects it (${checked} checked)`, late === 0, late ? `${late} do not` : "");
     ok("the schedule leaves room: the window plus the close-out buffer is shorter than the period", sch.windowSecs + sch.closeBufferSecs < sch.periodSecs);
+  }
+  const tr: any = await c.program.account.treasury.fetchNullable(P.treasury);
+  if (!tr) note("no treasury yet: the protocol earns no fee share (docs/ARCHITECTURE.md, protocol revenue)");
+  else {
+    const held = BigInt((await c.connection.getTokenAccountBalance(P.treasuryVault)).value.amount);
+    ok(`the protocol's share is ${tr.shareBps / 100}% of each fee (at most 50%)`, tr.shareBps <= 5000);
+    ok("the treasury holds exactly what it collected minus what was withdrawn", toBig(tr.collected) - toBig(tr.withdrawn) === held, `collected ${toBig(tr.collected)}, withdrawn ${toBig(tr.withdrawn)}, held ${held}`);
   }
 }
 

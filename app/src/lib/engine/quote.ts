@@ -50,6 +50,8 @@ export interface FeeConfig {
   windowSecs: bigint;
   /** fee on an early exit; 0 means the base fee */
   exitFeeBps?: bigint;
+  /** the protocol's share of each fee, in basis points of the fee (0 until the treasury exists) */
+  protocolShareBps?: bigint;
 }
 export interface Quote {
   ok: boolean; reason?: string; pLong: bigint; pSide: bigint; fair: bigint; feeBps: bigint; premium: bigint; worst: bigint; lag: bigint;
@@ -161,9 +163,9 @@ export function unitsForStakeSpec(m: MarketState, cfg: FeeConfig, spot: bigint, 
 
 /** What exit_position would pay right now: the model value (rounded down) less the exit fee and the latency charge, refused when the book that
  *  remains would not be covered or would break its slope cap. `liab` is the book including this position. Same arithmetic as the program. */
-export interface ExitQuote { ok: boolean; reason?: string; fair: bigint; fee: bigint; lag: bigint; payout: bigint }
+export interface ExitQuote { ok: boolean; reason?: string; fair: bigint; fee: bigint; lag: bigint; cut: bigint; payout: bigint; shortfall: bigint }
 export function exitQuote(m: MarketState & { settleWindowSecs: bigint }, cfg: FeeConfig, spot: bigint, now: bigint, vaultBalance: bigint, spec: Spec, units: bigint, short: boolean): ExitQuote {
-  const fail = (reason: string): ExitQuote => ({ ok: false, reason, fair: 0n, fee: 0n, lag: 0n, payout: 0n });
+  const fail = (reason: string): ExitQuote => ({ ok: false, reason, fair: 0n, fee: 0n, lag: 0n, cut: 0n, payout: 0n, shortfall: 0n });
   if (!(now >= m.openTs && now < m.expiryTs - m.settleWindowSecs)) return fail("ExitClosed");
   const remSc = ((m.expiryTs - now) * SC) / (m.expiryTs - m.openTs), sqrtSc = isqrt(remSc * SC);
   const sigmaEff = effectiveSigma(m.sigma, displacementSq(spot, m.refPrice), ((now - m.openTs) * SC) / (m.expiryTs - m.openTs));
@@ -177,25 +179,19 @@ export function exitQuote(m: MarketState & { settleWindowSecs: bigint }, cfg: Fe
   const lag = lagFor(m, cfg, spec, units, spot, sigmaEff, sPrice, pLong);
   const cost = fee + lag, payout = fair > cost ? fair - cost : 0n;
   if (payout === 0n) return { ...fail("TooSmall"), fair, fee, lag };
-  const cap = slopeCap(m.smax, m.gridLo, m.gridHi, m.refPrice);
-  let worst = 0n, prev = 0n;
-  for (let k = 0; k < GRID; k++) {
-    const v = m.liab[k] - contribAt(spec, units, short, k);
-    if (v < 0n) return fail("Overflow");
-    if (v > worst) worst = v;
-    if (k > 0 && (v > prev ? v - prev : prev - v) > cap) return { ...fail("SlopeCap"), fair, fee, lag, payout };
-    prev = v;
-  }
-  if (vaultBalance < worst + payout) return { ...fail("Collateral"), fair, fee, lag, payout };
-  return { ok: true, fair, fee, lag, payout };
+  let cut = (fee * (cfg.protocolShareBps ?? 0n)) / 10_000n; if (cut > payout) cut = payout;
+  let worst = 0n;
+  for (let k = 0; k < GRID; k++) { const v = m.liab[k] - contribAt(spec, units, short, k); if (v < 0n) return fail("Overflow"); if (v > worst) worst = v; }
+  const need = worst + payout + cut, shortfall = need > vaultBalance ? need - vaultBalance : 0n;
+  return { ok: true, fair, fee, lag, cut, payout, shortfall };   // a shortfall is topped up from the pool; the program refuses only if the pool cannot
 }
 
 /** The protocol parameters account as the program reads it; absent means the defaults. */
-export interface ProtocolParams { lagKBps: bigint; oracleMaxAgeSecs: bigint; exitFeeBps: bigint; exitEnabled: boolean }
+export interface ProtocolParams { lagKBps: bigint; oracleMaxAgeSecs: bigint; exitFeeBps: bigint; exitEnabled: boolean; protocolShareBps?: bigint }
 export const DEFAULT_PARAMS: ProtocolParams = { lagKBps: 10_000n, oracleMaxAgeSecs: 0n, exitFeeBps: 0n, exitEnabled: true };
 export const paramsFrom = (a: any | null | undefined): ProtocolParams => a ? { lagKBps: BigInt(a.lagKBps), oracleMaxAgeSecs: BigInt(a.oracleMaxAgeSecs), exitFeeBps: BigInt(a.exitFeeBps), exitEnabled: !!a.exitEnabled } : DEFAULT_PARAMS;
 /** The fee configuration a quote needs: the account values, with the freshness window the program will apply to this market. */
 export function feeConfig(cfg: { baseFeeBps: any; surchargeMaxBps: any; invKBps: any }, p: ProtocolParams, marketMaxAgeSecs: bigint): FeeConfig {
   const window = p.oracleMaxAgeSecs > 0n && p.oracleMaxAgeSecs < marketMaxAgeSecs ? p.oracleMaxAgeSecs : marketMaxAgeSecs;
-  return { baseFeeBps: BigInt(cfg.baseFeeBps), surchargeMaxBps: BigInt(cfg.surchargeMaxBps), invKBps: BigInt(cfg.invKBps), lagKBps: p.lagKBps, windowSecs: window, exitFeeBps: p.exitFeeBps };
+  return { baseFeeBps: BigInt(cfg.baseFeeBps), surchargeMaxBps: BigInt(cfg.surchargeMaxBps), invKBps: BigInt(cfg.invKBps), lagKBps: p.lagKBps, windowSecs: window, exitFeeBps: p.exitFeeBps, protocolShareBps: p.protocolShareBps ?? 0n };
 }

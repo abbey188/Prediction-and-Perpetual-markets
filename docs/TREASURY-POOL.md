@@ -23,6 +23,10 @@ Every position is paid from its market's vault, and the vault is the counterpart
 
 With a keeper that opens a new market every epoch, "nothing is deployed" would never happen and providers could never withdraw. The admin therefore sets a schedule (`pool_set_schedule`, shown by `tsx src/pool.ts status`): a cycle of `period` seconds from an anchor time, whose first `window` seconds are the **withdrawal window**. `pool_fund_market` refuses (`OutsideFundingWindow`) inside the window, and refuses any market that would not be closed out `close_buffer` seconds before the next window opens. So every funded market ends, settles and is closed out before the window starts, and the window opens with nothing deployed; deposits and withdrawals then work until the next funding phase. The rule is the pure function `pool::funding_allowed` (unit-tested, including a 20,000-case check that no funded market outlives the next window). Anyone can close a funding after settlement, so a late keeper cannot hold the window shut. A typical cycle is a week with a 6 hour window. Top-ups of a busy market are held to the same rule.
 
+### Exits are backed by the pool
+
+A trader who sells a position back before expiry is paid from the market's vault. If the vault could not pay and still cover the book that remains, `exit_position` moves the shortfall from the pool into the vault first, in the same transaction, counted as a top-up of the market's funding (so it comes back with the rest at release). The pool's limits still apply: a market may not exceed its per-market cap or the pool its total cap, and a paused pool tops nothing up. In those cases the exit is refused with `ExitLiquidity` and the position runs to expiry. The pool is the buyer of last resort at the model price less the exit fee and the latency charge, so what it pays is what the position is worth to it. The local regression proves the top-up to the micro-USDC and both refusals.
+
 ## Accounting
 
 - Shares are priced at cash divided by total shares. Every rounding favours the pool, so a deposit followed by a withdrawal never returns more than was put in (unit tests, 20,000 random cases).
