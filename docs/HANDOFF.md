@@ -38,3 +38,11 @@ Updated 4 Dec 2026, morning UTC. Submissions close Tue 8 Dec, 4:00pm ET. Devnet 
 5. **Admin hold-up and multisig:** parameter changes apply immediately and the upgrade authority is one key (security review finding 11). Plan before real funds.
 6. **Demo video, claims table review, final regression** (rerun the local suite and fuzz after any program change).
 7. **Ideas not built:** crank tip for third-party crankers, a Cloudflare timer in front of the Actions workflow, more pairs, a TypeScript SDK package.
+
+## Last-minute todos (after the front end)
+
+1. **Tuning, not code:** raise the inventory charge on the small test vaults (`keeper/src/fees.ts`) and set per-side adjustments (`long_adj_bps` / `short_adj_bps`) where flow is lopsided. About 15 minutes, no redeploy.
+2. **Roadmap, not before freeze:** a rebate for the side that reduces the vault's worst case, and a cap on net one-sided exposure per market (about 4 hours with regression, fuzz and upgrade).
+3. **Pool deposit** of the two test LP wallets at the 6 Dec 03:27 UTC withdrawal window, then restore the pool's normal limits.
+4. **Freeze (8 Dec):** one last regression and fuzz if the program changed; decide revoke versus multisig for the upgrade authority.
+5. **After judging:** delete the fine-grained GitHub token used by the cron-job.org pinger (it expires 3 Jan 2027).
