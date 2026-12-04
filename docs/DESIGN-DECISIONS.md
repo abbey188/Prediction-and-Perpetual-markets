@@ -26,7 +26,15 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - The novel angle we chose: draw a belief ("I think SOL ends here, with this much doubt") and let the protocol turn it into a bounded payoff the pool prices from oracle plus kernel. Not yet tested whether people prefer drawing to picking a range.
 - The market's own distribution (the cone and the candle column) is the market's view. The trader's curve is their view. The gap is their edge, and it is what sets the price and the odds.
 - Scalar, not binary: peers such as Inframarkets are binary only.
-- Near expiry the pool gets stricter (taper idea from the LVR test), so maximum size shrinks as time runs out.
+- Time taper (exposure shrinking toward expiry, from the LVR test) is NOT implemented. Do not show it in the UI or docs; it is roadmap unless we decide to build it before the freeze.
+
+## What the maths is (state exactly this, nothing grander)
+- A position is a payoff function on a 65-node price grid (a range ramp is the special case). Payoff is linear between nodes, rounded down; the vault holds the worst case of the netted book.
+- The price of a position is its expected payoff under a distribution of the final price: an empirically fitted, fat-tailed table (loss function L(d) = E[(z+d)+] of the standardised outcome), centred on the live price (drift assumed away) and scaled by a volatility forecast. Mid-epoch the scale is raised if the move so far exceeds what was expected. Shape price = sum over grid cells of cell probability x payoff; ranges price in closed form as a call spread.
+- Calibration is out of sample (docs/CALIBRATION.md): approximately right, with a few cells slightly off (72h upper wing on SOL overcharges by 3 to 4 points; some KS values sit just over the 5% limit). Call the chance a model chance, never a guarantee.
+- The "market's view" in the UI is that table's distribution. "Your view" is the payoff you choose. The pool is the counterparty, priced by the oracle plus table. We are not Paradigm's self-pricing AMM and we do not run a diffusion invariant; the idea of trading a function over outcomes is the inspiration.
+- Steepness: the slope cap limits the whole netted book's jump per grid interval (smax x step / ref price), not one position. A steep shape therefore allows less size. The quote already refuses and returns the largest accepted size; the UI must show that number.
+- The grid has a fixed window per market; payoff beyond it is flat at the end node. The chart must draw that.
 
 ## Open question being worked through
 - What exactly the trader is predicting, and what the four presets are called. Go up / Protect / Stay calm / Big move mix direction, use case and volatility. See the proposal in the conversation: statements about the final price with a start and a full-pay level.
