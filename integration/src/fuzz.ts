@@ -84,7 +84,7 @@ async function main() {
 
   // ---- random trading until the entry window is nearly over
   sh("random trades");
-  const ok: string[] = []; const refused: Record<string, number> = {}; const unexpected: string[] = []; let insolvent = 0, nonce = 0, guaranteedLoss = 0;
+  const ok: string[] = []; const refused: Record<string, number> = {}; const unexpected: string[] = []; let insolvent = 0, nonce = 0, guaranteedLoss = 0, transient = 0;
   const positions: { m: (typeof mk)[number]; u: Keypair; nonce: number; kind: "range" | "shape"; ia: number; ib: number; g: number[]; short: boolean; units: bigint; premium: bigint }[] = [];
   const EXIT_EXPECTED = new Set(["Collateral", "SlopeCap", "TooSmall", "ExitClosed"]); const exitRefused: Record<string, number> = {}; const exitMismatch: string[] = []; let exitsDone = 0, exitProfit = 0, exitAbovePremium = 0;
   const EXPECTED = new Set(["Collateral", "SlopeCap", "PayoutCap", "TooSmall", "BadShape", "BadRange", "GuaranteedLoss"]);
@@ -119,7 +119,10 @@ async function main() {
     const before = await bal(ata(u));
     const e = await errName(isShape ? asUser(u).methods.openShapePosition(new BN(n), g, new BN(units.toString()), short, new BN("1000000000000")).accountsPartial(accs).preInstructions([CU]).signers([u]).rpc()
                                    : asUser(u).methods.openPosition(new BN(n), ia, ib, new BN(units.toString()), short, new BN("1000000000000")).accountsPartial(accs).preInstructions([CU]).signers([u]).rpc());
-    if (e === null) {
+    // a web3.js confirmation-socket glitch ("Unknown action") says nothing about the program: look at the chain to see whether the position exists
+    const landed = e !== null && /Unknown action/.test(e) ? !!(await conn.getAccountInfo(accs.position)) : false;
+    if (e !== null && /Unknown action/.test(e) && !landed) { transient++; continue; }
+    if (e === null || landed) {
       const premium = before - (await bal(ata(u))); m.premiums += premium; positions.push({ m, u, nonce: n, kind: isShape ? "shape" : "range", ia, ib, g, short, units, premium }); ok.push(`${isShape ? "shape" : "range"}`);
       const s = await solvency(m); if (s.held < s.required) { insolvent++; console.log(`  INSOLVENT market ${m.id}: held ${s.held} required ${s.required}`); }
       if (premium <= 0n || premium >= units) { guaranteedLoss++; unexpected.push(`premium ${premium} not inside (0, units ${units})`); }   // the program refuses a position that costs more than it can pay
@@ -128,6 +131,7 @@ async function main() {
   console.log(`  ${ok.length} accepted (${ok.filter((x) => x === "shape").length} shapes), refused:`, refused, "| positions per market:", mk.map((m) => positions.filter((p) => p.m === m).length).join(","));
   check("every accepted trade left the vault able to pay the worst case (check_solvency)", insolvent === 0 && ok.length > 20, `${ok.length} trades`);
   check("no accepted position costs more than its maximum payout", guaranteedLoss === 0);
+  if (transient) console.log(`  ${transient} sends ended in a client-side confirmation error and left no position on chain (skipped)`);
   console.log(`  ${exitsDone} early exits accepted, refused:`, exitRefused);
   check("the fuzz exercised early exits", exitsDone > 0, `${exitsDone}`);
   check("every exit paid exactly what the engine says", exitMismatch.length === 0, exitMismatch.slice(0, 3).join("; "));

@@ -256,14 +256,14 @@ Scores are out of 10 for what exists and runs today, with what would raise each.
 
 | Area | Score | Why | To raise it |
 | --- | --- | --- | --- |
-| Program correctness and safety | 8.5 | Worst-case collateral by construction and a public check; 288-check regression; fuzz; independent recomputation of every settlement; refusals tried live | Independent audit; more fuzz on the pool |
-| Pricing mathematics | 8 | Frozen hashed tables, exact integer engine equal in two implementations, a measured volatility fix; weak points named (zero drift, keeper volatility) | On-chain volatility; drift-aware fee; more history per table |
+| Program correctness and safety | 9 | Worst-case collateral by construction and a public check; 330-check regression; 71 unit tests; mutation testing of the pure modules (779 mutants, 10 survivors, all equivalent); fuzz that exercises exits and checks each against the engine; independent recomputation of every settlement; refusals tried live | Independent audit; fuzz of the pool and close paths (covered by the regression, not the fuzz) |
+| Pricing mathematics | 8.5 | Frozen hashed tables, exact integer engine equal in two implementations, a measured volatility fix, a measured and closed oracle price-choice hole, a held-out calibration report (124 of 140 band prices within two standard errors; 6 undercharged, worst 2.1 points) | On-chain volatility; drift-aware fee; refit DOGE and the 3 day tables |
 | Oracle and settlement | 9 | First-update slot proofs, median, void and refund, pair skew rule, full verification, user-posted fresh prices | A second oracle is deliberately not added |
-| Treasury pool | 7.5 | Complete, caps enforced on chain, live cycle verified; counterparties are test wallets, limits too loose for real use | Real counterparty flow; tighter caps; legal review |
-| Keeper and operations | 8 | Bounded tick, failover, hot key with 13 live refusals, doctor, audit, runbook | The scheduler actually running on GitHub; alerting wired |
-| Security posture | 7 | Honest review, fixed findings, trust model from code; one upgrade key, no audit | Multisig; audit |
+| Treasury pool | 8 | Complete, caps enforced on chain, live cycle verified; a funding schedule guarantees withdrawal windows (refusal proven live); busy markets are topped up; counterparties are test wallets, limits too loose for real use | A full window cycle run live; real counterparty flow; tighter caps; legal review |
+| Keeper and operations | 8.5 | Bounded tick, failover, hot key with 15 live refusals, doctor, audit with 60 checks including the parameters and schedule, runbook | The scheduler actually running on GitHub for 24 to 48 hours with one forced failure |
+| Security posture | 7.5 | Honest review, fixed findings including a re-rated and closed oracle price-choice finding, mutation testing, trust model from code; one upgrade key, no audit | Multisig or revoked upgrade authority after the final deploy; audit |
 | Verification and evidence | 9 | Every claim has a command or a transaction; public audit script; everything ran against live markets | Keep it current after each change |
-| Documentation (repository) | 8 | Detailed, honest, organised; some overlap between documents | A tighter reader-facing docs section |
+| Documentation (repository) | 8.5 | Detailed, honest, organised; every number traceable to a command; generated reports for calibration and mutation testing; some overlap between documents | The reader-facing docs section; merge the overlapping review documents |
 | App (what exists) | 5 | Works end to end on live devnet with a real trade and claim; one page; no discovery, portfolio, liquidity or landing; not hosted; real wallet extension untried | The structure in `PRODUCT-STRUCTURE.md` |
 | Product clarity and presentation | 5.5 | The idea is distinctive and the comparison table is clear; no landing page, no demo video, nothing a judge can click | Landing, docs section, demo video |
 | Completeness for submission | 5 | The back end is far ahead of the front; hosting, scheduler and video outstanding | Items in section 16 |

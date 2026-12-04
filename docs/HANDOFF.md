@@ -1,13 +1,16 @@
 # Handoff: where we are and what to do next
 
-Updated 3 Dec 2026, evening UTC. Submissions close Tue 8 Dec, 4:00pm ET. Devnet and test funds only; unaudited.
+Updated 4 Dec 2026, morning UTC. Submissions close Tue 8 Dec, 4:00pm ET. Devnet and test funds only; unaudited.
 
 ## Live on devnet (program `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`)
 
-- **Program:** upgraded 3 Dec to the treasury pool build (38 instructions, 11 account types, 50 errors). The deployed bytes equal a build of this source. Upgrade authority and admin: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only, key held by the project owner, never in the repository).
+- **Program:** upgraded 4 Dec 08:25 UTC to the early-exit and latency-charge build (42 instructions, 13 account types, 53 errors, sha256 `542a75f1...`). The deployed bytes equal a build of this source (`pnpm audit --so`, 60 of 60). Upgrade authority and admin: `2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk` (devnet only, key held by the project owner, never in the repository).
 - **Keeper:** a separate hot key, `8c6SANBmJQ5aLCKbENiD43tb5SXTkXhZNd7Yt3urFtPg`, set with `set_keeper`. Its key file is outside the repository. The admin can replace it any time (`keeper/src/keeper-key.ts`).
 - **Assets:** SOL, BTC, ETH, DOGE (4h, 24h, 3d, plus a 30-minute test epoch) and four pairs (ETH/BTC, BTC/SOL, ETH/SOL, DOGE/SOL: 4h, 24h, 30-minute test epoch). One registry lists them all: `app/src/lib/registry.json`.
+- **Protocol parameters (set 4 Dec):** latency charge k = 10,000, a 30 second freshness window for trades and exits, exit on at the base fee. Change with `keeper/src/protocol.ts`.
+- **Pool schedule (set 4 Dec):** a 48 hour cycle anchored at 4 Dec 03:27 UTC with a 4 hour withdrawal window and a 1 hour close-out buffer: funding phase now, the next withdrawal window opens **6 Dec 03:27 UTC** (so a market must end by 02:27 that day to be pool funded). `tsx src/pool.ts status` shows where the cycle is. The 3 day markets cannot be pool funded under this schedule; admin funded markets 19 and 20 are unaffected.
 - **Treasury pool:** created with 50% per market and 80% total limits. Two devnet-only provider wallets are allowed; one has 300 shares left in the pool, which holds about 335.66 USDC. It is empty of deployed capital, so deposits and withdrawals are open.
+- **Market 35** (SOL, 30 minutes, 100 USDC from the pool) was opened 4 Dec 08:28 UTC for the live exit checks; four positions were opened and sold back on it. It expires about 08:58 UTC; one `pnpm tick` after that records its slots, settles it, releases and closes its pool funding.
 - **Markets still open:** the 3-day markets 19 (SOL) and 20 (BTC), admin funded, expire **5 Dec 18:41 UTC** (slots 18:31 to 18:41). A wake-up is scheduled at 18:25 UTC that day. Their positions: none of ours.
 - **Markets finished:** everything else is settled or voided; vault leftovers from admin-funded markets are swept by the admin after the 7-day claim period.
 - Full evidence with transaction links: `docs/devnet-evidence.md`.
