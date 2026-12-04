@@ -12,6 +12,14 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { Connection } from "@solana/web3.js";
 
+// A public repository's Actions logs are public. Nothing that looks like a URL with a key, an api-key parameter, or one of the configured endpoints may reach them.
+{
+  const secrets = [process.env.RPC_URLS, process.env.RPC_URL, process.env.HELIUS_RPC_URL, process.env.HERMES_API_KEY, process.env.PYTH_API_KEY].flatMap((v) => (v ?? "").split(",")).map((v) => v.trim()).filter((v) => v.length > 8);
+  const scrub = (x: unknown) => { let t = typeof x === "string" ? x : x instanceof Error ? `${x.name}: ${x.message}` : (() => { try { return typeof x === "object" ? JSON.stringify(x) : String(x); } catch { return String(x); } })();
+    for (const sct of secrets) t = t.split(sct).join("***"); return t.replace(/(api[-_]?key|apikey|token|x-api-key)(=|":\s*")[^&\s"']+/gi, "$1$2***").replace(/https?:\/\/[^\s"']*(api[-_]?key|apikey)[^\s"']*/gi, "https://***"); };
+  for (const m of ["log", "error", "warn", "info"] as const) { const orig = console[m].bind(console); console[m] = (...a: unknown[]) => orig(...a.map(scrub)); }
+}
+
 const started = Date.now() / 1000;
 const TICK_SECS = Number(process.env.TICK_SECS ?? "240"), MIN_SOL = Number(process.env.MIN_SOL ?? "0.3");
 const say = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
