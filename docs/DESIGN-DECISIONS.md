@@ -11,6 +11,12 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - Three views, one switch in the header: Default, Predictor, Pro. No customisation toggles and no settings page.
 - Default: pay, win up to, risk bar. Predictor: chance and "pays x". Pro: cost breakdown, sell-back value, extra handle.
 
+## What each view offers (round 7)
+- Default: line price chart, one handle (where it starts paying), the four beliefs, amount, win up to, risk bar, price-to-money rows.
+- Predictor: line or candles, two handles (start and full pay), the market's distribution beside yours, chance and odds, chance per row.
+- Pro: candles by default (line available), three handles including the tail level, full cost breakdown, sell-back value, crosshair with price and time.
+- Payout bars are coloured by payout size along the logo's blue ramp (light at the top, dark at the bottom); bars below the stake are dimmed. Candles are real open-to-close bodies of 24 equal buckets of the look-back; green up, rose down; no wicks because settlement takes the median of five Pyth prices, so a wick never settles anything.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
