@@ -30,7 +30,7 @@ export async function postAndConsume(connection: Connection, wallet: WalletLike,
   const receiver = new PythSolanaReceiver({ connection, wallet: wallet as any });
   const b = receiver.newTransactionBuilder({ closeUpdateAccounts: true });
   await b.addPostPriceUpdates(updateData);
-  await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await consumers((f) => get(f.startsWith("0x") ? f : "0x" + f))).map((instruction) => ({ instruction, signers: [] })));
+  await b.addPriceConsumerInstructions(async (get: (f: string) => PublicKey) => (await consumers((f) => get(f.startsWith("0x") ? f : "0x" + f))).map((instruction) => ({ instruction, signers: [], computeUnits: 400_000 })));   // a shape position is priced three times (now, and one window move up and down), so it needs more than the 200,000 default
   const txs = await b.buildVersionedTransactions({ computeUnitPriceMicroLamports: cuPrice });
   return txs as { tx: VersionedTransaction; signers: any[] }[];
 }

@@ -52,4 +52,7 @@ pub enum WickError {
     #[msg("A pool market must start with an empty vault")] VaultNotFresh,
     #[msg("The market still holds a surplus: release it to the pool first")] NotReleased,
     #[msg("This funding is already closed out")] AlreadyClosed,
+    #[msg("Early exit is switched off")] ExitOff,
+    #[msg("A position can be exited only while the market is open and before its settlement window")] ExitClosed,
+    #[msg("The pool funds markets only outside its withdrawal window, and only markets that end before the next one")] OutsideFundingWindow,
 }

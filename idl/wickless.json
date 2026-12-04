@@ -511,6 +511,124 @@
       ]
     },
     {
+      "name": "exit_position",
+      "docs": [
+        "Sell a position back to the vault before expiry at its model price, less an exit fee and the price-latency charge. The vault pays only if,",
+        "after paying, it still covers the worst case of the book that remains and the book still respects its slope cap; otherwise the exit is refused",
+        "and the position simply runs to expiry. Allowed from the open until the settlement window begins. The position account is closed."
+      ],
+      "discriminator": [
+        130,
+        193,
+        80,
+        25,
+        78,
+        132,
+        189,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "kernel"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "params",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "price_a"
+        },
+        {
+          "name": "price_b"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "faucet",
       "docs": [
         "Devnet only: mint test USDC to the caller, once per cooldown."
@@ -1164,6 +1282,24 @@
           "writable": true
         },
         {
+          "name": "params",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "position",
           "writable": true,
           "pda": {
@@ -1310,6 +1446,24 @@
         {
           "name": "user_usdc",
           "writable": true
+        },
+        {
+          "name": "params",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "position",
@@ -1754,6 +1908,28 @@
           }
         },
         {
+          "name": "schedule",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  99,
+                  104,
+                  101,
+                  100
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
@@ -2075,6 +2251,93 @@
       ]
     },
     {
+      "name": "pool_set_schedule",
+      "docs": [
+        "Set the pool's funding schedule (admin): a cycle of `period_secs` from `anchor_ts`, whose first `window_secs` are the withdrawal window.",
+        "A period of 0 removes the schedule."
+      ],
+      "discriminator": [
+        89,
+        11,
+        224,
+        163,
+        14,
+        43,
+        242,
+        254
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "schedule",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  99,
+                  104,
+                  101,
+                  100
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "anchor_ts",
+          "type": "i64"
+        },
+        {
+          "name": "period_secs",
+          "type": "u32"
+        },
+        {
+          "name": "window_secs",
+          "type": "u32"
+        },
+        {
+          "name": "close_buffer_secs",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "pool_withdraw",
       "docs": [
         "Burn shares for USDC at the current net asset value. Only while nothing is deployed. Never needs the allowlist, so funds cannot be trapped."
@@ -2256,6 +2519,24 @@
           }
         },
         {
+          "name": "params",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "price_a"
         },
         {
@@ -2338,6 +2619,24 @@
               {
                 "kind": "account",
                 "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "params",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
               }
             ]
           }
@@ -2855,6 +3154,88 @@
       ]
     },
     {
+      "name": "set_protocol_params",
+      "docs": [
+        "Set the protocol parameters (admin). `oracle_max_age_secs` of 0 keeps each market's own limit; otherwise 5 to 120 seconds."
+      ],
+      "discriminator": [
+        62,
+        227,
+        236,
+        191,
+        249,
+        100,
+        137,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "params",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  114,
+                  97,
+                  109,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "lag_k_bps",
+          "type": "u32"
+        },
+        {
+          "name": "oracle_max_age_secs",
+          "type": "u32"
+        },
+        {
+          "name": "exit_fee_bps",
+          "type": "u16"
+        },
+        {
+          "name": "exit_enabled",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "settle",
       "discriminator": [
         175,
@@ -3340,6 +3721,19 @@
       ]
     },
     {
+      "name": "Params",
+      "discriminator": [
+        129,
+        232,
+        120,
+        183,
+        156,
+        198,
+        9,
+        242
+      ]
+    },
+    {
       "name": "Pool",
       "discriminator": [
         241,
@@ -3350,6 +3744,19 @@
         177,
         109,
         188
+      ]
+    },
+    {
+      "name": "PoolSchedule",
+      "discriminator": [
+        40,
+        174,
+        232,
+        222,
+        151,
+        193,
+        111,
+        238
       ]
     },
     {
@@ -3443,6 +3850,19 @@
         222,
         69,
         207
+      ]
+    },
+    {
+      "name": "PositionExited",
+      "discriminator": [
+        157,
+        47,
+        238,
+        226,
+        42,
+        152,
+        228,
+        17
       ]
     },
     {
@@ -3735,6 +4155,21 @@
       "code": 6049,
       "name": "AlreadyClosed",
       "msg": "This funding is already closed out"
+    },
+    {
+      "code": 6050,
+      "name": "ExitOff",
+      "msg": "Early exit is switched off"
+    },
+    {
+      "code": 6051,
+      "name": "ExitClosed",
+      "msg": "A position can be exited only while the market is open and before its settlement window"
+    },
+    {
+      "code": 6052,
+      "name": "OutsideFundingWindow",
+      "msg": "The pool funds markets only outside its withdrawal window, and only markets that end before the next one"
     }
   ],
   "types": [
@@ -4458,6 +4893,38 @@
       }
     },
     {
+      "name": "Params",
+      "docs": [
+        "Protocol parameters added after launch, kept in their own account so nothing already deployed has to be resized. Until the admin sets them,",
+        "the defaults apply (latency charge on at its default, early exit on, the market's own freshness limit)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lag_k_bps",
+            "type": "u32"
+          },
+          {
+            "name": "oracle_max_age_secs",
+            "type": "u32"
+          },
+          {
+            "name": "exit_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "exit_enabled",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "Pool",
       "docs": [
         "The curated treasury pool: capital from allowlisted liquidity providers that funds market vaults and takes back what is left after settlement.",
@@ -4529,6 +4996,39 @@
           {
             "name": "nav_before",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PoolSchedule",
+      "docs": [
+        "When the pool may fund markets. A cycle of `period_secs` starts at `anchor_ts`; its first `window_secs` are the withdrawal window, in which nothing",
+        "is funded, and a market may be funded only if it can be closed out `close_buffer_secs` before the next window begins. That guarantees every window",
+        "opens with nothing deployed, so deposits and withdrawals are always possible there."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "anchor_ts",
+            "type": "i64"
+          },
+          {
+            "name": "period_secs",
+            "type": "u32"
+          },
+          {
+            "name": "window_secs",
+            "type": "u32"
+          },
+          {
+            "name": "close_buffer_secs",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -4619,6 +5119,58 @@
       }
     },
     {
+      "name": "PositionExited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "ia",
+            "type": "u8"
+          },
+          {
+            "name": "ib",
+            "type": "u8"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "short",
+            "type": "bool"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "premium_paid",
+            "type": "u64"
+          },
+          {
+            "name": "fee",
+            "type": "u64"
+          },
+          {
+            "name": "lag",
+            "type": "u64"
+          },
+          {
+            "name": "spot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "PositionOpened",
       "type": {
         "kind": "struct",
@@ -4657,6 +5209,10 @@
           },
           {
             "name": "spot",
+            "type": "u64"
+          },
+          {
+            "name": "lag",
             "type": "u64"
           }
         ]
@@ -4697,6 +5253,10 @@
           },
           {
             "name": "price_side",
+            "type": "u64"
+          },
+          {
+            "name": "lag",
             "type": "u64"
           }
         ]

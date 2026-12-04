@@ -29,14 +29,17 @@ Coinbase candles (history) ───► keeper (volatility forecast) ┘        
 | Vault | market | The USDC that backs every position in that market |
 | Position | trade | Range or shape payoff, units, premium paid |
 | Calibrator | table family | Histogram of past outcomes that can rebuild a table on chain |
+| Params | program | Latency-charge strength, the freshness window for trades and exits, the exit fee and the exit switch (empty until the admin sets it: defaults apply) |
+| Pool, LpPermit, LpPosition, Funding, PoolSchedule | pool, wallet, market | The treasury pool (`docs/TREASURY-POOL.md`) and its funding schedule |
 
 ## Market lifecycle
 
 1. **Create** (keeper): reads the asset's epoch, takes a volatility forecast within the on-chain min/max bounds, reads the live price, seeds the vault.
 2. **Open for entry** (first 75% of the epoch at most): users open range or shape positions. The program prices every one from the table, the vault's exposure and the time left, and refuses anything it cannot pay.
-3. **Settle**: five slot samples, each the first Pyth update at or after its slot time. The median is the settlement price. Anyone can record a sample or call settle.
-4. **Void**: if too few samples exist after a grace period, anyone can void the market and positions are refunded.
-5. **Claim**: positions pay from the vault; the claim window closes seven days after expiry.
+3. **Exit** (optional, until the settlement window begins): `exit_position` sells a position back to the vault at the model price less the exit fee and the latency charge. The vault pays only if it still covers the worst case and slope cap of the book that remains.
+4. **Settle**: five slot samples, each the first Pyth update at or after its slot time. The median is the settlement price. Anyone can record a sample or call settle.
+5. **Void**: if too few samples exist after a grace period, anyone can void the market and positions are refunded.
+6. **Claim**: positions pay from the vault; the claim window closes seven days after expiry.
 
 ## Pair markets
 

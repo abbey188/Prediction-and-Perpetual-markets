@@ -19,6 +19,10 @@ Every position is paid from its market's vault, and the vault is the counterpart
 5. **Close out.** Anyone calls `pool_close_funding`. It records the result (returned minus funded) and takes the market off the pool's deployed total. Claimants are still paid in full afterwards from what the vault kept.
 6. **Window.** Deposits and withdrawals are open only while nothing is deployed. Net asset value is then simply the cash the pool holds, so there is no mark-to-market and no one can deposit or exit at a stale price.
 
+### The funding schedule (why the window always opens)
+
+With a keeper that opens a new market every epoch, "nothing is deployed" would never happen and providers could never withdraw. The admin therefore sets a schedule (`pool_set_schedule`, shown by `tsx src/pool.ts status`): a cycle of `period` seconds from an anchor time, whose first `window` seconds are the **withdrawal window**. `pool_fund_market` refuses (`OutsideFundingWindow`) inside the window, and refuses any market that would not be closed out `close_buffer` seconds before the next window opens. So every funded market ends, settles and is closed out before the window starts, and the window opens with nothing deployed; deposits and withdrawals then work until the next funding phase. The rule is the pure function `pool::funding_allowed` (unit-tested, including a 20,000-case check that no funded market outlives the next window). Anyone can close a funding after settlement, so a late keeper cannot hold the window shut. A typical cycle is a week with a 6 hour window. Top-ups of a busy market are held to the same rule.
+
 ## Accounting
 
 - Shares are priced at cash divided by total shares. Every rounding favours the pool, so a deposit followed by a withdrawal never returns more than was put in (unit tests, 20,000 random cases).
@@ -44,7 +48,7 @@ Create the pool, set limits (future fundings only), pause deposits and fundings,
 ## Known limits
 
 - One pool per program, one share class, no fees or carry.
-- Deposits and withdrawals wait for the window. With 4-hour to 3-day markets that is hours to days, closer to a fund with redemption windows than to an instant vault.
+- Deposits and withdrawals wait for the window. With a weekly cycle that is up to a week, closer to a fund with redemption windows than to an instant vault.
 - The limits are on net asset value at cost, so a run of losses lowers the next caps with it.
 - The admin and keeper keys are single keys. Before real funds the admin should be a multisig with a time-lock on parameter changes.
 

@@ -13,7 +13,9 @@ Accounts (both): `config`, `market`, `kernel` (the market's pricing table), `vau
 
 ## The answer
 
-Event `Quoted { market, units, premium, fair, fee_bps, worst, spot, price_side }`, all micro-USDC except `fee_bps`, `spot` (scaled 1e12) and `price_side`. `premium` is what `open_position` would charge right now; `fair` is the premium before fee; `worst` is the book's worst-case liability after the position.
+Event `Quoted { market, units, premium, fair, fee_bps, worst, spot, price_side, lag }`, all micro-USDC except `fee_bps`, `spot` (scaled 1e12) and `price_side`. `premium` is what `open_position` would charge right now; `fair` is the premium before fee; `worst` is the book's worst-case liability after the position; `lag` is the price-latency charge included in `premium` (see `EXPERIMENTS.md` section 5). The `params` account (the protocol parameters, a fixed address) is part of every quote.
+
+Selling a position back is priced by the same code: `exit_position` pays the model value (rounded down) less an exit fee and the same latency charge, and the app's engine (`exitQuote`) reproduces it to the micro-USDC.
 
 The views refuse exactly what opening refuses, with the same named errors: `BadRange`, `BadShape`, `PayoutCap`, `GuaranteedLoss`, `Collateral`, `SlopeCap`, `StaleOracle`, `WideConfidence`, `BadOracle`.
 

@@ -14,7 +14,7 @@ pub struct Parsed { pub price: i64, pub conf: u64, pub expo: i32, pub publish_ti
 
 /// Pure parser: discriminator, full verification, expected feed id. Returns None when anything does not match.
 pub fn parse(d: &[u8], feed_id: &[u8; 32]) -> Option<Parsed> {
-    if d.len() < 8 + 32 + 1 + 32 + 8 + 8 + 4 + 8 + 8 || d[0..8] != DISCRIMINATOR { return None; }
+    if d.len() < 8 + 32 + 1 || d[0..8] != DISCRIMINATOR { return None; }   // enough to read the verification byte; the full length is checked once its size is known
     let mut o = 8 + 32;
     let full = d[o] == 1; // VerificationLevel::Full
     o += if d[o] == 0 { 2 } else { 1 }; // Partial carries a one byte signature count

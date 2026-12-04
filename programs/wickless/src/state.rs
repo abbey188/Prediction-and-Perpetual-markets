@@ -197,3 +197,32 @@ pub struct Funding {
     pub closed: bool,
     pub bump: u8,
 }
+
+/// Protocol parameters added after launch, kept in their own account so nothing already deployed has to be resized. Until the admin sets them,
+/// the defaults apply (latency charge on at its default, early exit on, the market's own freshness limit).
+#[account]
+#[derive(InitSpace)]
+pub struct Params {
+    pub lag_k_bps: u32,              // price-latency charge strength, 10,000 = one standard deviation of the move over the freshness window
+    pub oracle_max_age_secs: u32,    // tighter freshness limit for trades and exits (0 = use each market's own limit)
+    pub exit_fee_bps: u16,           // fee on an early exit (0 = the base fee)
+    pub exit_enabled: bool,
+    pub bump: u8,
+}
+pub const DEFAULT_LAG_K_BPS: u32 = 10_000;
+impl Params {
+    pub fn defaults() -> Self { Params { lag_k_bps: DEFAULT_LAG_K_BPS, oracle_max_age_secs: 0, exit_fee_bps: 0, exit_enabled: true, bump: 0 } }
+}
+
+/// When the pool may fund markets. A cycle of `period_secs` starts at `anchor_ts`; its first `window_secs` are the withdrawal window, in which nothing
+/// is funded, and a market may be funded only if it can be closed out `close_buffer_secs` before the next window begins. That guarantees every window
+/// opens with nothing deployed, so deposits and withdrawals are always possible there.
+#[account]
+#[derive(InitSpace)]
+pub struct PoolSchedule {
+    pub anchor_ts: i64,
+    pub period_secs: u32,
+    pub window_secs: u32,
+    pub close_buffer_secs: u32,
+    pub bump: u8,
+}

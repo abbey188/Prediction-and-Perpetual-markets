@@ -71,6 +71,7 @@ export const pdas = (programId: PublicKey) => {
     vault: (market: PublicKey) => f([Buffer.from("vault"), market.toBuffer()]),
     position: (market: PublicKey, owner: PublicKey, nonce: bigint | number) => f([Buffer.from("pos"), market.toBuffer(), owner.toBuffer(), u64(nonce)]),
     faucet: (owner: PublicKey) => f([Buffer.from("faucet"), owner.toBuffer()]),
+    params: f([Buffer.from("params")]), poolSchedule: f([Buffer.from("pool_sched")]),
     pool: f([Buffer.from("pool")]), poolVault: f([Buffer.from("pool_vault")]),
     permit: (wallet: PublicKey) => f([Buffer.from("permit"), wallet.toBuffer()]), lp: (wallet: PublicKey) => f([Buffer.from("lp"), wallet.toBuffer()]),
     funding: (market: PublicKey) => f([Buffer.from("funding"), market.toBuffer()]),
@@ -153,3 +154,15 @@ export function slotTime(expiry: number, window: number, n: number, j: number) {
 export const popcount = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
 export const bn = (x: bigint | number | string) => new BN(x.toString());
 export const toBig = (x: any) => BigInt(x.toString());
+
+/** Mirror of pool::funding_allowed: may the pool fund a market that expires at `expiry` right now? No schedule means yes. */
+export function fundingAllowed(sch: { anchorTs: any; periodSecs: number; windowSecs: number; closeBufferSecs: number } | null, nowTs: number, expiry: number): { ok: boolean; reason?: string } {
+  if (!sch || sch.periodSecs <= 0) return { ok: true };
+  const anchor = Number(sch.anchorTs.toString()), period = sch.periodSecs;
+  if (nowTs < anchor) return { ok: false, reason: "the pool's schedule has not started" };
+  const phase = (nowTs - anchor) % period;
+  if (phase < sch.windowSecs) return { ok: false, reason: `the pool is in its withdrawal window for another ${sch.windowSecs - phase} s` };
+  const nextWindow = nowTs + (period - phase);
+  if (expiry + sch.closeBufferSecs > nextWindow) return { ok: false, reason: `a market ending in ${expiry - nowTs} s would still be deployed when the next window opens in ${nextWindow - nowTs} s` };
+  return { ok: true };
+}

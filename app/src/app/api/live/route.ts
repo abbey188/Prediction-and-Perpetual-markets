@@ -8,14 +8,14 @@ export async function GET() {
   if (memo && Date.now() - memo.at < 10_000) return Response.json(memo.body);
   try {
     const { program, connection } = serverProgram();
-    const [cfg, all] = await Promise.all([program.account.config.fetch(P.config()), program.account.market.all()]);
+    const [cfg, all, prm] = await Promise.all([program.account.config.fetch(P.config()), program.account.market.all(), program.account.params.fetchNullable(P.params())]);
     const markets = await Promise.all(all.map(async (mk: any) => { const v = await connection.getTokenAccountBalance(P.vault(mk.publicKey)).then((b) => b.value.amount).catch(() => "0"); return marketView(mk.publicKey, mk.account, v); }));
     markets.sort((a, b) => Number(b.id) - Number(a.id));
     // the on-chain price the program will use for a trade, per feed of every open market
     const feeds = [...new Set(markets.filter((m) => m.state === 0).flatMap((m) => (m.kind === 1 ? [m.feedA, m.feedB] : [m.feedA])))];
     const infos = feeds.length ? await connection.getMultipleAccountsInfo(feeds.map(priceAccount)) : [];
     const prices: Record<string, { price: string; publishTime: number }> = {}; feeds.forEach((f, i) => { const d = infos[i]?.data; if (d) prices[f] = parsePriceAccount(d); });
-    const body = { serverTime: Math.floor(Date.now() / 1000), prices, config: { baseFeeBps: cfg.baseFeeBps, surchargeMaxBps: cfg.surchargeMaxBps, invKBps: cfg.invKBps, maxAgeSecs: cfg.maxAgeSecs, paused: cfg.paused, usdcMint: cfg.usdcMint.toBase58() }, markets };
+    const body = { serverTime: Math.floor(Date.now() / 1000), prices, config: { baseFeeBps: cfg.baseFeeBps, surchargeMaxBps: cfg.surchargeMaxBps, invKBps: cfg.invKBps, maxAgeSecs: cfg.maxAgeSecs, lagKBps: prm ? prm.lagKBps : 10000, oracleMaxAgeSecs: prm ? prm.oracleMaxAgeSecs : 0, exitFeeBps: prm ? prm.exitFeeBps : 0, exitEnabled: prm ? prm.exitEnabled : true, paused: cfg.paused, usdcMint: cfg.usdcMint.toBase58() }, markets };
     memo = { at: Date.now(), body }; return Response.json(body);
   } catch (e) { return Response.json({ error: String(e).slice(0, 300) }, { status: 502 }); }
 }

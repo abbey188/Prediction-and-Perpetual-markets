@@ -248,3 +248,23 @@ pub fn rebuild_table(prior: &[u64; BINS], bins: &[u64; BINS], anchor_ppm: u32, o
     let mut var: i128 = 0; for b in 0..BINS { let c = (centre(b) - mu) as i128; var += p[b] as i128 * c * c; }
     Some((isqrt((var >> 40) as u128) / 1_000_000_000) as u32)
 }
+
+/// The typical move of the price over the oracle freshness window, in price units: the horizon standard deviation scaled by sqrt(window / duration).
+pub fn window_move(spot: u64, sigma_eff: u64, duration: i64, window: i64) -> Option<u128> {
+    if window <= 0 || duration <= 0 { return Some(0); }
+    let w_sc = (window as u128).checked_mul(SC as u128)? / duration as u128;
+    let sqrt_w = isqrt(w_sc.checked_mul(SC as u128)?);
+    Some((spot as u128).checked_mul(sigma_eff as u128)? / SC as u128 * sqrt_w / SC as u128)
+}
+
+/// Price-latency charge. The oracle price a trader supplies may be up to `window` seconds old, and nothing on chain can say it is the latest:
+/// a trader who watches the live price can pick the older update that favours them, and gains the change in the position's value between the two.
+/// The program charges that up front: `k_bps / 10,000` times the average absolute change in the position's price (per unit, scaled SC) when the spot
+/// moves one window move up or down, `p_up` and `p_dn` being the price at those two spots and `p0` the price now. It uses the same pricing as the
+/// quote, so it follows the position's real sensitivity (a band at the money is charged by its delta, a deep wing hardly at all). Rounded up.
+pub fn lag_from_prices(units: u64, p0: i128, p_up: i128, p_dn: i128, k_bps: u32) -> Option<u128> {
+    if k_bps == 0 { return Some(0); }
+    let d = ((p_up - p0).unsigned_abs() + (p_dn - p0).unsigned_abs()) / 2;
+    let v = (units as u128).checked_mul(d)?.checked_mul(k_bps as u128)?;
+    Some(ceil_div(v, SC as u128 * 10_000))
+}

@@ -1,5 +1,5 @@
 // Tests of the app's pricing engine (exact integer port of the program) and the perp-style mapping. No chain needed.
-import { quote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID, displacementSq, effectiveSigma } from "../../app/src/lib/engine/quote.js";
+import { quote, windowMove, lagFromPrices, exitQuote, unitsForStake, SC, nodePrice, MarketState, contrib, GRID, displacementSq, effectiveSigma } from "../../app/src/lib/engine/quote.js";
 import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { parseHelius, medianNonZero } from "../../app/src/lib/feeParse.js";
@@ -7,7 +7,7 @@ import { check, summary } from "./util.js";
 
 const spot = 100n * SC;
 const m: MarketState = { gridLo: 60n * SC, gridHi: 140n * SC, sigma: 50_000_000_000n, refPrice: spot, openTs: 1_000n, expiryTs: 87_400n, table: KERNELS[0], smax: 10n ** 15n, liab: Array(GRID).fill(0n) };
-const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n };
+const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n, lagKBps: 0n, windowSecs: 0n };
 const vault = 5_000_000_000n, now = 1_100n;
 
 console.log("perp-style mapping");
@@ -83,6 +83,29 @@ console.log("\nregistry: the one list of assets and pairs the app, keeper and se
     check(`${k}: the symbol is the two legs joined`, k === p.a + p.b);
   }
   check("no two registry entries share a feed id", new Set(Object.values(reg.feeds)).size === Object.keys(reg.feeds).length);
+}
+
+
+console.log("\nlatency charge and early exit");
+{ // the same figures as the program's unit tests: 4h market, 2% sd on a price of 100, 20 s window
+  const sp = 100n * SC;
+  const mv = Number(windowMove(sp, 20_000_000_000n, 14_400n, 20n)) / 1e12;
+  check("the window move is the horizon move times sqrt(window / duration)", Math.abs(mv - 0.07454) < 0.0002, `${mv}`);
+  check("the latency charge is zero when switched off", lagFromPrices(100_000_000n, SC / 2n, SC, 0n, 0n) === 0n);
+  check("the charge is k times the average absolute price change, rounded up", lagFromPrices(100_000_000n, 500_000_000_000n, 520_000_000_000n, 490_000_000_000n, 10_000n) === 1_500_000n);
+  const q0 = quote(m, cfg, spot, now, vault, 24, 40, 40_000_000n, false);
+  const q1 = quote(m, { ...cfg, lagKBps: 10_000n, windowSecs: 20n }, spot, now, vault, 24, 40, 40_000_000n, false);
+  check("turning the charge on raises the premium by exactly the charge", q1.ok && q1.premium - q0.premium === q1.lag && q1.lag > 0n);
+  const ms = { ...m, settleWindowSecs: 600n };
+  const e = exitQuote(ms, { ...cfg, lagKBps: 10_000n, windowSecs: 20n }, spot, now, vault, { kind: "range", ia: 24, ib: 40 }, 40_000_000n, false);
+  // the book here is empty, so the exit is refused as arithmetic (nothing to remove): the engine says so instead of paying
+  check("an exit from a book that does not hold the position is refused", !e.ok && e.reason === "Overflow");
+  const book = { ...ms, liab: Array.from({ length: GRID }, (_, k) => contrib(24, 40, 40_000_000n, false, k)) };
+  const e2 = exitQuote(book, { ...cfg, lagKBps: 10_000n, windowSecs: 20n }, spot, now, vault, { kind: "range", ia: 24, ib: 40 }, 40_000_000n, false);
+  check("an exit pays less than the entry premium", e2.ok && e2.payout < q1.premium, `${e2.payout} < ${q1.premium}`);
+  check("the exit pays the model value less fee and latency charge", e2.ok && e2.payout === e2.fair - e2.fee - e2.lag);
+  const late = exitQuote(book, cfg, spot, 1_000n + 87_400n - 599n, vault, { kind: "range", ia: 24, ib: 40 }, 40_000_000n, false);
+  check("an exit inside the settlement window is refused", !late.ok && late.reason === "ExitClosed");
 }
 
 process.exit(summary() ? 0 : 1);

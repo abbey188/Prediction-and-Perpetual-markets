@@ -65,14 +65,16 @@ export async function usdcBalance(connection: Connection, owner: PublicKey): Pro
 async function priorityFee(accounts: PublicKey[]): Promise<number> {
   try { const r = await fetch(`/api/priority-fee?accounts=${accounts.map((a) => a.toBase58()).join(",")}`, { cache: "no-store" }); const j = await r.json(); return r.ok && Number.isFinite(j.microLamports) ? j.microLamports : 0; } catch { return 0; }
 }
-const feeIx = (microLamports: number) => (microLamports > 0 ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports })] : []);
+/** The compute budget of a trade: a limit above the 200,000 default (shape positions are priced three times for the latency charge), and a priority fee when there is an estimate. */
+const feeIx = (microLamports: number) => [ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }), ...(microLamports > 0 ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports })] : [])];
 /** Run a trade that reads the market's price(s). If the sponsored Pyth accounts are fresh (and, for a pair, close together) the trade is one transaction on them;
  *  otherwise a signed update is fetched from the server and posted in the user's own bundle first, so a trade never waits for anyone to have pushed a price. */
-async function tradeWithPrices(connection: Connection, wallet: WalletLike, m: LiveMarket, build: (priceA: PublicKey, priceB: PublicKey) => Promise<TransactionInstruction>) {
+async function tradeWithPrices(connection: Connection, wallet: WalletLike, m: LiveMarket, build: (priceA: PublicKey, priceB: PublicKey) => Promise<TransactionInstruction>, windowSecs = 30) {
   const feeds = m.kind === 1 ? [m.feedA, m.feedB] : [m.feedA];
   const fee = await priorityFee([PROGRAM_ID, new PublicKey(m.key), addr.vault(new PublicKey(m.key))]);
   const state = await sponsoredState(connection, feeds, Math.floor(Date.now() / 1000)).catch(() => null);
-  if (state && sponsoredIsUsable(state)) return send(connection, wallet, [...feeIx(fee), await build(addr.price(m.feedA), addr.price(m.kind === 1 ? m.feedB : m.feedA))]);
+  // a sponsored price is used only if it will still be inside the program's freshness window when the transaction lands (about 12 s of margin for signing and confirmation)
+  if (state && sponsoredIsUsable(state, Math.max(5, windowSecs - 12))) return send(connection, wallet, [...feeIx(fee), await build(addr.price(m.feedA), addr.price(m.kind === 1 ? m.feedB : m.feedA))]);
   const r = await fetch(`/api/price-update?ids=${feeds.join(",")}`, { cache: "no-store" });
   const j = await r.json(); if (!r.ok) throw new Error(`could not fetch a price update: ${j.error ?? r.status}`);
   const txs = await postAndConsume(connection, wallet, j.data, async (get) => [await build(get(m.feedA), get(m.kind === 1 ? m.feedB : m.feedA))], fee || 20_000);
@@ -85,6 +87,11 @@ export async function openRange(connection: Connection, wallet: WalletLike, m: L
 export async function openShape(connection: Connection, wallet: WalletLike, m: LiveMarket, shape: number[], units: bigint, short: boolean, maxCost: bigint) {
   const p = program(connection, wallet); const nonce = Date.now() % 1_000_000_000;
   return tradeWithPrices(connection, wallet, m, (priceA, priceB) => p.methods.openShapePosition(new BN(nonce), shape, new BN(units.toString()), short, new BN(maxCost.toString())).accountsPartial({ ...accountsFor(wallet.publicKey, m, nonce), priceA, priceB }).instruction());
+}
+/** Sell a position back to the vault at its model price less the exit fee and latency charge (exit_position). The position account is closed and its rent returned. */
+export async function exitPosition(connection: Connection, wallet: WalletLike, m: LiveMarket, row: PositionRow, windowSecs = 30) {
+  const p = program(connection, wallet); const user = wallet.publicKey; const market = new PublicKey(m.key);
+  return tradeWithPrices(connection, wallet, m, (priceA, priceB) => p.methods.exitPosition().accountsPartial({ user, config: addr.config(), market, kernel: new PublicKey(m.kernel), vault: addr.vault(market), userUsdc: usdcAta(user), position: new PublicKey(row.key), priceA, priceB, tokenProgram: TOKEN_PROGRAM_ID }).instruction(), windowSecs);
 }
 export async function claimAndClose(connection: Connection, wallet: WalletLike, row: PositionRow) {
   const p = program(connection, wallet); const user = wallet.publicKey; const market = new PublicKey(row.market); const position = new PublicKey(row.key);

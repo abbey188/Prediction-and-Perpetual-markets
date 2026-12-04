@@ -7,7 +7,7 @@ The keeper keeps markets moving: it opens markets on schedule, records settlemen
 `pnpm tick` (in `keeper/`):
 
 1. Picks the first RPC endpoint that answers (`RPC_URLS`, then `RPC_URL`, `HELIUS_RPC_URL`, the public devnet endpoint).
-2. Runs keeper passes until one finds nothing to do, or the time budget (`TICK_SECS`, 240 s) is spent. One pass handles every market: record any due slot, settle, void, release and close pool fundings, refresh stale prices, open a market for each `KEEP` pair that has none.
+2. Runs keeper passes until one finds nothing to do, or the time budget (`TICK_SECS`, 240 s) is spent. One pass handles every market: record any due slot, settle, void, release and close pool fundings, top up a pool market whose vault is more than `TOPUP_UTIL` (0.65) in use while entry is open (`TOPUP_USDC`, default half of `SEED_USDC`), refresh stale prices, open a market for each `KEEP` pair that has none. With `POOL=1` it opens and tops up only inside the pool's funding schedule and says so when it waits.
 3. Writes `state/health.json` and prints one `HEALTH {...}` line.
 4. Exits `1` if something needs attention (a market far past expiry and still open, keeper balance under `MIN_SOL`, a key that is not the keeper or admin) and `2` if it could not run at all (no RPC). A scheduler turns a non-zero exit into its failure alert.
 
@@ -31,6 +31,11 @@ The keeper key can settle, void, open markets and fund them from the pool within
 4. Enable the workflow and run it once with "Run workflow". The step summary shows the health table.
 
 The workflow runs every five minutes. GitHub starts scheduled runs late under load, often by 5 to 30 minutes, and pauses scheduled workflows in a public repository after 60 days without any repository activity (a commit or a manual run resets it). Both are tolerable because of how the protocol is built: slot proofs can be recorded any time before settlement, and anyone can void a stuck market.
+
+## Admin commands for the new parameters
+
+- `KEYPAIR=<admin> tsx src/protocol.ts` shows the protocol parameters; `... set <lag k bps> <oracle max age s|0> <exit fee bps|0> <on|off>` sets them. Devnet: `set 10000 30 0 on` (latency charge at one window sd, a 30 second freshness window for trades and exits, exit at the base fee, exit on).
+- `KEYPAIR=<admin> tsx src/pool.ts schedule <anchor|now> <period hours> <window hours> <buffer hours>` sets the pool's funding schedule; `schedule off` removes it; `status` shows where in the cycle the pool is.
 
 ## Alerting
 

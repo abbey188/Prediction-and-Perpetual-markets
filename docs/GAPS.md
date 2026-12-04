@@ -43,11 +43,25 @@ Liveness already has four layers: anyone can record a slot, settle or void with 
 | 1 to 4 | Initialize front-running, key rotation, entry/settlement overlap, ratio truncation | **Closed**, deployed and tested live |
 | 5 | Keeper key is the admin key | **Closed in practice**: a separate hot key runs everything it needs; it cannot sweep, close, change fees, assets or pool limits (13 live refusals). Sweep and close are still admin-only |
 | 6 | Admin may sweep unclaimed payouts after the claim deadline | **Documented** in the trust model; the deadline is a parameter |
-| 7 | Oracle staleness window lets a trader pick an update up to 90 s old | **Accepted**, bounded by the window and the fee; a trade now posts its own fresh update |
+| 7 | Oracle staleness window lets a trader pick an update up to 90 s old | **Re-rated and closed in code**: measured at 3 to 6 times the fee (`EXPERIMENTS.md` section 5), so not "bounded by the fee". Fixed by a tighter window for trades and exits (`set_protocol_params`, 30 s on devnet) and a price-latency charge. Residual: jumps inside the window |
 | 8 | A position cannot be closed for its rent after its market is closed | **Closed**: a position can be closed once its claim period has ended or its market is gone (local regression) |
 | 9 | Events use `emit!` (log based) | **Closed for state changes**: `PositionOpened`, `MarketSettled` and the pool events are inner-instruction events; the two view instructions keep logs on purpose |
 | 10 | No reserved padding on Config, Market, AssetConfig | **By design**: new features use new accounts (the pool did) |
 | 11 | No hold-up on admin changes | **Reclassified**: see the time-lock reasoning above |
+
+## The second pass (4 Dec): scorecard gaps
+
+| Item | Status |
+| --- | --- |
+| No way out before expiry | **Closed**: `exit_position` (vault buy-back at model value less exit fee and latency charge, refused when the remaining book would not be covered) |
+| The pool could lock providers in behind a continuously funding keeper | **Closed**: funding schedule with a withdrawal window every cycle (`pool_set_schedule`, `TREASURY-POOL.md`) |
+| Small per-market vaults | **Mitigated**: the keeper tops up a pool market that is more than 65% in use, inside the pool's limits and schedule. Not yet run live |
+| Pricing not scored out of sample | **Closed**: `CALIBRATION.md` |
+| Unknown strength of the tests | **Closed for the pure modules**: `MUTATION-TESTING.md` |
+| Fuzz did not exercise exits | **Closed**: exits are in the fuzz and each is checked against the engine and the entry price. The pool and close paths are covered by the local regression, not by the fuzz |
+| No protocol revenue | **Open, decision needed**: fees stay in the vault |
+| Held-out table errors: 6 of 140 band prices undercharged by more than two standard errors (worst 2.1 points), most at DOGE and DOGE/SOL | **Open, small**: a table refit with 2025 data and a jointly fitted tail would narrow it; the base fee covers 0.75 points |
+| Pool and keeper top-up not run live | **Open**: runs after the devnet upgrade |
 
 ## Found while closing these
 

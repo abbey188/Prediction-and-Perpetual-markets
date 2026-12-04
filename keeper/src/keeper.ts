@@ -7,7 +7,7 @@ import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { Ctx, SC, FEEDS, bn, forecastSigma, priorityFee, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
+import { Ctx, SC, FEEDS, bn, fundingAllowed, forecastSigma, priorityFee, hermesAt, hermesLatest, log, now, pdas, popcount, readDeployment, setup, sleep, slotTime, toBig } from "./common.js";
 
 const SEED_USDC = BigInt(process.env.SEED_USDC ?? "3000");
 // POOL=1: new markets are funded from the treasury pool (within its on-chain limits) instead of from the admin's own USDC, and finished pool markets are released and closed out.
@@ -130,6 +130,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     // never clamp: a forecast above the band would be priced too low, below it too high. Skip the market and say so; the admin refreshes the band (src/bounds.ts).
     if (forecast < lo || forecast > hi) { const msg = `${asset} epoch ${idx}: the volatility forecast ${(forecast * 100).toFixed(2)}% is outside the on-chain band ${(lo * 100).toFixed(2)}%..${(hi * 100).toFixed(2)}%; no market opened (admin: run bounds.ts)`; log(msg); if (!warnings.includes(msg)) warnings.push(msg); continue; }
     const sigma = forecast;
+    if (POOL) {   // the pool funds markets only inside its schedule: say so and wait, rather than send a bundle that would be refused
+      const sch: any = await c.program.account.poolSchedule.fetchNullable(P.poolSchedule); const f = fundingAllowed(sch, t, t + dur);
+      if (!f.ok) { const msg = `${asset} epoch ${idx}: no market opened, ${f.reason}`; log(msg); continue; }
+    }
     const cfg = await c.program.account.config.fetch(P.config);   // read fresh: an earlier create in this pass has taken the previous id
     const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
@@ -144,16 +148,38 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
 }
 
 let lastPush = 0;
-/** Trades read the sponsored Pyth price accounts, which Pyth refreshes only for some feeds on devnet. When any feed of a market open for entry is older than 30 s,
+/** Trades and exits accept a price at most 30 s old on devnet (`set_protocol_params`); a sponsored account is refreshed when it is older than this, leaving room for the transaction to land. */
+const FRESH_SECS = Number(process.env.FRESH_SECS ?? "12");
+/** Push fresh Pyth prices to the sponsored accounts of these feeds, in one batch (used by scripts that trade straight on them). */
+export async function pushFresh(c: Ctx, feeds: string[]) { return withPrices(c, feeds, "push", async () => []); }
+/** Trades read the sponsored Pyth price accounts, which Pyth refreshes only for some feeds on devnet. When any feed of a market open for entry is older than FRESH_SECS,
  *  refresh them ALL in one batch: a pair market needs its two prices published within 5 s of each other, and one batch keeps every feed within about a second. */
 async function keepPricesFresh(c: Ctx, markets: any[]) {
   const t = now(); const feeds = new Set<string>();
   for (const mk of markets) { const m = mk.account; if (m.state === 0 && Number(m.entryCloseTs) > t) { feeds.add(hex(m.feedIdA)); if (m.kind === 1) feeds.add(hex(m.feedIdB)); } }
-  if (!feeds.size || t - lastPush < 25) return;
+  if (!feeds.size || t - lastPush < 10) return;
   const ages = await Promise.all([...feeds].map((f) => shardAgeSecs(c, f)));
-  if (Math.max(...ages) <= 30) return;
+  if (Math.max(...ages) <= FRESH_SECS) return;
   lastPush = t;
   try { const sig = await withPrices(c, [...feeds], "push", async () => []); record("push_price", [...feeds].length + " feeds", sig); } catch (e: any) { log("price push failed:", String(e?.message ?? e).slice(0, 200)); }
+}
+
+/** POOL=1: a market whose vault is being used up (worst-case liability above TOPUP_UTIL of the vault) while entry is still open gets another funding from the pool,
+ *  within the pool's on-chain limits and schedule. One vault per market is small; this lets a busy market grow instead of turning traders away or charging them for scarcity. */
+const TOPUP_UTIL = Number(process.env.TOPUP_UTIL ?? "0.65"), TOPUP_USDC = BigInt(process.env.TOPUP_USDC ?? "0") || SEED_USDC / 2n;
+async function topUpPoolMarkets(c: Ctx, P: ReturnType<typeof pdas>, markets: any[]) {
+  const t = now(); const sch: any = await c.program.account.poolSchedule.fetchNullable(P.poolSchedule);
+  for (const mk of markets) {
+    const m = mk.account; if (m.state !== 0 || Number(m.entryCloseTs) <= t + 120) continue;
+    const funding: any = await c.program.account.funding.fetchNullable(P.funding(mk.publicKey)); if (!funding || funding.closed) continue;
+    const vault = Number((await c.connection.getTokenAccountBalance(P.vault(mk.publicKey))).value.amount); const worst = Math.max(...m.liab.map((x: any) => Number(toBig(x))));
+    if (vault === 0 || worst / vault < TOPUP_UTIL) continue;
+    const f = fundingAllowed(sch, t, Number(m.expiryTs)); if (!f.ok) { log(`market ${m.id}: ${(100 * worst / vault).toFixed(0)}% of its vault is in use; no top-up, ${f.reason}`); continue; }
+    try {
+      const sig = await c.program.methods.poolFundMarket(bn(TOPUP_USDC * 1_000_000n)).accountsPartial({ keeper: c.kp.publicKey, config: P.config, pool: P.pool, poolVault: P.poolVault, market: mk.publicKey, marketVault: P.vault(mk.publicKey), funding: P.funding(mk.publicKey), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).rpc();
+      record("pool_top_up", mk.publicKey.toBase58(), sig, { usdc: TOPUP_USDC.toString(), utilisation: worst / vault });
+    } catch (e: any) { log(`market ${m.id}: top-up refused (${/Error Code: (\w+)/.exec(String(e?.message ?? e) + JSON.stringify(e?.logs ?? ""))?.[1] ?? String(e?.message ?? e).slice(0, 80)})`); }
+  }
 }
 
 export async function pass(c: Ctx) {
@@ -161,6 +187,7 @@ export async function pass(c: Ctx) {
   isAdmin = (await c.program.account.config.fetch(P.config)).admin.equals(c.kp.publicKey);
   const markets = await c.program.account.market.all();
   for (const mk of markets) { try { await handleMarket(c, P, dep, mk); } catch (e: any) { log("market", mk.publicKey.toBase58().slice(0, 8), "error:", String(e?.message ?? e).slice(0, 200)); } }
+  if (POOL) { try { await topUpPoolMarkets(c, P, markets); } catch (e: any) { log("top-up error:", String(e?.message ?? e).slice(0, 160)); } }
   try { await keepPricesFresh(c, markets); } catch (e: any) { log("price refresh error:", String(e?.message ?? e).slice(0, 160)); }
   try { await ensureMarkets(c, P, dep, markets); } catch (e: any) { log("create error:", String(e?.message ?? e).slice(0, 300)); }
 }

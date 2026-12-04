@@ -39,3 +39,15 @@ pub fn basis_after_withdraw(basis: u64, burn: u64, before: u64) -> u64 {
     if before == 0 { return 0; }
     basis - u64::try_from((basis as u128) * (burn as u128) / (before as u128)).unwrap_or(basis)
 }
+
+/// Whether the pool may fund a market that expires at `expiry` right now. With no schedule (`period <= 0`) it always may. Otherwise the first
+/// `window` seconds of every `period` (counted from `anchor`) are closed to new funding, and the market must be closed out `buffer` seconds before
+/// the next window opens.
+pub fn funding_allowed(now: i64, anchor: i64, period: i64, window: i64, buffer: i64, expiry: i64) -> bool {
+    if period <= 0 { return true; }
+    if now < anchor { return false; }
+    let phase = (now - anchor) % period;
+    if phase < window { return false; }
+    let next_window = now + (period - phase);
+    expiry.saturating_add(buffer) <= next_window
+}

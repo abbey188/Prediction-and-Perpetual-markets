@@ -110,3 +110,17 @@ Vault capital and LP economics without a market maker; a single oracle; no audit
 3. Front end polish for the demo path above.
 4. Demo video and README front page.
 5. If time remains: Blinks; then trustless volatility as the headline "next".
+
+## 9. Second pass, 4 Dec: what the scorecard exposed, and what changed
+
+Each point below was found by asking why an area was not a 9. Status is in the last column; evidence is in `docs/devnet-evidence.md` once the devnet upgrade is recorded.
+
+| # | Finding | Evidence | Change | Status |
+| --- | --- | --- | --- | --- |
+| S1 | **Oracle price choice was worth 3 to 6 times the fee.** A trader may supply any verified update up to `max_age` old; one who watches the live price picks the favourable one. Finding 7 of the security review had called it "bounded by the fee"; it was not. | `EXPERIMENTS.md` section 5: engine measurement at 90, 45, 20 and 10 s, and a path simulation of the best strategy | `set_protocol_params`: a tighter freshness window for trades and exits (30 s on devnet) and a price-latency charge sized by the position's own sensitivity (`k = 1`); the engine mirrors it to the micro-USDC | Built, unit and local tests pass |
+| S2 | **No way out before expiry.** The only exit was holding to settlement, which is the main thing separating this from a perpetual. | Product review | `exit_position`: the vault buys a position back at model value less the exit fee and latency charge, only if it still covers the worst case and slope cap of the book that remains; the position account closes. The round trip never pays (two fees, two latency charges) | Built, unit, local and fuzz tests |
+| S3 | **The pool could lock providers in.** Deposits and withdrawals need nothing deployed, but a keeper that opens a market every epoch is always deployed. | Design review | `pool_set_schedule`: a withdrawal window every cycle; funding is refused inside it and for any market that would end after it opens | Built, unit and local tests |
+| S4 | **Small vaults.** Each market has its own vault, so a busy market meets the collateral wall or the inventory charge while the pool sits idle. | Inventory replay (`EXPERIMENTS.md` section 4) | The keeper tops up a pool market whose vault is more than 65% in use while entry is open, inside the pool's limits and schedule | Built, not yet run live |
+| S5 | **Tests that pass do not prove tests that would fail.** | Mutation testing (`cargo mutants`) on the pure modules: 779 mutants | Tests added for every survivor that was not an equivalent mutant (table validation, interpolation past the ends, the last cell, slope cap boundary, window edge cases, truncated accounts); the equivalent ones are listed in `docs/MUTATION-TESTING.md` | Done for `math.rs`, `pool.rs`, `oracle.rs` |
+| S6 | **Pricing was never scored out of sample.** | `tools/heldout_calibration.py` | `docs/CALIBRATION.md`: every table fitted on data before 2025 and scored after it, 140 band prices; 124 within two standard errors, 6 undercharged by more than two (worst 2.1 points), 9 overcharged | Done |
+| S7 | **No revenue to the protocol.** All fees stay in the vault. | Business review | Not built. A fee share would need a treasury token account and a transfer on every trade. The decision (build it, or say the beta is revenue-free) is the owner's | Open, decision needed |

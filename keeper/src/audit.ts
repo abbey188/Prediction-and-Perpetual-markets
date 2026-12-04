@@ -8,11 +8,12 @@
 //   5. Is the treasury pool's accounting consistent?   (shares, deployed capital and realised result against every position and funding)
 //   6. Is the oracle configuration real?               (feed ids against Pyth and the registry)
 //   7. Did the keeper follow the published volatility method? (each recent market's sigma against the forecast recomputed from public candles at its open)
+//   8. Are the protocol parameters and the pool's schedule in force and consistent? (latency charge, freshness window, exit, funding window)
 // Exit 0 when every check passes, 1 when any fails.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { FEEDS, PAIRS, closesFor, hermesLatest, log, now, pdas, setup, sigmaFromCloses, slotTime, toBig } from "./common.js";
+import { FEEDS, PAIRS, closesFor, fundingAllowed, hermesLatest, log, now, pdas, setup, sigmaFromCloses, slotTime, toBig } from "./common.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 
 const c = setup(Keypair.generate()); const P = pdas(c.programId);
@@ -153,6 +154,26 @@ sh("7. volatility: each market's sigma against the published method, recomputed 
   }
   ok(`${checked - off} of ${checked} recent markets used a volatility within 5% of the published method`, off === 0, off ? `${off} differ` : "");
   for (const r of rows) note(r + " (markets opened before the keeper stopped clamping a forecast into a stale band can differ)");
+}
+
+// ---- 8. protocol parameters and the pool's schedule
+sh("8. protocol parameters and the pool's funding schedule");
+{
+  const p: any = await c.program.account.params.fetchNullable(P.params); const cfg: any = await c.program.account.config.fetch(P.config);
+  if (!p) note("the protocol parameters are not set: the defaults apply (latency charge k = 10,000, each market's own freshness limit of " + cfg.maxAgeSecs + " s, exit on)");
+  const k = p ? p.lagKBps : 10_000, age = p && p.oracleMaxAgeSecs > 0 ? p.oracleMaxAgeSecs : cfg.maxAgeSecs, exit = p ? p.exitEnabled : true;
+  ok(`the freshness window for trades and exits is ${age} s: at most 45 s, where the latency charge plus the base fee cover an adversary's best strategy (docs/EXPERIMENTS.md section 5)`, age <= 45, `${age} s`);
+  ok(`the latency charge is on (k = ${k} bps) and at least one standard deviation of the window move`, k >= 10_000);
+  ok("early exit is switched on", exit);
+  const sch: any = await c.program.account.poolSchedule.fetchNullable(P.poolSchedule); const pool: any = await c.program.account.pool.fetchNullable(P.pool);
+  if (!pool) note("no pool: no schedule to check");
+  else if (!sch || sch.periodSecs === 0) note("the pool has no funding schedule: with a keeper that opens markets continuously, providers cannot withdraw (docs/TREASURY-POOL.md)");
+  else {
+    const fs: any[] = (await c.program.account.funding.all()).filter((f) => !f.account.closed); let late = 0, checked = 0;
+    for (const f of fs) { const m: any = await c.program.account.market.fetchNullable(f.account.market); if (!m || Number(m.openTs) < Number(sch.anchorTs.toString())) continue; checked++; if (!fundingAllowed(sch, Number(m.openTs), Number(m.expiryTs)).ok) late++; }
+    ok(`every open funding opened after the schedule began respects it (${checked} checked)`, late === 0, late ? `${late} do not` : "");
+    ok("the schedule leaves room: the window plus the close-out buffer is shorter than the period", sch.windowSecs + sch.closeBufferSecs < sch.periodSecs);
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed, ${info} notes   (${new Date().toISOString()})`);

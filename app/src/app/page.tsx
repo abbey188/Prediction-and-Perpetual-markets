@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Chart, { Body } from "@/components/Chart";
 import { ASSETS, EPOCHS, EpochKey } from "@/lib/assets";
-import { GRID, SC, nodePrice, quote, quoteShape, unitsForStake, unitsForStakeSpec, INTERVALS, MIN_WIDTH } from "@/lib/engine/quote";
+import { GRID, SC, nodePrice, quote, quoteShape, unitsForStake, unitsForStakeSpec, INTERVALS, MIN_WIDTH, feeConfig, paramsFrom } from "@/lib/engine/quote";
 import { leverageRange, perpSummary, perpToRange } from "@/lib/engine/perp";
 import { nodeWeights, probAbove, toNum } from "@/lib/model";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -60,7 +60,7 @@ export default function Home() {
     const now = BigInt(live.live.serverTime);
     const isLive = true;
     const m = toMarketState(liveMarket, table);
-    const cfg = { baseFeeBps: BigInt(live.live.config.baseFeeBps), surchargeMaxBps: BigInt(live.live.config.surchargeMaxBps), invKBps: BigInt(live.live.config.invKBps) };
+    const lc = live.live.config; const cfg = feeConfig(lc, paramsFrom({ lagKBps: lc.lagKBps, oracleMaxAgeSecs: lc.oracleMaxAgeSecs, exitFeeBps: lc.exitFeeBps, exitEnabled: lc.exitEnabled }), BigInt(liveMarket.maxAgeSecs));
     const vaultBal = BigInt(liveMarket.vault);
     const lr = leverageRange(m.gridLo, m.gridHi, spot);
     const maxLev = Math.max(Math.min(40, Math.floor(lr.max)), Math.min(lr.max, Math.ceil(lr.min) + 20));

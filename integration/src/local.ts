@@ -8,7 +8,7 @@ import { FEEDS } from "./feeds.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { standardisedOutcome, outcomeBin, updateBins, rebuildTable } from "../../app/src/lib/engine/calibrator.js";
 import { readFileSync } from "node:fs";
-import { quote as tsQuote, quoteShape as tsQuoteShape } from "../../app/src/lib/engine/quote.js";
+import { quote as tsQuote, quoteShape as tsQuoteShape, exitQuote as tsExit } from "../../app/src/lib/engine/quote.js";
 import { PROGRAM_DATA, PROGRAM_ID, SC, check, cpiEvents, errName, expectEq, fund, hex, loadProgram, pda, sh, sleep, summary, testAdmin, u64le } from "./util.js";
 
 const RPC = process.env.RPC ?? "http://localhost:8899";
@@ -17,6 +17,7 @@ const SOL_ACC = new PublicKey("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 const PYTH_ACC = new PublicKey("8vjchtMuJNY4oFQdTi8yCe6mhCaNBFaUbktT482TpLPS");
 const ETH_ACC = new PublicKey("Ae3LGcV5Wt5Z11xvhxSX1h65uNyjuX4qYFFbgifLx5eX"); // the real XRP/USD account: about 50 days stale on devnet and not kept alive by anyone (the ETH one is refreshed by our own keeper). The asset symbol "ETH" below is just a label for it.
 const GRID = 65;
+let LAGK = 0n;   // the latency-charge strength the engine mirror assumes; follows what the test sets on chain
 
 // ------------------------------------------------ independent arithmetic
 const nodePrice = (lo: bigint, hi: bigint, k: number) => lo + ((hi - lo) * BigInt(k)) / 64n;
@@ -71,6 +72,11 @@ async function main() {
   const minted = 3_500_000_000n;
   const U6_ = 1_000_000n;
 
+  // the protocol parameters: the latency charge is off for the sections that check exact premiums against fixed formulas, and has its own section (P) below
+  const paramsPda = pda([Buffer.from("params")]);
+  const setParams = (who: Keypair, lag: number, age: number, fee: number, on: boolean) => asUser(who).methods.setProtocolParams(lag, age, fee, on).accountsPartial({ admin: who.publicKey, config, params: paramsPda, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+  await setParams(admin, 0, 0, 0, true);
+
   sh("2. pricing tables and asset configuration live on-chain as data");
   const sym = (s: string) => Array.from(Buffer.concat([Buffer.from(s), Buffer.alloc(8 - s.length)]));
   const KSIZE = 8 + 16472; // discriminator + 2049 points + fit statistics
@@ -110,7 +116,7 @@ async function main() {
   await fill(C.pk, bumpy);
   expectEq("a non-convex table is refused at finalisation", await errName(finalizeK(C.pk)), "KernelInvalid");
   // a table pooled across assets is accepted for any asset
-  const P = await newKernel("POOLED", 24); await fill(P.pk, srcTable); await finalizeK(P.pk);
+  const P = await newKernel("POOLED", 24); await fill(P.pk, srcTable); await finalizeK(P.pk); const POOLED_KP = P.pk;
 
   const epoch = (over: any = {}) => ({ enabled: true, kernel: A.pk, horizonHours: 24, durationSecs: 150, entrySecs: 100, settleWindowSecs: 120, nSlots: 1, minSamples: 1, longAdjBps: 0, shortAdjBps: 0,
     sigmaMin: new BN("20000000000"), sigmaMax: new BN("80000000000"), smax: new BN("200000000000"), ...over });
@@ -181,7 +187,7 @@ async function main() {
     const vb = await bal(v); const before = await bal(ata(k));
     const sig = await open(pk, v, k, n, ia, ib, units, short);
     const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }); const paid = before - (await bal(ata(k)));
-    const q = tsQuote(toState(mAcc), { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps) }, solRaw.price, BigInt(tx!.blockTime!), vb, ia, ib, units, short);
+    const q = tsQuote(toState(mAcc), { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps), lagKBps: LAGK, windowSecs: 3600n }, solRaw.price, BigInt(tx!.blockTime!), vb, ia, ib, units, short);
     expectEq(`TypeScript quote equals the on-chain premium (${name})`, q.premium, paid);
     return sig;
   };
@@ -251,7 +257,7 @@ async function main() {
     const vb = await bal(v3); const before = await bal(ata(k));
     const sig = await openShape(m3pk, v3, k, n, g, units, short);
     const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }); const paid = before - (await bal(ata(k)));
-    const q = tsQuoteShape(toState(mAcc), { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps) }, solRaw.price, BigInt(tx!.blockTime!), vb, g, units, short);
+    const q = tsQuoteShape(toState(mAcc), { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps), lagKBps: LAGK, windowSecs: 3600n }, solRaw.price, BigInt(tx!.blockTime!), vb, g, units, short);
     expectEq(`TypeScript quote equals the on-chain premium (${name})`, q.premium, paid);
     return { sig, paid };
   };
@@ -276,8 +282,8 @@ async function main() {
   expectEq("a base fee above 10% is refused", await errName(program.methods.setFees(1001, 300, 0).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc()), "BadParams");
   await program.methods.setFees(150, 300, 3000).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
   { const mAcc: any = await (program.account as any).market.fetch(m3pk); const vb = await bal(v3); const nowS = BigInt(Math.floor(Date.now() / 1000));
-    const with0 = tsQuote(toState(mAcc), { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: 0n }, solRaw.price, nowS, vb, 20, 44, 120_000_000n, false);
-    const with3 = tsQuote(toState(mAcc), { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: 3000n }, solRaw.price, nowS, vb, 20, 44, 120_000_000n, false);
+    const with0 = tsQuote(toState(mAcc), { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: 0n, lagKBps: LAGK, windowSecs: 3600n }, solRaw.price, nowS, vb, 20, 44, 120_000_000n, false);
+    const with3 = tsQuote(toState(mAcc), { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: 3000n, lagKBps: LAGK, windowSecs: 3600n }, solRaw.price, nowS, vb, 20, 44, 120_000_000n, false);
     check("the inventory charge adds to the price of a position that raises the worst case", with3.premium > with0.premium, `${with0.premium} -> ${with3.premium}`); }
   const b3 = await bal(ata(alice));
   await openChecked("long 20-44 with the inventory charge on", m3pk, v3, alice, 3, 20, 44, 120_000_000n, false);
@@ -300,7 +306,7 @@ async function main() {
     const sig = "g" in spec ? await asUser(k).methods.openShapePosition(new BN(n), spec.g, new BN(units.toString()), short, new BN(1_000_000_000)).accountsPartial(accs).signers([k]).rpc()
                             : await asUser(k).methods.openPosition(new BN(n), spec.ia, spec.ib, new BN(units.toString()), short, new BN(1_000_000_000)).accountsPartial(accs).signers([k]).rpc();
     const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }); const paid = before - (await bal(ata(k)));
-    const f = { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps) };
+    const f = { baseFeeBps: BigInt(cfgAcc.baseFeeBps), surchargeMaxBps: BigInt(cfgAcc.surchargeMaxBps), invKBps: BigInt(cfgAcc.invKBps), lagKBps: LAGK, windowSecs: 3600n };
     const q = "g" in spec ? tsQuoteShape(toState(mAcc), f, ratioRaw, BigInt(tx!.blockTime!), vb, spec.g, units, short) : tsQuote(toState(mAcc), f, ratioRaw, BigInt(tx!.blockTime!), vb, spec.ia, spec.ib, units, short);
     expectEq(`TypeScript quote equals the on-chain premium (pair: ${name})`, q.premium, paid); return sig;
   };
@@ -655,7 +661,7 @@ async function main() {
     expectEq("the pool's cash equals deposits plus the realised result", (await bal(poolVault)).toString(), (1_000n * U6_ + BigInt(P.realisedPnl.toString())).toString());
     expectEq("an unclaimed position cannot be closed while claims are still open", await errName(closePos(t1, B, 9)), "NotSettled");
     // after the claim period the last rounding dust goes back too
-    await waitPast(Number(xm0.expiryTs.toString()) + 150);
+    const bm0: any = await mk(B); await waitPast(Math.max(Number(xm0.expiryTs.toString()), Number(bm0.expiryTs.toString())) + 150);   // B was created a few seconds after X: wait for its own claim period too
     const pvd = await bal(poolVault); await release(X);
     expectEq("after the claim period the whole remaining vault returns to the pool", (await bal(poolVault)) - pvd, dust);
     expectEq("the market vault is now empty", await bal(vaultPda(X)), 0n);
@@ -698,6 +704,137 @@ async function main() {
     // conservation: nothing was created or lost across the whole cycle
     const snap1 = await tracked();
     expectEq("USDC across LPs, traders, the pool and its markets is unchanged by the whole cycle except the premiums paid into the admin funded market (the pool's result is the traders' loss, and the reverse)", snap1, snap0 - premB);
+
+    // ---- the funding schedule: the pool funds nothing inside its withdrawal window, and nothing that would still be deployed when the next window opens
+    { await setAsset("SOLX", [epoch({ kernel: POOLED_KP, durationSecs: 150, entrySecs: 60, settleWindowSecs: 60 }), off, off, off], admin, hex(FEEDS.SOL));
+      const schedPda = pda([Buffer.from("pool_sched")]);
+      const setSched = (who: Keypair, anchor: number, period: number, window: number, buffer: number) => asUser(who).methods.poolSetSchedule(bnn(anchor), period, window, buffer).accountsPartial({ admin: who.publicKey, config, schedule: schedPda, systemProgram: SystemProgram.programId }).signers([who]).rpc();
+      const idS = Number(((await (program.account as any).config.fetch(config)).nextMarketId).toString());
+      await create(idS, 0, "40000000000", { sym: "SOLX", kernel: POOLED_KP });
+      const S = marketPda(idS); const nowS = Math.floor(Date.now() / 1000);
+      if ((await bal(poolVault)) < 300n * U6_) { await permit(admin, dave.publicKey, true, 2_000n * U6_); await deposit(dave, 300n * U6_); }
+      expectEq("only the admin can set the pool's schedule", await errName(setSched(bob, nowS, 600, 100, 20)), "Unauthorized");
+      expectEq("a window as long as the period is refused", await errName(setSched(admin, nowS, 600, 600, 0)), "BadParams");
+      expectEq("a window plus buffer as long as the period is refused", await errName(setSched(admin, nowS, 600, 500, 100)), "BadParams");
+      await setSched(admin, nowS - 30, 600, 100, 20);                      // 30 s into a cycle: inside the 100 s window
+      expectEq("inside the withdrawal window nothing is funded", await errName(fundMarket(admin, S, 100n * U6_)), "OutsideFundingWindow");
+      await setSched(admin, nowS - 450, 600, 100, 20);                     // the next window opens in 150 s: this market ends in about 150 s, plus the buffer
+      expectEq("a market that would still be deployed when the next window opens is not funded", await errName(fundMarket(admin, S, 100n * U6_)), "OutsideFundingWindow");
+      await setSched(admin, nowS - 300, 600, 100, 20);                     // the next window opens in 300 s: the market is done well before
+      await fundMarket(admin, S, 100n * U6_);
+      expectEq("a market that ends before the next window is funded", (await funding(S)).funded.toString(), (100n * U6_).toString());
+      await setSched(admin, nowS - 450, 600, 100, 20);
+      expectEq("a top-up is held to the same rule", await errName(fundMarket(admin, S, 10n * U6_)), "OutsideFundingWindow");
+      await setSched(admin, nowS, 0, 0, 0);
+      await fundMarket(admin, S, 10n * U6_);
+      expectEq("with the schedule removed funding is unrestricted again", (await funding(S)).funded.toString(), (110n * U6_).toString()); }
+  }
+
+
+  sh("P. price-latency charge and early exit");
+  {
+    const bnn = (x: bigint | number) => new BN(x.toString());
+    expectEq("only the admin can set the protocol parameters", await errName(setParams(bob, 0, 0, 0, true)), "Unauthorized");
+    expectEq("a latency strength above the bound is refused", await errName(setParams(admin, 100_001, 0, 0, true)), "BadParams");
+    expectEq("a freshness limit under 5 seconds is refused", await errName(setParams(admin, 0, 4, 0, true)), "BadParams");
+    expectEq("a freshness limit over 120 seconds is refused", await errName(setParams(admin, 0, 121, 0, true)), "BadParams");
+    expectEq("an exit fee above 10% is refused", await errName(setParams(admin, 0, 0, 1001, true)), "BadParams");
+    await setAsset("SOLX", [epoch({ kernel: P.pk, durationSecs: 150, entrySecs: 60, settleWindowSecs: 60 }), off, off, off], admin, hex(FEEDS.SOL));
+    const idX = Number(((await (program.account as any).config.fetch(config)).nextMarketId).toString());
+    await create(idX, 0, "40000000000", { sym: "SOLX", kernel: P.pk });
+    const MX = marketPda(idX), vX = vaultPda(MX);
+    await seed(MX, vX, 300_000_000n);
+    const stateX = async () => { const a: any = await (program.account as any).market.fetch(MX); return { ...toState(a), settleWindowSecs: BigInt(a.settleWindowSecs) }; };
+    const cfgX = async (lag: bigint) => { const c: any = await (program.account as any).config.fetch(config); return { baseFeeBps: BigInt(c.baseFeeBps), surchargeMaxBps: BigInt(c.surchargeMaxBps), invKBps: BigInt(c.invKBps), lagKBps: lag, windowSecs: 3600n }; };
+    const openX = (k: Keypair, n: number, ia: number, ib: number, units: bigint, short: boolean, maxCost = 1_000_000_000n) =>
+      asUser(k).methods.openPosition(bnn(n), ia, ib, bnn(units), short, bnn(maxCost)).accountsPartial({ user: k.publicKey, config, market: MX, vault: vX, userUsdc: ata(k), position: posPda(MX, k, n), kernel: P.pk, priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([k]).rpc();
+    const exitX = (k: Keypair, owner: Keypair, n: number, o: { kernel?: PublicKey; a?: PublicKey } = {}) =>
+      asUser(k).methods.exitPosition().accountsPartial({ user: k.publicKey, config, market: MX, kernel: o.kernel ?? P.pk, vault: vX, userUsdc: ata(k), position: posPda(MX, owner, n), priceA: o.a ?? SOL_ACC, priceB: o.a ?? SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID }).preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 })]).signers([k]).rpc();
+
+    // ---- the latency charge: the engine mirrors it exactly, it adds to the premium, and it rides in the quote view and the open event
+    LAGK = 200n; await setParams(admin, 200, 0, 0, true);
+    { const st = await stateX(); const cf = await cfgX(200n); const vb = await bal(vX); const b0 = await bal(ata(alice));
+      const sig = await openX(alice, 1, 24, 40, 40_000_000n, false); await cuOf(conn, "open_position (latency charge on)", sig); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const paid = b0 - (await bal(ata(alice))); const q = tsQuote(st, cf, solRaw.price, BigInt(tx!.blockTime!), vb, 24, 40, 40_000_000n, false);
+      expectEq("TypeScript quote equals the on-chain premium with the latency charge on", q.premium, paid);
+      check("the latency charge is part of the premium", q.lag > 0n && q.premium > q.fair + q.lag, `lag ${q.lag}`);
+      const ev = (await cpiEvents(conn, program, sig)).find((x) => x.name.toLowerCase() === "positionopened");
+      expectEq("PositionOpened reports the latency charge", BigInt(ev!.data.lag.toString()), q.lag); }
+    { const qa = { config, market: MX, kernel: P.pk, vault: vX, params: paramsPda, priceA: SOL_ACC, priceB: SOL_ACC };
+      const r: any = await program.methods.quoteRange(24, 40, bnn(40_000_000n), false).accountsPartial(qa).simulate(); const e = (r.events ?? []).find((x: any) => x.name.toLowerCase() === "quoted");
+      check("the quote view reports the latency charge", !!e && BigInt(e.data.lag.toString()) > 0n); }
+    const ladderOf = (ps: { ia: number; ib: number; units: bigint; short: boolean }[]) => Array.from({ length: GRID }, (_, k) => ps.reduce((q, p) => q + contrib(p.ia, p.ib, p.units, p.short, k), 0n));
+    const liabOf = async () => ((await (program.account as any).market.fetch(MX)).liab as any[]).map((x) => BigInt(x.toString()));
+    // a tighter freshness limit refuses the (static, old) real price, and the market's own limit still applies when the parameter is looser
+    await setParams(admin, 200, 5, 0, true);
+    expectEq("a freshness limit of 5 s refuses an old price", await errName(openX(alice, 90, 24, 40, 20_000_000n, false)), "StaleOracle");
+    await setParams(admin, 200, 120, 0, true);
+    expectEq("a freshness limit tighter than the market's own is applied", await errName(openX(alice, 91, 24, 40, 20_000_000n, false)), "StaleOracle");
+    await setParams(admin, 200, 0, 0, true);
+
+    // ---- early exit
+    await openX(bob, 1, 20, 44, 30_000_000n, true);
+    const vee = Array.from({ length: GRID }, (_, k) => Math.round(255 * Math.min(1, Math.abs(k - 32) / 16)));
+    const shapeOpen = await asUser(alice).methods.openShapePosition(bnn(2), vee, bnn(20_000_000n), false, bnn(1_000_000_000n)).accountsPartial({ user: alice.publicKey, config, market: MX, vault: vX, userUsdc: ata(alice), position: posPda(MX, alice, 2), kernel: P.pk, priceA: SOL_ACC, priceB: SOL_ACC, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 })]).signers([alice]).rpc();
+    void shapeOpen;
+    const book = [{ ia: 24, ib: 40, units: 40_000_000n, short: false }, { ia: 20, ib: 44, units: 30_000_000n, short: true }];
+    const shapeLadder = (k: number) => (20_000_000n * BigInt(vee[k]) + 254n) / 255n;
+    { const l = await liabOf(); check("the ladder holds the range positions and the shape", l.every((v, i) => v === ladderOf(book)[i] + shapeLadder(i))); }
+
+    expectEq("only the owner can exit a position", await errName(exitX(bob, alice, 1)), "Unauthorized");
+    expectEq("an exit needs the market's own pricing table", await errName(exitX(alice, alice, 1, { kernel: A.pk })), "KernelMismatch");
+    expectEq("an exit needs the right price feed", await errName(exitX(alice, alice, 1, { a: PYTH_ACC })), "BadOracle");
+    await setParams(admin, 200, 0, 0, false);
+    expectEq("exit can be switched off", await errName(exitX(alice, alice, 1)), "ExitOff");
+    await setParams(admin, 200, 0, 0, true);
+    await program.methods.setPaused(true).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
+    expectEq("a paused protocol refuses exits", await errName(exitX(alice, alice, 1)), "Paused");
+    await program.methods.setPaused(false).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
+
+    // exit alice's range: the payout equals the engine, the book loses exactly that position, nothing else changes
+    { const st = await stateX(); const cf = await cfgX(200n); const vb = await bal(vX); const pos: any = await (program.account as any).position.fetch(posPda(MX, alice, 1));
+      const premTotal0 = BigInt(((await (program.account as any).market.fetch(MX)).premiumTotal).toString()); const b0 = await bal(ata(alice)); const rent0 = await conn.getBalance(alice.publicKey);
+      const sig = await exitX(alice, alice, 1); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const got = (await bal(ata(alice))) - b0; const eq = tsExit(st, cf, solRaw.price, BigInt(tx!.blockTime!), vb, { kind: "range", ia: 24, ib: 40 }, 40_000_000n, false);
+      check("the engine's exit quote is accepted", eq.ok, eq.reason);
+      expectEq("the exit pays exactly what the engine says", got, eq.payout);
+      check("an exit pays less than the position cost (the round trip is never a gain)", got < BigInt(pos.premium.toString()), `paid ${pos.premium} got ${got}`);
+      check("the position account is closed and its rent returned", (await conn.getAccountInfo(posPda(MX, alice, 1))) === null && (await conn.getBalance(alice.publicKey)) > rent0 + 1_000_000);
+      const l = await liabOf(); const rest = ladderOf([book[1]]); check("the book now holds exactly the remaining positions", l.every((v, i) => v === rest[i] + shapeLadder(i)));
+      const m: any = await (program.account as any).market.fetch(MX);
+      expectEq("the premium total no longer includes the exited position", BigInt(m.premiumTotal.toString()), premTotal0 - BigInt(pos.premium.toString()));
+      expectEq("the vault paid out exactly the exit", vb - (await bal(vX)), got);
+      const ev = (await cpiEvents(conn, program, sig)).find((x) => x.name.toLowerCase() === "positionexited");
+      check("PositionExited is emitted as an inner instruction with the amounts", !!ev && BigInt(ev.data.paid.toString()) === got && BigInt(ev.data.fee.toString()) === eq.fee && BigInt(ev.data.lag.toString()) === eq.lag);
+      await program.methods.checkSolvency().accountsPartial({ market: MX, vault: vX }).rpc();
+      check("the vault still covers the worst case after an exit", true); }
+    expectEq("a position cannot be exited twice", (await errName(exitX(alice, alice, 1))) !== null, true);
+    // a shape exits the same way
+    { const st = await stateX(); const cf = await cfgX(200n); const vb = await bal(vX); const b0 = await bal(ata(alice));
+      const sig = await exitX(alice, alice, 2); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const got = (await bal(ata(alice))) - b0; const eq = tsExit(st, cf, solRaw.price, BigInt(tx!.blockTime!), vb, { kind: "shape", g: vee }, 20_000_000n, false);
+      expectEq("a shape position exits at the engine's price too", got, eq.payout);
+      const l = await liabOf(); const rest = ladderOf([book[1]]); check("and leaves only the short range in the book", l.every((v, i) => v === rest[i])); }
+    // the last position leaves a book with no liability; a short range exits with the opposite sign
+    { const st = await stateX(); const cf = await cfgX(200n); const vb = await bal(vX); const b0 = await bal(ata(bob));
+      const sig = await exitX(bob, bob, 1); const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const got = (await bal(ata(bob))) - b0; const eq = tsExit(st, cf, solRaw.price, BigInt(tx!.blockTime!), vb, { kind: "range", ia: 20, ib: 44 }, 30_000_000n, true);
+      expectEq("a short range exits at the engine's price", got, eq.payout);
+      check("an empty book has no liability", (await liabOf()).every((v) => v === 0n)); }
+    // what is left in the vault is the seed plus the fees and latency charges the vault earned: more than the seed
+    check("the vault earned the spread: round trips leave it with more than the seed", (await bal(vX)) > 300_000_000n, `${await bal(vX)}`);
+
+    // ---- an exit is closed once the settlement window begins, and in a market that is final
+    const mx: any = await (program.account as any).market.fetch(MX); const openTs = Number(mx.openTs.toString()), expTs = Number(mx.expiryTs.toString());
+    await openX(alice, 3, 24, 40, 20_000_000n, false);
+    while (Date.now() / 1000 < expTs - 60 + 2) await sleep(1000);
+    expectEq("inside the settlement window an exit is refused", await errName(exitX(alice, alice, 3)), "ExitClosed");
+    while (Date.now() / 1000 < expTs + 2) await sleep(1000);
+    await sample(MX); await settle(MX);
+    expectEq("once the market has settled an exit is refused (claim instead)", await errName(exitX(alice, alice, 3)), "ExitClosed");
+    await claim(MX, vX, alice, 3);
+    void openTs;
+    await setParams(admin, 0, 0, 0, true); LAGK = 0n;
   }
 
   process.exit(summary() ? 0 : 1);

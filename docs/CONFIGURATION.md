@@ -40,6 +40,18 @@ From Helius's own documentation: the developer plan is 10M credits a month, 50 R
 | Liquidity providers | Deposit and withdraw their own shares | Their own wallets |
 | Users | Trade and claim | Their own wallets |
 
+## Protocol parameters (on chain, set by the admin)
+
+| Parameter | Meaning | Devnet value | Command |
+| --- | --- | --- | --- |
+| `lag_k_bps` | Price-latency charge strength: 10,000 is one standard deviation of the price move over the freshness window | 10,000 | `tsx src/protocol.ts set <k> <age> <exit fee> <on|off>` |
+| `oracle_max_age_secs` | Freshness window for trades and exits (5 to 120 s; 0 uses each market's own limit) | 30 | same |
+| `exit_fee_bps` | Fee on an early exit (0 uses the base fee) | 0 | same |
+| `exit_enabled` | Early exit on or off | on | same |
+| Pool schedule | Cycle, withdrawal window and close-out buffer | set by `tsx src/pool.ts schedule ...` | `docs/TREASURY-POOL.md` |
+
+Until they are set the program uses the defaults (charge on at 10,000, each market's own freshness limit, exit on). `pnpm audit` section 8 checks that they are in force. Keeper settings: `TOPUP_UTIL` (default 0.65) and `TOPUP_USDC` (default half of `SEED_USDC`) control when and how much the keeper tops up a pool market.
+
 ## Variables
 
 See `keeper/.env.example` and `app/.env.example`. Secrets: `KEYPAIR_JSON`, `RPC_URLS`, `HERMES_API_KEY`, `PYTH_API_KEY`. Everything else is a plain setting.

@@ -459,7 +459,16 @@ pub mod wickless {
     pub fn pool_fund_market(ctx: Context<PoolFundMarket>, amount: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(!ctx.accounts.pool.paused && !ctx.accounts.config.paused, WickError::PoolPaused);
-        { let m = ctx.accounts.market.load()?; require!(m.state == STATE_OPEN && now < m.entry_close_ts, WickError::NotOpen); }
+        let expiry = { let m = ctx.accounts.market.load()?; require!(m.state == STATE_OPEN && now < m.entry_close_ts, WickError::NotOpen); m.expiry_ts };
+        {
+            let si = ctx.accounts.schedule.to_account_info();
+            if !si.data_is_empty() {
+                require!(*si.owner == crate::ID, WickError::BadParams);
+                let d = si.try_borrow_data()?;
+                let sch = PoolSchedule::try_deserialize(&mut &d[..])?;
+                require!(pool::funding_allowed(now, sch.anchor_ts, sch.period_secs as i64, sch.window_secs as i64, sch.close_buffer_secs as i64, expiry), WickError::OutsideFundingWindow);
+            }
+        }
         let f = &mut ctx.accounts.funding;
         if f.market == Pubkey::default() {
             require!(ctx.accounts.market_vault.amount == 0, WickError::VaultNotFresh);
@@ -522,6 +531,73 @@ pub mod wickless {
         Ok(())
     }
 
+
+    // ------------------------------------------------------------------ early exit, protocol parameters, pool schedule
+
+    /// Sell a position back to the vault before expiry at its model price, less an exit fee and the price-latency charge. The vault pays only if,
+    /// after paying, it still covers the worst case of the book that remains and the book still respects its slope cap; otherwise the exit is refused
+    /// and the position simply runs to expiry. Allowed from the open until the settlement window begins. The position account is closed.
+    pub fn exit_position(ctx: Context<ExitPosition>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(!ctx.accounts.config.paused, WickError::Paused);
+        let params = load_params(&ctx.accounts.params.to_account_info())?;
+        require!(params.exit_enabled, WickError::ExitOff);
+        let pos = &ctx.accounts.position;
+        require!(!pos.claimed, WickError::AlreadyClaimed);
+        let mut m = ctx.accounts.market.load_mut()?;
+        require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
+        require!(m.state == STATE_OPEN && now >= m.open_ts && now < m.expiry_ts - m.settle_window_secs as i64, WickError::ExitClosed);
+        let spec = if pos.kind == 1 { Spec::Shape(pos.shape) } else { Spec::Range(pos.ia, pos.ib) };
+        let sp = { let kern = ctx.accounts.kernel.load()?; price_side(&m, &kern, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, pos.short, eff_max_age(&m, &params))? };
+        // value rounds down, charges round up: the vault never pays more than the model says
+        let fair = (sp.p_side.max(0) as u128) * (pos.units as u128) / SC as u128;
+        let fee_bps = if params.exit_fee_bps > 0 { params.exit_fee_bps as u128 } else { ctx.accounts.config.base_fee_bps as u128 };
+        let fee = ceil_div(fair * fee_bps, 10_000);
+        let lag = { let kern = ctx.accounts.kernel.load()?; lag_for(&m, &kern, &params, &spec, pos.units, &sp)? };
+        let payout = u64::try_from(fair.saturating_sub(fee + lag)).map_err(|_| WickError::Overflow)?;
+        require!(payout > 0, WickError::TooSmall);
+        // the book that remains must be fully covered and inside its slope cap
+        let c = match &spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, pos.units, pos.short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, pos.units, pos.short)) };
+        let cap = slope_cap(m.smax, m.grid_lo, m.grid_hi, m.ref_price);
+        let mut liab = m.liab;
+        let (mut worst, mut prev) = (0u64, 0u64);
+        for k in 0..GRID {
+            liab[k] = liab[k].checked_sub(c.at(k)).ok_or(WickError::Overflow)?;
+            if liab[k] > worst { worst = liab[k]; }
+            if k > 0 && (liab[k].max(prev) - liab[k].min(prev)) as u128 > cap { return err!(WickError::SlopeCap); }
+            prev = liab[k];
+        }
+        require!(ctx.accounts.vault.amount as u128 >= worst as u128 + payout as u128, WickError::Collateral);
+        m.liab = liab;
+        m.premium_total = m.premium_total.checked_sub(pos.premium).ok_or(WickError::Overflow)?;
+        let (id_bytes, bump) = (m.id.to_le_bytes(), [m.bump]);
+        drop(m);
+        let seeds = market_seeds(&id_bytes, &bump);
+        token::transfer(CpiContext::new_with_signer(ctx.accounts.token_program.key(), Transfer {
+            from: ctx.accounts.vault.to_account_info(), to: ctx.accounts.user_usdc.to_account_info(), authority: ctx.accounts.market.to_account_info() }, &[&seeds]), payout)?;
+        emit_cpi!(PositionExited { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units: pos.units, short: pos.short, paid: payout, premium_paid: pos.premium,
+            fee: u64::try_from(fee).map_err(|_| WickError::Overflow)?, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)?, spot: sp.spot });
+        Ok(())
+    }
+
+    /// Set the protocol parameters (admin). `oracle_max_age_secs` of 0 keeps each market's own limit; otherwise 5 to 120 seconds.
+    pub fn set_protocol_params(ctx: Context<SetProtocolParams>, lag_k_bps: u32, oracle_max_age_secs: u32, exit_fee_bps: u16, exit_enabled: bool) -> Result<()> {
+        require!(lag_k_bps <= 100_000 && exit_fee_bps <= 1_000, WickError::BadParams);
+        require!(oracle_max_age_secs == 0 || (5..=120).contains(&oracle_max_age_secs), WickError::BadParams);
+        let p = &mut ctx.accounts.params;
+        p.lag_k_bps = lag_k_bps; p.oracle_max_age_secs = oracle_max_age_secs; p.exit_fee_bps = exit_fee_bps; p.exit_enabled = exit_enabled; p.bump = ctx.bumps.params;
+        Ok(())
+    }
+
+    /// Set the pool's funding schedule (admin): a cycle of `period_secs` from `anchor_ts`, whose first `window_secs` are the withdrawal window.
+    /// A period of 0 removes the schedule.
+    pub fn pool_set_schedule(ctx: Context<PoolSetSchedule>, anchor_ts: i64, period_secs: u32, window_secs: u32, close_buffer_secs: u32) -> Result<()> {
+        require!(period_secs == 0 || (window_secs > 0 && window_secs < period_secs && (window_secs as u64 + close_buffer_secs as u64) < period_secs as u64), WickError::BadParams);
+        let s = &mut ctx.accounts.schedule;
+        s.anchor_ts = anchor_ts; s.period_secs = period_secs; s.window_secs = window_secs; s.close_buffer_secs = close_buffer_secs; s.bump = ctx.bumps.schedule;
+        Ok(())
+    }
+
     /// Close a pricing table no epoch uses and return its rent to the admin. Admin only. It never changes a table (a finalised table is frozen);
     /// it can only delete one, which stops new markets from using it and touches no existing position (settlement and claims do not read tables).
     pub fn close_kernel(_ctx: Context<CloseKernel>) -> Result<()> { Ok(()) }
@@ -545,24 +621,46 @@ fn quote_inner(ctx: Context<QuoteAccounts>, spec: Spec, units: u64, short: bool)
     let m = ctx.accounts.market.load()?;
     require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
     let kern = ctx.accounts.kernel.load()?;
-    let ev = evaluate(&m, &kern, &ctx.accounts.config, ctx.accounts.vault.amount as u128, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+    let params = load_params(&ctx.accounts.params.to_account_info())?;
+    let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, ctx.accounts.vault.amount as u128, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
     let u = |x: u128| u64::try_from(x).map_err(|_| WickError::Overflow);
-    emit!(Quoted { market: ctx.accounts.market.key(), units, premium: u(ev.premium)?, fair: u(ev.fair)?, fee_bps: ev.fee_bps as u64, worst: ev.worst, spot: ev.spot, price_side: ev.p_side as u64 });
+    emit!(Quoted { market: ctx.accounts.market.key(), units, premium: u(ev.premium)?, fair: u(ev.fair)?, fee_bps: ev.fee_bps as u64, worst: ev.worst, spot: ev.spot, price_side: ev.p_side as u64, lag: u(ev.lag)? });
     Ok(())
 }
 
 enum Spec { Range(u8, u8), Shape([u8; GRID]) }
 
 /// The result of pricing and admitting a position against a market's current state.
-struct Eval { premium: u128, fair: u128, fee_bps: u128, worst: u64, spot: u64, p_side: i128 }
+struct Eval { premium: u128, fair: u128, fee_bps: u128, lag: u128, worst: u64, spot: u64, p_side: i128 }
 
 /// Price a position and check it can be admitted: live oracle read, pricing from the market's table, netted worst case, slope cap, fee. Used by opening a
 /// position and by the quote views, so a quote can never disagree with what opening would charge.
-fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, vault_bal: u128, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, units: u64, short: bool) -> Result<Eval> {
-    require!(units >= MIN_UNITS, WickError::TooSmall);
-    require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
-    // 1. price: live oracle read, horizon scaled by the time left
-    let max_age = m.max_age_secs as i64;
+fn load_params(ai: &AccountInfo) -> Result<Params> {
+    if ai.data_is_empty() { return Ok(Params::defaults()); }
+    require!(*ai.owner == crate::ID, WickError::BadParams);
+    let d = ai.try_borrow_data()?;
+    Params::try_deserialize(&mut &d[..])
+}
+
+/// The freshness limit that applies to a trade or an exit: the market's own, tightened by the admin's parameter when one is set.
+fn eff_max_age(m: &Market, p: &Params) -> i64 {
+    let own = m.max_age_secs as i64;
+    if p.oracle_max_age_secs > 0 { own.min(p.oracle_max_age_secs as i64) } else { own }
+}
+
+struct SidePrice { spot: u64, p_side: i128, sigma_eff: u64, s_price: u64 }
+
+/// The model price (long side) of a position at a given spot, for a given horizon standard deviation in price units.
+fn long_price(m: &Market, t: &[i64; 2049], spec: &Spec, spot: u64, s_price: u128) -> i128 {
+    match spec {
+        Spec::Range(ia, ib) => { let (a, b) = (node_price(m.grid_lo, m.grid_hi, *ia as usize), node_price(m.grid_lo, m.grid_hi, *ib as usize)); range_price(t, spot as i128, s_price as i128, a as i128, b as i128) }
+        Spec::Shape(g) => shape_price(t, spot, s_price as u64, m.grid_lo, m.grid_hi, g),
+    }
+}
+
+/// Live oracle read and the model price of one side of a position, per unit, scaled SC. The horizon is scaled by the time left and the volatility
+/// is raised by the move so far (math::effective_sigma). Used by opening, quoting and exiting, so the three can never disagree.
+fn price_side(m: &Market, kern: &Kernel, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, short: bool, max_age: i64) -> Result<SidePrice> {
     let conf_bps = m.max_conf_bps as u128;
     let pa = oracle::read_price(price_a, &m.feed_id_a, now, max_age, conf_bps)?;
     let spot = if m.kind == 1 {
@@ -571,17 +669,32 @@ fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, vault_bal: u128, price_a: &
     } else { pa };
     let rem_sc = ((m.expiry_ts - now) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
     let sqrt_sc = isqrt(rem_sc * SC as u128);
-    // volatility updated by the move so far (only ever raises it): see math::effective_sigma
     let elapsed_sc = ((now - m.open_ts) as u128) * SC as u128 / ((m.expiry_ts - m.open_ts) as u128);
     let sigma_eff = effective_sigma(m.sigma, displacement_sq(spot.price, m.ref_price), elapsed_sc);
     let s_price = (spot.price as u128) * (sigma_eff as u128) / SC as u128 * sqrt_sc / SC as u128;
     require!(s_price > 0, WickError::BadParams);
-    let t = &kern.table;
-    let p_long = match spec {
-        Spec::Range(ia, ib) => { let (a, b) = (node_price(m.grid_lo, m.grid_hi, *ia as usize), node_price(m.grid_lo, m.grid_hi, *ib as usize)); range_price(t, spot.price as i128, s_price as i128, a as i128, b as i128) }
-        Spec::Shape(g) => shape_price(t, spot.price, s_price as u64, m.grid_lo, m.grid_hi, g),
-    };
-    let p_side = if short { SC - p_long } else { p_long };
+    let p_long = long_price(m, &kern.table, spec, spot.price, s_price);
+    Ok(SidePrice { spot: spot.price, p_side: if short { SC - p_long } else { p_long }, sigma_eff, s_price: s_price as u64 })
+}
+
+/// The price-latency charge for a position (see math::lag_from_prices) at the freshness limit that applies: the position is priced again at the spot
+/// one window move higher and lower, with everything else held fixed.
+fn lag_for(m: &Market, kern: &Kernel, p: &Params, spec: &Spec, units: u64, sp: &SidePrice) -> Result<u128> {
+    if p.lag_k_bps == 0 { return Ok(0); }
+    let mv = window_move(sp.spot, sp.sigma_eff, m.expiry_ts - m.open_ts, eff_max_age(m, p)).ok_or(WickError::Overflow)?;
+    let up = u64::try_from((sp.spot as u128).saturating_add(mv)).unwrap_or(u64::MAX);
+    let dn = (sp.spot as u128).saturating_sub(mv).max(1) as u64;
+    let p0 = long_price(m, &kern.table, spec, sp.spot, sp.s_price as u128);
+    let (pu, pd) = (long_price(m, &kern.table, spec, up, sp.s_price as u128), long_price(m, &kern.table, spec, dn, sp.s_price as u128));
+    lag_from_prices(units, p0, pu, pd, p.lag_k_bps).ok_or(WickError::Overflow.into())
+}
+
+fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, p: &Params, vault_bal: u128, price_a: &AccountInfo, price_b: &AccountInfo, now: i64, spec: &Spec, units: u64, short: bool) -> Result<Eval> {
+    require!(units >= MIN_UNITS, WickError::TooSmall);
+    require!(m.state == STATE_OPEN && now >= m.open_ts && now <= m.entry_close_ts, WickError::NotOpen);
+    // 1. price
+    let sp = price_side(m, kern, price_a, price_b, now, spec, short, eff_max_age(m, p))?;
+    let (spot, p_side) = (sp.spot, sp.p_side);
     require!(p_side >= SC / 4 && p_side <= SC, WickError::PayoutCap);
     let fair = ceil_div((p_side as u128) * (units as u128), SC as u128);
 
@@ -598,10 +711,11 @@ fn evaluate(m: &Market, kern: &Kernel, cfg: &Config, vault_bal: u128, price_a: &
     let fee_bps = (cfg.base_fee_bps as i128 + ((cfg.surcharge_max_bps as u128) * util_bps * util_bps / 100_000_000) as i128 + adj).max(0) as u128;
     // inventory charge: grows with the square of the worst-case liability, so a book that is already stressed pays more for the next position
     let inv = if cfg.inv_k_bps > 0 && worst > worst_before { ceil_div((worst - worst_before) as u128 * (worst + worst_before) as u128 * cfg.inv_k_bps as u128, 2 * (vault_bal + fair).max(1) * 10_000) } else { 0 };
-    let premium = fair + ceil_div(fair * fee_bps, 10_000) + inv;
+    let lag = lag_for(m, kern, p, spec, units, &sp)?;
+    let premium = fair + ceil_div(fair * fee_bps, 10_000) + inv + lag;
     require!(premium < units as u128, WickError::GuaranteedLoss);       // never sell a position that costs more than it can pay
     require!(vault_bal + premium >= worst as u128, WickError::Collateral);
-    Ok(Eval { premium, fair, fee_bps, worst, spot: spot.price, p_side })
+    Ok(Eval { premium, fair, fee_bps, lag, worst, spot, p_side })
 }
 
 fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, short: bool, max_cost: u64) -> Result<()> {
@@ -611,9 +725,10 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         require!(ctx.accounts.kernel.key() == m.kernel, WickError::KernelMismatch);
         let kern = ctx.accounts.kernel.load()?;
         let vault_bal = ctx.accounts.vault.amount as u128;
-        let ev = evaluate(&m, &kern, &ctx.accounts.config, vault_bal, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
+        let params = load_params(&ctx.accounts.params.to_account_info())?;
+        let ev = evaluate(&m, &kern, &ctx.accounts.config, &params, vault_bal, &ctx.accounts.price_a.to_account_info(), &ctx.accounts.price_b.to_account_info(), now, &spec, units, short)?;
         drop(kern);
-        let (premium, fee_bps, spot) = (ev.premium, ev.fee_bps, ev.spot);
+        let (premium, fee_bps, spot, lag) = (ev.premium, ev.fee_bps, ev.spot, ev.lag);
         let premium_u64 = u64::try_from(premium).map_err(|_| WickError::Overflow)?;
         require!(premium <= max_cost as u128, WickError::CostTooHigh);
         let c = match &spec { Spec::Range(ia, ib) => Contribution::Range(Contrib::new(*ia, *ib, units, short)), Spec::Shape(g) => Contribution::Shape(ShapeContrib::new(g, units, short)) };
@@ -630,12 +745,13 @@ fn open_inner(ctx: Context<OpenPosition>, nonce: u64, spec: Spec, units: u64, sh
         pos.market = ctx.accounts.market.key(); pos.owner = ctx.accounts.user.key(); pos.premium = premium_u64; pos.units = units;
         pos.nonce = nonce; pos.short = short;
         match &spec { Spec::Range(ia, ib) => { pos.kind = 0; pos.ia = *ia; pos.ib = *ib; pos.shape = [0u8; GRID]; } Spec::Shape(g) => { pos.kind = 1; pos.ia = 0; pos.ib = INTERVALS as u8; pos.shape = *g; } } pos.claimed = false; pos.bump = ctx.bumps.position;
-        emit_cpi!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot });
+        emit_cpi!(PositionOpened { market: pos.market, owner: pos.owner, ia: pos.ia, ib: pos.ib, units, short, premium: premium_u64, fee_bps: fee_bps as u64, spot, lag: u64::try_from(lag).map_err(|_| WickError::Overflow)? });
         Ok(())
     }
 
-#[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64 }
-#[event] pub struct Quoted { pub market: Pubkey, pub units: u64, pub premium: u64, pub fair: u64, pub fee_bps: u64, pub worst: u64, pub spot: u64, pub price_side: u64 }
+#[event] pub struct PositionOpened { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub premium: u64, pub fee_bps: u64, pub spot: u64, pub lag: u64 }
+#[event] pub struct PositionExited { pub market: Pubkey, pub owner: Pubkey, pub ia: u8, pub ib: u8, pub units: u64, pub short: bool, pub paid: u64, pub premium_paid: u64, pub fee: u64, pub lag: u64, pub spot: u64 }
+#[event] pub struct Quoted { pub market: Pubkey, pub units: u64, pub premium: u64, pub fair: u64, pub fee_bps: u64, pub worst: u64, pub spot: u64, pub price_side: u64, pub lag: u64 }
 #[event] pub struct Solvency { pub market: Pubkey, pub state: u8, pub held: u64, pub required: u64 }
 #[event] pub struct PoolDeposited { pub lp: Pubkey, pub amount: u64, pub shares: u64, pub nav_before: u64 }
 #[event] pub struct PoolWithdrawn { pub lp: Pubkey, pub shares: u64, pub amount: u64, pub nav_before: u64 }
@@ -723,6 +839,8 @@ pub struct OpenPosition<'info> {
     pub kernel: AccountLoader<'info, Kernel>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
+    #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
     #[account(init, payer = user, space = 8 + Position::INIT_SPACE, seeds = [b"pos", market.key().as_ref(), user.key().as_ref(), nonce.to_le_bytes().as_ref()], bump)] pub position: Box<Account<'info, Position>>,
     /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
     pub price_a: UncheckedAccount<'info>,
@@ -854,6 +972,8 @@ pub struct PoolFundMarket<'info> {
     pub market: AccountLoader<'info, Market>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub market_vault: Account<'info, TokenAccount>,
     #[account(init_if_needed, payer = keeper, space = 8 + Funding::INIT_SPACE, seeds = [b"funding", market.key().as_ref()], bump)] pub funding: Account<'info, Funding>,
+    /// CHECK: the pool's funding schedule, read by its fixed address; empty when none is set
+    #[account(seeds = [b"pool_sched"], bump)] pub schedule: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
@@ -961,8 +1081,45 @@ pub struct QuoteAccounts<'info> {
     pub market: AccountLoader<'info, Market>,
     pub kernel: AccountLoader<'info, Kernel>,
     #[account(seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
+    #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
     /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
     pub price_a: UncheckedAccount<'info>,
     /// CHECK: Pyth PriceUpdateV2 account for pair markets (pass price_a again for single-asset markets)
     pub price_b: UncheckedAccount<'info>,
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct ExitPosition<'info> {
+    #[account(mut)] pub user: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
+    #[account(mut)] pub market: AccountLoader<'info, Market>,
+    pub kernel: AccountLoader<'info, Kernel>,
+    #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = user)] pub user_usdc: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the protocol parameters account, read by its fixed address; empty until the admin sets it
+    #[account(seeds = [b"params"], bump)] pub params: UncheckedAccount<'info>,
+    #[account(mut, close = user, has_one = market @ WickError::BadParams, constraint = position.owner == user.key() @ WickError::Unauthorized)] pub position: Box<Account<'info, Position>>,
+    /// CHECK: Pyth PriceUpdateV2 account, validated by the oracle reader
+    pub price_a: UncheckedAccount<'info>,
+    /// CHECK: Pyth PriceUpdateV2 account for pair markets (pass price_a again for single-asset markets)
+    pub price_b: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct SetProtocolParams<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = admin, space = 8 + Params::INIT_SPACE, seeds = [b"params"], bump)] pub params: Account<'info, Params>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PoolSetSchedule<'info> {
+    #[account(mut, constraint = admin.key() == config.admin @ WickError::Unauthorized)] pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = admin, space = 8 + PoolSchedule::INIT_SPACE, seeds = [b"pool_sched"], bump)] pub schedule: Account<'info, PoolSchedule>,
+    pub system_program: Program<'info, System>,
 }

@@ -64,10 +64,43 @@ The ETH/BTC 4h pricing table has kurtosis 54.8. The largest standardised outcome
 - **k = 1000 is the small value chosen:** it roughly doubles the fee on a one-sided crowd without making a balanced trader pay noticeably more. k = 5000 (the program's maximum) is a 10% fee on one-sided flow and would price users out.
 - Flow here is synthetic (the crowds are my definitions); the data and the pricing engine are real. Real flow will differ.
 
-## 5. Reproduce
+## 5. What is the freedom to pick an older oracle price worth?
+
+A pull oracle lets a trader supply any signed update published within the last `max_age` seconds, and a program cannot tell whether it is the latest. A trader who watches the live price on Hermes can pick the older update that favours them: buy a long band with a price that lags a rise, exit with one that lags a fall. The gain is the position's sensitivity to price times the move over the window.
+
+**Measured with the real engine** (4 hour market, 2% horizon sd, range centred on the money, 100 USDC of payout): the fair-value gap a trader captures by trading at a price 0.8 window-sds stale, against a base fee of 0.75% of the payout.
+
+| band | 90 s window | 45 s | 20 s | 10 s |
+| --- | --- | --- | --- | --- |
+| 0.5 sd wide | 4.7% | 3.3% | 2.2% | 1.6% |
+| 1 sd wide | 3.8% | 2.7% | 1.8% | 1.3% |
+| 2 sd wide | 2.7% | 1.9% | 1.3% | 0.9% |
+
+Under the previous defaults (a 90 second window and no charge) the freedom was worth 3 to 6 times the fee on every band, on every trade, for anyone who looked. It was recorded as "bounded by the window and the fee" (security review finding 7); the measurement says it was not bounded by the fee.
+
+**The fix has two parts.** (1) The admin can tighten the freshness limit for trades and exits (`set_protocol_params`, 5 to 120 s). (2) The program charges for the option it grants: `k` times the average absolute change in the position's price when the spot moves one window move up or down, priced with the same pricing code as the quote (so it follows the position's real sensitivity: a band at the money pays it, a deep wing barely does). `k = 1.0` is the default (`lag_k_bps = 10,000`).
+
+**Why `k = 1` and not more.** `tools/exp_latency_edge.py` simulates the price path over the window (0.4 s steps) and gives an adversary the best choice of age and the choice of whether to trade at all. Uncharged, the best age is worth 0.72 to 0.76 window-sds. With a flat charge of `k` window-sds the adversary's remaining edge per trade is 0.145 at `k = 1.0`, 0.09 at 1.25, 0.05 at 1.5, 0.014 at 2.0, because trading only when the gap beats the charge keeps a residual. Charging enough to remove it entirely (`k = 2`) would double the cost to honest users. At `k = 1` the residual is covered by the fee when the window is 45 s or less:
+
+| band | window | charge at `k = 1` (% of payout) | % of premium | adversary residual (0.145 x charge) | base fee (% of payout) |
+| --- | --- | --- | --- | --- | --- |
+| 0.5 sd | 20 s | 2.76 | 5.2 | 0.40 | 0.75 |
+| 0.5 sd | 30 s | 3.38 | 6.3 | 0.49 | 0.75 |
+| 0.5 sd | 45 s | 4.14 | 7.6 | 0.60 | 0.75 |
+| 0.5 sd | 90 s | 5.84 | 10.4 | **0.85** | 0.75 |
+| 1 sd | 30 s | 2.75 | 5.2 | 0.40 | 0.76 |
+| 2 sd | 30 s | 1.91 | 3.6 | 0.28 | 0.76 |
+
+So a 90 second window is not safe for narrow bands even with the charge; **the devnet setting is a 30 second window and `k = 1`**, which leaves the adversary about half the fee. Honest users pay the charge too (3.6 to 6.3% of the premium at 30 s), because nothing on chain can tell an honest older update from a strategic one. That cost is the price of a pull oracle at these horizons; a smaller window (the app posts a fresh update in the same bundle, a few seconds old) is the lever, and the charge scales with its square root.
+
+**What this does not cover.** The simulation assumes a driftless random walk and an adversary who sees the true price with no delay; real prices jump (the 4 hour tables have kurtosis 5 to 55), and a jump inside the window is worth more than a Gaussian move. The charge and the window are parameters for that reason; the fee is the backstop.
+
+## 6. Reproduce
 
 ```
 python3 tools/fetch_candles.py <dir> 2023-01-01 BTC-USD ETH-USD SOL-USD
 python3 tools/exp_intramarket_vol.py <dir> 24      # also 4 and 72
 cd keeper && npx tsx src/exp-inventory.ts <dir> 3000   # the inventory charge replay (about 3 minutes)
+python3 tools/exp_latency_edge.py                       # the oracle price-choice simulation (section 5)
+python3 tools/heldout_calibration.py <candle dir> docs/CALIBRATION.md   # held-out calibration of every table
 ```

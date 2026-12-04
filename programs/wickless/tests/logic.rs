@@ -576,3 +576,323 @@ fn the_volatility_update_matches_vectors_pinned_in_the_typescript_engine() {
         assert_eq!(effective_sigma(sigma, d2, e), eff);
     }
 }
+
+// ---------------------------------------------------------------- latency charge, early exit, funding schedule
+const LAG_SPOT: u64 = 100 * 1_000_000_000_000;
+const LAG_SIGMA: u64 = 20_000_000_000; // 2% horizon sd
+/// the price per unit of a range on the 4h table at a given spot, 4h market, sd 2%, grid of +-4 sd
+fn range_p(spot: u64, ia: u8, ib: u8) -> i128 {
+    let (lo, hi) = (LAG_SPOT - LAG_SPOT / 100 * 8, LAG_SPOT + LAG_SPOT / 100 * 8);
+    let s = (LAG_SPOT as u128 * LAG_SIGMA as u128 / SC as u128) as i128;
+    range_price(&SINGLE_4H, spot as i128, s, node_price(lo, hi, ia as usize) as i128, node_price(lo, hi, ib as usize) as i128)
+}
+fn lag_for_range(units: u64, window: i64, k: u32, ia: u8, ib: u8) -> u128 {
+    let mv = window_move(LAG_SPOT, LAG_SIGMA, 14_400, window).unwrap() as u64;
+    lag_from_prices(units, range_p(LAG_SPOT, ia, ib), range_p(LAG_SPOT + mv, ia, ib), range_p(LAG_SPOT - mv, ia, ib), k).unwrap()
+}
+#[test]
+fn the_window_move_is_the_horizon_move_scaled_by_the_square_root_of_time() {
+    // 2% of 100 over 4h; 20 s is 1/720 of the horizon, so the move is 2 * sqrt(1/720) = 0.0745
+    let mv = window_move(LAG_SPOT, LAG_SIGMA, 14_400, 20).unwrap() as f64 / 1e12;
+    assert!((mv - 0.07454).abs() < 0.0002, "{mv}");
+    assert_eq!(window_move(LAG_SPOT, LAG_SIGMA, 14_400, 0).unwrap(), 0);
+}
+#[test]
+fn the_latency_charge_is_off_at_zero_and_grows_with_window_and_strength() {
+    assert_eq!(lag_for_range(100_000_000, 20, 0, 28, 36), 0);
+    assert_eq!(lag_for_range(100_000_000, 0, 10_000, 28, 36), 0);
+    let base = lag_for_range(100_000_000, 20, 10_000, 28, 36);
+    assert!(base > 0);
+    assert!(lag_for_range(100_000_000, 40, 10_000, 28, 36) > base);
+    assert!(lag_for_range(100_000_000, 20, 20_000, 28, 36) > base);
+    let (a, b) = (lag_for_range(100_000_000, 20, 10_000, 28, 36), lag_for_range(200_000_000, 20, 10_000, 28, 36));
+    assert!(b + 1 >= 2 * a && b <= 2 * a + 1);
+}
+#[test]
+fn the_latency_charge_follows_the_positions_real_sensitivity() {
+    // a band at the money moves with the price; a band far out of the money hardly does, and is charged accordingly (a static slope would charge both alike)
+    let atm = lag_for_range(100_000_000, 20, 10_000, 28, 36);
+    let wing = lag_for_range(100_000_000, 20, 10_000, 4, 12);
+    assert!(atm > 20 * wing, "at the money {atm} against the wing {wing}");
+}
+#[test]
+fn the_latency_charge_matches_the_call_spread_delta() {
+    // a range is a call spread, so its delta is P(price in the band) / band width. For a band of 8 nodes at the money (1 sd wide: 2.0 on a price of 100) the
+    // probability is about 0.38 for a normal and about 0.59 on the real, more peaked 4h table, so the delta is 0.19 to 0.30 per unit of price and one window
+    // move of 0.0745 changes the price by 1.4% to 2.2% of the units.
+    let c = lag_for_range(100_000_000, 20, 10_000, 28, 36) as f64 / 100_000_000.0;
+    assert!(c > 0.013 && c < 0.024, "charge {c}, price now {}, up {}", range_p(LAG_SPOT, 28, 36), range_p(LAG_SPOT + 74_540_000_000, 28, 36));
+}
+#[test]
+fn the_latency_charge_is_never_negative_and_never_wraps() {
+    assert_eq!(lag_from_prices(1_000_000, SC as i128 / 2, SC as i128 / 2, SC as i128 / 2, 10_000).unwrap(), 0);
+    assert!(lag_from_prices(u64::MAX, 0, i128::MAX / 4, 0, 100_000).is_none(), "an absurd price change is refused, not wrapped");
+}
+#[test]
+fn removing_a_position_from_the_ladder_undoes_adding_it() {
+    // the exit path subtracts exactly what the open path added, so a ladder built from positions never underflows when they leave
+    let mut r = Rng(0xC0FFEE);
+    for _ in 0..300 {
+        let mut ladder = [0u64; GRID];
+        let mut cs: Vec<Contribution> = vec![];
+        for _ in 0..(1 + r.range(8)) {
+            let ia = r.range(60) as u8; let ib = ia + 4 + r.range((64 - ia as u64 - 3).max(1)).min(60) as u8; let ib = ib.min(64);
+            let c = Contribution::Range(Contrib::new(ia, ib, 1_000_000 + r.range(5_000_000_000), r.range(2) == 1));
+            for k in 0..GRID { ladder[k] += c.at(k); }
+            cs.push(c);
+        }
+        let leave = r.range(cs.len() as u64) as usize;
+        let mut after = ladder;
+        for k in 0..GRID { after[k] = after[k].checked_sub(cs[leave].at(k)).expect("no underflow"); }
+        let mut rebuilt = [0u64; GRID];
+        for (i, c) in cs.iter().enumerate() { if i != leave { for k in 0..GRID { rebuilt[k] += c.at(k); } } }
+        assert_eq!(after, rebuilt);
+    }
+}
+#[test]
+fn the_pool_funds_nothing_in_its_window_and_nothing_that_overruns_the_next_one() {
+    let (anchor, period, window, buffer) = (1_000_000i64, 7 * 86_400, 6 * 3_600, 3_600);
+    // inside the window: refused
+    assert!(!funding_allowed(anchor + 100, anchor, period, window, buffer, anchor + 100 + 4 * 3_600));
+    assert!(!funding_allowed(anchor + window - 1, anchor, period, window, buffer, anchor + window + 4 * 3_600));
+    // just after the window a 24h market fits; one that would end inside the buffer before the next window does not
+    let t = anchor + window;
+    assert!(funding_allowed(t, anchor, period, window, buffer, t + 86_400));
+    let next = anchor + period;
+    assert!(funding_allowed(next - 2 * 86_400, anchor, period, window, buffer, next - buffer));
+    assert!(!funding_allowed(next - 2 * 86_400, anchor, period, window, buffer, next - buffer + 1));
+    assert!(!funding_allowed(next - 3_600, anchor, period, window, buffer, next + 10));
+    // the second cycle behaves the same, before the anchor nothing is funded, and no schedule means no limit
+    assert!(!funding_allowed(next + 10, anchor, period, window, buffer, next + 4 * 3_600));
+    assert!(funding_allowed(next + window + 5, anchor, period, window, buffer, next + window + 5 + 4 * 3_600));
+    assert!(!funding_allowed(anchor - 1, anchor, period, window, buffer, anchor + 10));
+    assert!(funding_allowed(5, 0, 0, 0, 0, 1_000_000));
+}
+#[test]
+fn every_funded_market_is_closed_out_before_a_window_opens() {
+    // whatever moment funding is allowed at, the market it funds ends (plus buffer) before the next window, so a window always opens with nothing deployed
+    let (anchor, period, window, buffer) = (0i64, 100_000, 10_000, 5_000);
+    let mut r = Rng(42);
+    for _ in 0..20_000 {
+        let now = anchor + r.range(5 * period as u64) as i64;
+        let expiry = now + 1_000 + r.range(90_000) as i64;
+        if funding_allowed(now, anchor, period, window, buffer, expiry) {
+            let next_window = (now / period + 1) * period;
+            assert!(expiry + buffer <= next_window, "now {now} expiry {expiry}");
+            assert!(now % period >= window);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- tests added after mutation testing (cargo mutants on math.rs, pool.rs, oracle.rs)
+/// A valid table for a synthetic outcome uniform on [-a, a] (mean zero): L(d) = E[(z + d)+], so L(0) = a / 4 and every limit of the validator can be probed.
+fn uniform_table(a: f64) -> [i64; 2049] {
+    let mut t = [0i64; 2049];
+    for k in 0..2049 {
+        let d = -8.0 + k as f64 / 128.0;
+        // E[(z + d)+] for z ~ U(-a, a): 0 below -a, d for d >= a, and (d + a)^2 / (4a) in between
+        let v = if d <= -a { 0.0 } else if d >= a { d } else { (d + a) * (d + a) / (4.0 * a) };
+        t[k] = (v * 1e12).round() as i64;
+    }
+    t
+}
+#[test]
+fn the_validator_accepts_a_proper_table_and_each_limit_is_enforced() {
+    assert!(validate_kernel(&uniform_table(1.5)));
+    assert!(validate_kernel(&SINGLE_24H));
+    // L(0) must lie in (0.1, 1): a / 4 for this family
+    assert!(!validate_kernel(&uniform_table(0.396)), "L(0) just under 0.1");
+    assert!(validate_kernel(&uniform_table(0.404)), "L(0) just over 0.1");
+    assert!(validate_kernel(&uniform_table(3.96)), "L(0) just under 1");
+    assert!(!validate_kernel(&uniform_table(4.04)), "L(0) just over 1");
+    // the left end must be near zero: negative is refused, and so is 0.1 or more
+    let mut t = uniform_table(1.5); t[0] = -1; assert!(!validate_kernel(&t), "a negative left end");
+    let mut t = uniform_table(1.5); t[0] = 100_000_000_000; assert!(!validate_kernel(&t), "a left end of 0.1");
+    // the right end must be near 8
+    let mut t = uniform_table(1.5); t[2048] = 7_600_000_000_000; assert!(!validate_kernel(&t), "right end far below 8");
+    let mut t = uniform_table(1.5); t[2048] = 8_400_000_000_000; assert!(!validate_kernel(&t), "right end far above 8");
+}
+#[test]
+fn the_validator_refuses_a_table_that_falls_or_bends_the_wrong_way() {
+    let mut t = uniform_table(1.5); t[500] = t[499] - 1; assert!(!validate_kernel(&t), "decreasing");
+    // a concave kink (a point pushed up): second difference falls by twice the push; the tolerance for rounding is 2
+    let mut t = uniform_table(1.5); t[1500] += 6; assert!(!validate_kernel(&t), "concave kink of 6");
+    let mut t = uniform_table(1.5); t[1500] += 1; assert!(validate_kernel(&t), "a one unit rounding wobble is tolerated");
+    // a convex kink (a point pulled down) is fine as long as the table stays monotone
+    let mut t = uniform_table(1.5); t[1500] -= 1; assert!(validate_kernel(&t), "convex wobble");
+}
+#[test]
+fn the_loss_function_interpolates_between_nodes_and_continues_past_the_ends() {
+    let t = uniform_table(1.5); let dm = 8 * SC as i128;
+    // exact at nodes
+    for k in [0usize, 1, 100, 1024, 1500, 2047, 2048] { let d = (k as i128 - 1024) * SC as i128 / 128; assert_eq!(loss(&t, d), t[k] as i128, "node {k}"); }
+    // halfway between two nodes it is the mean of the two (linear interpolation)
+    for k in [10usize, 900, 1030, 1800] { let d = (2 * k as i128 + 1 - 2048) * SC as i128 / 256; let want = (t[k] as i128 + t[k + 1] as i128) / 2; assert!((loss(&t, d) - want).abs() <= 1, "midpoint {k}"); }
+    // against a float reference at arbitrary points
+    let mut r = Rng(99);
+    for _ in 0..500 { let x = (r.range(15_990_000) as f64 / 1_000_000.0) - 7.995; let want = { let a = 1.5f64; if x <= -a { 0.0 } else if x >= a { x } else { (x + a) * (x + a) / (4.0 * a) } };
+        let got = loss(&t, (x * 1e12) as i128) as f64 / 1e12; assert!((got - want).abs() < 2e-5, "x {x}: {got} vs {want}"); }
+    // beyond the table: flat on the left, slope one on the right
+    assert_eq!(loss(&t, -dm), t[0] as i128); assert_eq!(loss(&t, -dm - 5 * SC as i128), t[0] as i128);
+    assert_eq!(loss(&t, dm), t[2048] as i128); assert_eq!(loss(&t, dm + 5 * SC as i128), t[2048] as i128 + 5 * SC as i128);
+    assert_eq!(loss(&t, dm + 1), t[2048] as i128 + 1);
+}
+#[test]
+fn the_displacement_is_the_squared_log_move_and_symmetric() {
+    let (a, b) = (110 * SC as u64, 100 * SC as u64);
+    let up = displacement_sq(a, b) as f64 / 1e12; let want = (1.1f64).ln().powi(2);
+    assert!((up - want).abs() < want * 0.01, "{up} vs {want}");
+    assert_eq!(displacement_sq(100 * SC as u64, 100 * SC as u64), 0);
+    // a zero reference is a move of the whole range: 2 (S - 0) / (S + 0) = 2, squared 4
+    assert_eq!(displacement_sq(100 * SC as u64, 0), 4 * SC as u128);
+    assert_eq!(displacement_sq(0, 0), 0);
+}
+#[test]
+fn the_integer_square_root_is_exact_for_squares_and_floors_otherwise() {
+    let mut r = Rng(5);
+    for n in [0u128, 1, 2, 3, 4, 8, 9, 15, 16, 17, 99, 100, 101, 1 << 40, (1 << 63) + 12345, u64::MAX as u128] { let s = isqrt(n); assert!(s * s <= n && (s + 1) * (s + 1) > n, "{n}: {s}"); }
+    for _ in 0..2000 { let n = ((r.next() as u128) << 40) ^ (r.next() as u128); let s = isqrt(n); assert!(s * s <= n && (s + 1) * (s + 1) > n); let sq = (r.next() as u128 >> 8) * (r.next() as u128 >> 8) % (1 << 60); let q = isqrt(sq * sq); assert_eq!(q, sq); }
+}
+
+// second batch of mutation-driven tests: interpolation edges, boundaries of the slope cap, the settlement-window helpers
+#[test]
+fn a_shape_pays_its_end_values_outside_the_grid_and_never_indexes_past_it() {
+    let mut g = [0u8; GRID]; g[0] = 200; for k in 1..GRID { g[k] = 40; } g[64] = 100;
+    let (lo, hi) = (1_000_000u64, 1_000_000u64 + 64 * 1_000 + 63);   // a grid whose width is not a multiple of 64: the last cell is wider than the step
+    // at and below the floor the first node's value, at and above the cap the last node's
+    assert_eq!(shape_payout(lo, hi, &g, 255_000_000, false, lo), 200_000_000);
+    assert_eq!(shape_payout(lo, hi, &g, 255_000_000, false, lo - 1), 200_000_000);
+    assert_eq!(shape_payout(lo, hi, &g, 255_000_000, false, hi), 100_000_000);
+    assert_eq!(shape_payout(lo, hi, &g, 255_000_000, true, hi + 5), 155_000_000);
+    // one below the cap the integer step puts the price in a cell past the last node: it must be clamped to the last cell, not read g[65]
+    let p = shape_payout(lo, hi, &g, 255_000_000, false, hi - 1); assert!(p >= 99_000_000 && p <= 101_000_000, "{p}");
+    // between nodes the payoff is linear: halfway between node 10 (40) and a raised node 11 (240)
+    let mut h = [40u8; GRID]; h[11] = 240; let x = node_price(lo, hi, 10) as u64 + ((node_price(lo, hi, 11) - node_price(lo, hi, 10)) / 2) as u64;
+    let p = shape_payout(lo, hi, &h, 255_000_000, false, x); assert!((p as i64 - 140_000_000).abs() < 400_000, "{p}");
+}
+#[test]
+fn the_owed_amount_interpolates_between_nodes_and_clamps_on_the_last_cell() {
+    let (lo, hi) = (1_000_000u64, 1_000_000u64 + 64 * 1_000 + 63);
+    let mut liab = [0u64; GRID]; for k in 0..GRID { liab[k] = (k as u64) * 1_000_000; }
+    assert_eq!(owed_at(&liab, lo, hi, lo), 0); assert_eq!(owed_at(&liab, lo, hi, hi), 64_000_000);
+    let x = node_price(lo, hi, 20) as u64 + ((node_price(lo, hi, 21) - node_price(lo, hi, 20)) / 4) as u64;
+    let o = owed_at(&liab, lo, hi, x); assert!((o as i64 - 20_250_000).abs() < 5_000, "{o}");
+    let o = owed_at(&liab, lo, hi, hi - 1); assert!(o >= 63_000_000 && o <= 64_000_000, "{o}");   // the last cell, never past it
+    // a falling ladder interpolates downward
+    let mut down = [0u64; GRID]; for k in 0..GRID { down[k] = (64 - k as u64) * 1_000_000; }
+    let o = owed_at(&down, lo, hi, x); assert!((o as i64 - 43_750_000).abs() < 5_000, "{o}");
+}
+#[test]
+fn the_slope_cap_is_inclusive_and_scaled_by_the_grid_step() {
+    let (lo, hi, rf) = (1_000_000u64, 1_000_000 + 64 * 1_000, 2_000_000u64);
+    // cap = smax * step / reference = 4_000_000 * 1000 / 2_000_000 = 2000
+    assert_eq!(slope_cap(4_000_000, lo, hi, rf), 2_000);
+    let mut liab = [0u64; GRID]; let c = Contrib::new(30, 34, 8_000, false);   // rises 2,000 per node over four nodes
+    let (_, ok) = trial(&liab, &c, 2_000).unwrap(); assert!(ok, "a jump equal to the cap is allowed");
+    let (_, ok) = trial(&liab, &c, 1_999).unwrap(); assert!(!ok, "a jump above the cap is refused");
+    liab[10] = 5_000; let (w, _) = trial(&liab, &c, 1_000_000).unwrap(); assert_eq!(w, 8_000);
+}
+#[test]
+fn the_window_helpers_handle_zero_and_negative_inputs() {
+    assert_eq!(window_move(LAG_SPOT, LAG_SIGMA, 14_400, 0), Some(0));
+    assert_eq!(window_move(LAG_SPOT, LAG_SIGMA, 0, 20), Some(0));       // no duration: no move, never a division by zero
+    assert_eq!(window_move(LAG_SPOT, LAG_SIGMA, -5, 20), Some(0));
+    assert_eq!(window_move(LAG_SPOT, LAG_SIGMA, 14_400, -20), Some(0));
+    assert!(window_move(LAG_SPOT, LAG_SIGMA, 14_400, 20).unwrap() > 0);
+}
+#[test]
+fn the_calibrator_needs_both_a_prior_and_recorded_outcomes() {
+    let mut out = [0i64; KERNEL_LEN]; let zero = [0u64; BINS]; let mut one = [0u64; BINS]; one[128] = 1_000_000; one[140] = 1_000_000;
+    assert!(rebuild_table(&zero, &one, 500_000, &mut out).is_none(), "no prior");
+    assert!(rebuild_table(&one, &zero, 500_000, &mut out).is_none(), "no recorded outcomes");
+    assert!(rebuild_table(&zero, &zero, 500_000, &mut out).is_none());
+    assert!(rebuild_table(&one, &one, 500_000, &mut out).is_some());
+    assert_eq!(OUTCOME_WEIGHT, 1 << 20);
+}
+#[test]
+fn a_truncated_price_account_is_refused_at_every_length() {
+    let d = fixture("sol"); assert!(parse(&d, &feed(SOL_FEED)).is_some());
+    for len in 0..109 { assert!(parse(&d[..len], &feed(SOL_FEED)).is_none(), "length {len}"); }
+    assert!(parse(&d[..109], &feed(SOL_FEED)).is_some(), "the fields we read end at byte 109");
+}
+
+// third batch: oracle scaling and ratio arithmetic, pool valuation and boundaries, the slope check at the first node
+fn pd(price: i64, conf: u64, expo: i32) -> Parsed { Parsed { price, conf, expo, publish_time: 0, prev_publish_time: 0 } }
+#[test]
+fn scaling_covers_every_exponent_direction_and_every_overflow_edge() {
+    assert_eq!(scale(&pd(12_345, 7, -12)), Some((12_345, 7)), "no shift");
+    assert_eq!(scale(&pd(123_456_789_012_345, 987_654_321, -14)), Some((1_234_567_890_123, 9_876_543)), "negative shift divides (floor)");
+    assert_eq!(scale(&pd(99, 99, -14)), None, "a price that rounds to zero is refused");
+    assert_eq!(scale(&pd(150, 150, -14)), Some((1, 1)));
+    assert_eq!(scale(&pd(3, 0, -8)), Some((30_000, 0)), "positive shift multiplies");
+    assert_eq!(scale(&pd(1, 0, 8)), None, "1 x 10^20 does not fit 64 bits: refused");
+    assert_eq!(scale(&pd(i64::MAX, 0, -12)), Some((i64::MAX as u64, 0)));
+    assert_eq!(scale(&pd(1, u64::MAX, -12)), Some((1, u64::MAX)), "a confidence of exactly u64::MAX fits");
+    assert_eq!(scale(&pd(1, u64::MAX, -11)), None, "a confidence that no longer fits after scaling is refused");
+    assert_eq!(scale(&pd(1, 0, 40)), None, "an exponent whose power overflows is refused");
+}
+fn rd(price: u64, conf: u64, t: i64) -> wickless::oracle::PriceRead { wickless::oracle::PriceRead { price, conf, publish_time: t } }
+#[test]
+fn the_ratio_and_its_confidence_follow_the_formulas() {
+    let r = ratio(&rd(150 * 1_000_000_000_000, 3 * 1_000_000_000_000 / 10, 100), &rd(50 * 1_000_000_000_000, 5 * 1_000_000_000_000 / 100, 98), 5).unwrap();
+    assert_eq!(r.price, 3 * 1_000_000_000_000, "150 / 50 = 3");
+    // conf = a.conf / b.price + ratio * b.conf / b.price = 0.3 / 50 + 3 * 0.05 / 50 = 0.006 + 0.003
+    assert_eq!(r.conf, 9_000_000_000, "{}", r.conf);
+    assert_eq!(r.publish_time, 98, "the older of the two publish times");
+    let r = ratio(&rd(7 * 1_000_000_000_000, 0, 5), &rd(2 * 1_000_000_000_000, 0, 5), 5).unwrap(); assert_eq!(r.price, 3_500_000_000_000);
+    assert!(ratio(&rd(u64::MAX, 0, 1), &rd(1, 0, 1), 5).is_err(), "a ratio that does not fit is refused, not truncated");
+}
+#[test]
+fn a_slot_proof_ends_exactly_at_slot_time_plus_the_lag() {
+    let p = |publish: i64, prev: i64| Parsed { price: 1, conf: 0, expo: 0, publish_time: publish, prev_publish_time: prev };
+    assert!(is_first_update_at(&p(1_030, 999), 1_000, 30)); assert!(!is_first_update_at(&p(1_031, 999), 1_000, 30));
+    assert!(is_first_update_at(&p(1_000, 999), 1_000, 30)); assert!(!is_first_update_at(&p(999, 998), 1_000, 30));
+    assert!(!is_first_update_at(&p(1_010, 1_000), 1_000, 30), "the update before it was already at the slot time");
+}
+#[test]
+fn a_price_account_with_partial_verification_or_a_foreign_feed_is_refused() {
+    let mut d = fixture("sol"); assert!(parse(&d, &feed(SOL_FEED)).is_some());
+    assert!(parse(&d, &feed(ETH_FEED)).is_none(), "the wrong feed");
+    d[40] = 0; assert!(parse(&d, &feed(SOL_FEED)).is_none(), "partial verification");
+    let mut e = fixture("sol"); e[0] ^= 1; assert!(parse(&e, &feed(SOL_FEED)).is_none(), "the wrong discriminator");
+}
+#[test]
+fn shares_are_valued_at_net_asset_value_rounded_down() {
+    assert_eq!(value_of_shares(250, 1_000, 4_000), Some(1_000));
+    assert_eq!(value_of_shares(1, 3, 10), Some(3), "rounds down");
+    assert_eq!(value_of_shares(1_000, 1_000, 123_456), Some(123_456), "all the shares are all the assets");
+    assert_eq!(value_of_shares(0, 1_000, 4_000), Some(0));
+    assert_eq!(value_of_shares(1_001, 1_000, 4_000), None, "more shares than exist");
+    assert_eq!(value_of_shares(1, 0, 4_000), None, "no shares outstanding");
+    assert_eq!(value_of_shares(u64::MAX, u64::MAX, u64::MAX), Some(u64::MAX));
+}
+#[test]
+fn funding_may_use_all_the_cash_but_not_a_micro_usdc_more() {
+    // caps wide open: the only limit is the cash
+    assert!(funding_ok(1_000, 0, 1_000, 0, 10_000, 10_000), "the whole cash is allowed");
+    assert!(!funding_ok(1_001, 0, 1_000, 0, 10_000, 10_000), "one more is not");
+    assert!(!funding_ok(0, 0, 1_000, 0, 10_000, 10_000), "nothing is not a funding");
+    // the per-market cap is inclusive: 50% of 1,000 is 500
+    assert!(funding_ok(500, 0, 1_000, 0, 5_000, 10_000)); assert!(!funding_ok(501, 0, 1_000, 0, 5_000, 10_000));
+    assert!(funding_ok(100, 400, 600, 400, 5_000, 10_000)); assert!(!funding_ok(101, 400, 600, 400, 5_000, 10_000), "a top-up counts what the market already holds");
+}
+#[test]
+fn funding_at_the_first_instant_of_a_schedule_with_no_window_is_allowed() {
+    assert!(funding_allowed(1_000, 1_000, 500, 0, 0, 1_100));
+    assert!(!funding_allowed(999, 1_000, 500, 0, 0, 1_100));
+}
+#[test]
+fn a_book_that_is_flat_at_a_high_level_has_no_slope() {
+    let liab = [10_000u64; GRID]; let c = Contrib::new(30, 34, 8_000, false);
+    let (w, ok) = trial(&liab, &c, 2_000).unwrap(); assert!(ok, "the first node is not a jump from zero"); assert_eq!(w, 18_000);
+}
+
+#[test]
+fn a_verification_byte_that_says_partial_is_refused_even_if_the_rest_looks_right() {
+    // insert the signature-count byte of a partially verified update, so every later field sits where a parser that ignores the level would look for it
+    let d = fixture("sol"); let mut p = d[..41].to_vec(); p[40] = 0; p.push(3); p.extend_from_slice(&d[41..]);
+    assert!(parse(&p, &feed(SOL_FEED)).is_none());
+    let mut full = d[..41].to_vec(); full.extend_from_slice(&d[41..]); assert!(parse(&full, &feed(SOL_FEED)).is_some());
+    // a very short account is refused without reading past its end
+    for n in 0..41 { assert!(parse(&d[..n], &feed(SOL_FEED)).is_none(), "length {n}"); }
+}

@@ -17,6 +17,7 @@ export const P = {
   vault: (market: PublicKey) => pda([Buffer.from("vault"), market.toBuffer()]),
   market: (id: bigint | number) => pda([Buffer.from("market"), u64(id)]),
   pool: () => pda([Buffer.from("pool")]),
+  params: () => pda([Buffer.from("params")]),
 };
 
 let cached: { program: any; connection: Connection } | null = null;
@@ -44,6 +45,6 @@ export function marketView(pubkey: PublicKey, m: any, vault: string) {
     key: pubkey.toBase58(), id: big(m.id), state: m.state, kind: m.kind, feedA: hex(m.feedIdA), feedB: hex(m.feedIdB), kernel: m.kernel.toBase58(),
     openTs: big(m.openTs), entryCloseTs: big(m.entryCloseTs), expiryTs: big(m.expiryTs), refPrice: big(m.refPrice), sigma: big(m.sigma), gridLo: big(m.gridLo), gridHi: big(m.gridHi),
     settlementPrice: big(m.settlementPrice), smax: big(m.smax), owed: big(m.owed), longAdjBps: m.longAdjBps, shortAdjBps: m.shortAdjBps, nSlots: m.nSlots, slotMask: m.slotMask, nSamples: m.nSamples,
-    liab: m.liab.map(big), vault,
+    liab: m.liab.map(big), vault, maxAgeSecs: m.maxAgeSecs, settleWindowSecs: m.settleWindowSecs,
   };
 }

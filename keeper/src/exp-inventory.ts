@@ -38,7 +38,7 @@ for (const asset of ["BTC", "ETH", "SOL"]) {
     const settle = big(open[i + 24]);
     for (const [fname, flow] of Object.entries(FLOWS)) for (const k of KS) {
       const m = { gridLo: lo, gridHi: hi, sigma: big(sigma), refPrice: ref, openTs: 0n, expiryTs: 86400n, table: tbl, smax: 200_000_000_000n, liab: Array(65).fill(0n) };
-      const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: BigInt(k) };
+      const cfg = { baseFeeBps: 150n, surchargeMaxBps: 300n, invKBps: BigInt(k), lagKBps: 0n, windowSecs: 0n };
       let vault = VAULT, prem = 0n, fee = 0n, trades = 0; const pos: any[] = [];
       for (let h = 1; h <= 18; h++) {
         const ret6 = Math.log(open[i + h] / open[i + Math.max(0, h - 6)]); const side = flow(h, ret6, h); if (side === null) continue;
