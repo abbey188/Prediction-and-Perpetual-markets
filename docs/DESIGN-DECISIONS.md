@@ -37,6 +37,16 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - Prediction-market pages are a question, a price graph, outcomes and a buy panel (plus book and rules); perp pro screens are chart, book, order panel with leverage and a positions table below. We take the first for Default and Predictor and the second for Pro, without an order book (the pool is the counterparty).
 - Chart study (canvas, top): A line and ladder (Default), B candles and ladder (Predictor), C floor and cap band (Pro), D line and payout curve. All show dates under the price line.
 
+## Handle and chart proposals (awaiting approval, 5 Dec)
+- Price is a line everywhere. Candles (wickless average bodies, optional ghost wicks) are a Pro chart setting.
+- Default is chart A (line and ladder) with a live price line from the price dot to the payout edge; Predictor adds chance and the market's view; Pro uses chart C (floor and cap band) with the chart settings menu.
+- The level handle is coloured by risk: green for levels likely to pay (small multiple) through amber to red near the 4x cap; levels the pool will not offer are grey. For the Higher ramp in the 24h market only levels from about -1.9 sd up to the current price are offered.
+- Horizontal drag snaps between the markets that are open now (4h, 24h, 3d); it cannot pick a time with no market. Leaving early is Close position at current worth.
+- Cursor: open hand on hover, closed hand while pressed, thin cross guides to the price axis and time axis while dragging. No up-down arrows.
+- Floor pays zero, cap pays most. Leverage is the tightness of that band (built perp view: floor = spot x (1 - 1/L), cap = spot x (1 + 1/L)). Leverage mode moves both symmetrically; Predictor and Pro move them freely.
+- The ladder is the program's own 65 payoff points drawn as bars; the curve is the same numbers joined up. Keep bars as the main view.
+- Order of work: align the market view, then Positions, then app flow, then the landing page.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
