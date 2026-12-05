@@ -75,3 +75,7 @@ Nothing here is lost: design decisions are in `docs/DESIGN-DECISIONS.md`, built 
 - Default as levels (with the multiple shown) or as direction plus leverage (what the built trader lens does).
 - Higher and Lower as linear ranges (cheap, built) or smooth shapes (about 3x the compute).
 - Palette and typeface are not final.
+
+### Docs and landing (decided direction, 5 Dec)
+- Docs: a docs framework inside the same Next.js app (for example Fumadocs or Nextra), reading our existing markdown, so one Vercel deploy, one domain and the same fonts and colours as the app. Content order: start here, how it works, trade, what you can lose, settlement, for developers, security and trust, evidence. Hosted vendors (Mintlify, GitBook) are quicker but sit outside the platform and cost money for a custom path.
+- Landing page after the app is built. The final design canvas is https://claude.ai/artifact/XtpVNofP7o3WgkDz3CyPgH.
