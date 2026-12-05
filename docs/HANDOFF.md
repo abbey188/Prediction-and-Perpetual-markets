@@ -46,3 +46,32 @@ Updated 4 Dec 2026, morning UTC. Submissions close Tue 8 Dec, 4:00pm ET. Devnet 
 3. **Pool deposit** of the two test LP wallets at the 6 Dec 03:27 UTC withdrawal window, then restore the pool's normal limits.
 4. **Freeze (8 Dec):** one last regression and fuzz if the program changed; decide revoke versus multisig for the upgrade authority.
 5. **After judging:** delete the fine-grained GitHub token used by the cron-job.org pinger (it expires 3 Jan 2027).
+
+## Changes found during the front-end design work (5 Dec)
+
+Nothing here is lost: design decisions are in `docs/DESIGN-DECISIONS.md`, built versus not built is in `docs/FRONTEND-ALIGNMENT.md`. This is the single to-do list.
+
+### Program and keeper (needs a redeploy)
+1. **Automatic credit at settlement (approved).** Make `claim` permissionless but always pay the position owner's own USDC account, close the position account to the owner, keep the manual path, and add a keeper step that claims every position after settlement. Then regression, fuzz, devnet upgrade after the 18:41 UTC settlement of the 3-day markets, audit rerun, IDL and app sync. Must land before the 8 Dec freeze.
+2. **Not building:** time taper of pool exposure near expiry (decision pending, recommended skip).
+
+### App (no program change)
+3. Wire Close position and live worth (`exitQuote`, `exitPosition` exist; Positions only has claim today). Remove the claim step from the UI once auto-credit is live.
+4. Tapping a position opens the market view with the position drawn and its live worth.
+5. "Entered at": read `PositionOpened` through `api/activity` (matching market, owner, units, premium). The position account does not store it.
+6. Default view: five levels, each a solved price step with a risk bar and a multiple between about 1.4x and 3.9x. Every offered level and every handle move must respect the 25% price floor (4x payout cap), the slope cap, the minimum width of 4 grid steps, the 1 USDC minimum and flat payoff beyond the grid window. Show the largest accepted size on refusal.
+7. Predictor and pro: handles on the chart, line or candles, chance of profit, the market's distribution beside the trader's, look-back of epoch, 3d and 7d (history route allows 192 hours; 30 days needs an hourly request).
+8. Chart rules: no grid lines, no pixel field, bodies are average-price buckets (as `Chart.tsx` draws them), green up and rose down, "if it ended now" read-out, crosshair with price and time.
+9. Views appear only inside a market; Markets and Positions are centred in the header; the countdown shows time left, not the date.
+10. Token images, pairs listing, skeleton loading state, the Wickless gradient behind the chart.
+11. Motion follows the skills (press 0.96, no bounce, transform and opacity only, reduced motion respected).
+
+### Words and claims
+12. Never say "bet". Never imply money comes back: say "you can lose all of it if the price ends past your level; never more, and no early liquidation".
+13. Describe the model exactly as in `DESIGN-DECISIONS.md` (empirical distribution table, pool-priced, not Paradigm's AMM, no diffusion invariant). Call the chance a model chance. Put the held-out calibration caveats in the docs.
+14. README, video script and the stale Claude Doc build report need the same wording.
+
+### Decisions still open
+- Default as levels (with the multiple shown) or as direction plus leverage (what the built trader lens does).
+- Higher and Lower as linear ranges (cheap, built) or smooth shapes (about 3x the compute).
+- Palette and typeface are not final.
