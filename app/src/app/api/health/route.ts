@@ -23,6 +23,13 @@ export async function GET() {
       const info = await connection.getAccountInfo(PROGRAM_ID); if (!info?.executable) problems.push("the program account is missing or not executable");
       const cfg = await program.account.config.fetch(P.config()); out.config = { paused: cfg.paused, keeper: cfg.keeper.toBase58().slice(0, 8), nextMarketId: cfg.nextMarketId.toString() }; if (cfg.paused) problems.push("the program is paused");
       const markets = await program.account.market.all(); const t = Math.floor(Date.now() / 1000);
+      // the keeper's own heartbeat: the age of its last transaction (it pushes a price every tick, so a healthy keeper is never silent for long)
+      try {
+        const sigs = await connection.getSignaturesForAddress(cfg.keeper, { limit: 1 }); const last = sigs[0]?.blockTime ?? null;
+        out.keeper = { address: cfg.keeper.toBase58().slice(0, 8), lastTransactionAgeSecs: last ? t - last : null };
+        if (last === null) problems.push("the keeper key has no transactions");
+        else if (t - last > 900) problems.push(`the keeper has not sent a transaction for ${Math.round((t - last) / 60)} minutes`);
+      } catch (e: any) { problems.push(`could not read the keeper's activity: ${String(e?.message ?? e).slice(0, 80)}`); }
       const open = markets.filter((m: any) => m.account.state === 0);
       const forEntry = open.filter((m: any) => Number(m.account.entryCloseTs) > t);
       const overdue = open.filter((m: any) => t > Number(m.account.expiryTs) + Number(m.account.voidGraceSecs));

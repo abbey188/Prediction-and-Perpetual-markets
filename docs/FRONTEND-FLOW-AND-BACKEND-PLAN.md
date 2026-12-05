@@ -131,3 +131,23 @@ Rules: no key in the browser; one Pyth price per asset per second; every route h
 
 ### Phase 5: build the front end
 Order: tokens and theme, header and wallet, Markets, Trade (Default, then Predictor, Pro), sheet, Positions and Position view, then the landing page and docs.
+
+## 4. Status (5 Dec, evening)
+
+| Item | State |
+| --- | --- |
+| Permissionless `claim`, keeper auto-claim | Built and tested (regression 361/0, fuzz seeds 1 and 2, engine 80/0). Deploy needs the upgrade key: `docs/UPGRADE-CLAIM.md`. |
+| `GET /api/history` | Built, tested on live data (1D, 5D, 1M, 3M, 1Y; pairs as ratios). |
+| `GET /api/positions` entry data | Built, tested on a live wallet. |
+| `GET /api/trades` | Built, tested on a live wallet. |
+| `GET /api/live` with pool, funding schedule, per-asset epochs, free cover | Built and tested against devnet. |
+| `GET /api/markets` (price, 24h change, 48-point line, per-epoch open state, settle time, largest stake, next opening) | Built and tested against devnet. Prices come from Pyth Hermes when a key answers, otherwise from the Pyth price accounts the keeper refreshes on chain. |
+| `GET /api/health` keeper heartbeat | Built: age of the keeper key's last transaction, a problem after 15 minutes. |
+| Engine `insight.ts` | Built, 14 checks in `integration/src/engine.test.ts`. |
+
+## 5. What the new routes showed about devnet today
+
+- Only one market is open for entry: SOL 4h (market 57, a $40 vault, largest accepted stake about $71). ETH, BTC, DOGE and every pair have none.
+- The pool is on a 48 hour cycle with a 4 hour withdrawal window. The next window runs to about 07:30 UTC on 6 Dec; new pool markets open after it. Until then the Markets page would show "opens at 07:30" for everything except SOL 4h.
+- **A 3 day market cannot be funded from the pool on this schedule** (its length, plus the close-out buffer, exceeds the 48 hour period). The 3 day markets so far were funded by the admin. To show 3d for every asset, either fund them from the admin's test USDC (a keeper run without `POOL=1`, with `SEED_USDC` set) or lengthen the pool's period with `pool_set_schedule` (admin key).
+- The pool holds about $286 and a market may take at most 50% of it, about $143. A $500 position needs far more: deposit a large test amount in the window and raise `SEED_USDC`.

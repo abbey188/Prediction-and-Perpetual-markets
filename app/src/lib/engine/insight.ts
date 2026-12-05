@@ -1,7 +1,7 @@
 // What the front end shows beyond a single price: the model's distribution (the grey bars), the chance a position ends in profit, the five levels of the
 // Default view, and the largest size a market will take. Everything is computed from the same table, sigma and book the program prices from, with the
 // program's own admission rules (payout cap, collateral, slope cap), so a size shown as accepted is one the program accepts.
-import { GRID, INTERVALS, MarketState, FeeConfig, Spec, SC, contribAt, displacementSq, effectiveSigma, isqrt, nodePrice, probAboveSc, quoteSpec, slopeCap, unitsForStakeSpec } from "./quote.js";
+import { GRID, INTERVALS, MarketState, FeeConfig, Spec, SC, contribAt, displacementSq, effectiveSigma, isqrt, nodePrice, probAboveSc, quoteSpec, slopeCap, unitsForStakeSpec } from "./quote";
 
 /** The price scale the table is stretched by at this moment (the same expression open_position uses). */
 export function priceScale(m: MarketState, spot: bigint, now: bigint): bigint {

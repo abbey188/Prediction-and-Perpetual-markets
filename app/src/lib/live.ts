@@ -3,9 +3,12 @@
 import { useEffect, useState } from "react";
 import { MarketState } from "@/lib/engine/quote";
 
-export interface LiveMarket { key: string; id: string; state: number; kind: number; feedA: string; feedB: string; kernel: string; openTs: string; entryCloseTs: string; expiryTs: string; refPrice: string; sigma: string; gridLo: string; gridHi: string; settlementPrice: string; smax: string; owed: string; longAdjBps: number; shortAdjBps: number; nSlots: number; slotMask: number; nSamples: number; liab: string[]; vault: string; maxAgeSecs: number; settleWindowSecs: number }
+export interface LiveMarket { key: string; id: string; state: number; kind: number; feedA: string; feedB: string; kernel: string; openTs: string; entryCloseTs: string; expiryTs: string; refPrice: string; sigma: string; gridLo: string; gridHi: string; settlementPrice: string; smax: string; owed: string; longAdjBps: number; shortAdjBps: number; nSlots: number; slotMask: number; nSamples: number; liab: string[]; vault: string; maxAgeSecs: number; settleWindowSecs: number; freeCover?: string }
 export interface LiveConfig { baseFeeBps: number; surchargeMaxBps: number; invKBps: number; maxAgeSecs: number; lagKBps: number; oracleMaxAgeSecs: number; exitFeeBps: number; exitEnabled: boolean; paused: boolean; usdcMint: string }
-export interface Live { serverTime: number; config: LiveConfig; markets: LiveMarket[]; prices: Record<string, { price: string; publishTime: number }> }
+export interface LivePool { navMicro: string; deployedMicro: string; maxMarketBps: number; maxDeployedBps: number; minDepositMicro: string; paused: boolean; realisedMicro: string; fundingsClosed: number }
+export interface LiveSchedule { anchorTs: number; periodSecs: number; windowSecs: number; closeBufferSecs: number }
+export interface LiveEpoch { idx: number; durationSecs: number; entrySecs: number; settleWindowSecs: number; sigmaMin: string; sigmaMax: string }
+export interface Live { serverTime: number; config: LiveConfig; markets: LiveMarket[]; prices: Record<string, { price: string; publishTime: number }>; pool?: LivePool | null; schedule?: LiveSchedule | null; assets?: Record<string, { kind: number; feedA: string; feedB: string; epochs: LiveEpoch[] }> }
 export interface PositionRow { key: string; market: string; marketState: number | null; settlementPrice: string; gridLo: string; gridHi: string; nonce: string; kind: number; ia: number; ib: number; short: boolean; claimed: boolean; units: string; premium: string; shape: number[]; opened?: { signature: string; time: number | null; spot: string; premium: string; units: string; feeBps: string } | null }
 
 export function useLive(everyMs = 4000) {

@@ -84,3 +84,5 @@ Nothing here is lost: design decisions are in `docs/DESIGN-DECISIONS.md`, built 
 - Front-end flow, backend notes and the backend plan: `docs/FRONTEND-FLOW-AND-BACKEND-PLAN.md`.
 - Landing page scope: `docs/LANDING-SCOPE.md`.
 - Program changes the design needs: `docs/PROGRAM-CHANGES-FROM-DESIGN.md`. UI against the program: `docs/UI-AUDIT.md`.
+
+- Backend status and what devnet looks like today: `docs/FRONTEND-FLOW-AND-BACKEND-PLAN.md` section 4 and 5. Upgrade steps for the automatic payout: `docs/UPGRADE-CLAIM.md`.
