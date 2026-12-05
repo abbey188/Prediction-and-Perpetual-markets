@@ -57,6 +57,11 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - Default follows Bebop's pattern: chart quiet (price line, ladder, small handle), level list in the side panel with risk bars and multiples, header with direction and expiry arrows. Level, multiple and risk are not drawn on the chart in Default.
 - Shorter markets: epochs are fitted per horizon (own table and volatility), so a new horizon needs a fitted table and a keeper schedule. A 30 minute test epoch exists today.
 
+## Interactive market view (round 10, 5 Dec)
+- Hatching has two meanings and two looks: grey hatch is a level the pool will not offer (the handle cannot enter it); a thin strip beside the ladder is green where the final price gives a profit and rose where it gives a loss, and the live price dot turns green when the price is already in profit.
+- No filled pills for detail: the chance and the break-even move are plain text beside the handle and bracket. The vertical slider rail is removed (it duplicated the handle). The expiry is chosen by dragging the handle sideways, tapping a date under the chart, or the arrows in the side panel.
+- One interactive board holds all three views: Default (level list, one handle), Predictor (two handles, chance text, market's view), Pro (band, bracket, close value, breakdown).
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
