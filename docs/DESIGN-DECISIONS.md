@@ -120,3 +120,10 @@ Grey bars are labelled "model", not "market": there is no order book. See `docs/
 - History line no longer shifts as a whole when the live price ticks: only the last few points follow it.
 - Removed from Default and Predictor: "if it ended now", break-even bracket, "you/model" labels, chance label on the chart, the payout table, the hint line, date arrows. Pro keeps break-even, floor/cap labels, the payout table and the cost breakdown.
 - Labels are about 25% larger; chart is taller; panel is narrower so the chart gets more of the screen.
+
+## Dollars, position-only value, amounts (5 Dec)
+
+- "If it ended now" is removed from the create views. On a position it shows only the current value and the change since entry ("$23.54 -5.8%", rose when down, green when up), next to the "now" dot.
+- Every USDC amount carries a dollar sign: costs, payouts, fees, values, balances, amount chips. SOL, BTC and ETH prices carry it too (axis, flags, levels, entry). Pair markets (ETH/BTC, DOGE/SOL) are ratios and carry none.
+- Amount chips are $25, $50, $100, $500. Default $25.
+- Capacity warning: with 100 test USDC seeded per market, a $100 or $500 position can be refused (a payout up to 4x needs liability cover). Seed vaults and the pool larger before the demo, or the refusal copy will show.
