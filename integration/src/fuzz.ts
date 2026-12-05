@@ -160,7 +160,7 @@ async function main() {
   for (const p of order) {
     const r = results.get(p.m.id)!; const want = p.kind === "range" ? rangePay(r.lo, r.hi, p.ia, p.ib, p.units, p.short, r.x) : shapePay(r.lo, r.hi, p.g, p.units, p.short, r.x);
     const before = await bal(ata(p.u));
-    await asUser(p.u).methods.claim().accountsPartial({ user: p.u.publicKey, market: p.m.pk, vault: p.m.v, userUsdc: ata(p.u), config, position: pda([Buffer.from("pos"), p.m.pk.toBuffer(), p.u.publicKey.toBuffer(), u64le(p.nonce)]), owner: p.u.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([p.u]).rpc();
+    await asUser(p.u).methods.claim().accountsPartial({ market: p.m.pk, vault: p.m.v, userUsdc: ata(p.u), config, position: pda([Buffer.from("pos"), p.m.pk.toBuffer(), p.u.publicKey.toBuffer(), u64le(p.nonce)]), owner: p.u.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([p.u]).rpc();
     const got = (await bal(ata(p.u))) - before; p.m.claimed += got; if (got !== want) { mismatches++; if (mismatches < 4) console.log(`  MISMATCH market ${p.m.id} ${p.kind}: paid ${got}, independent ${want}`); }
   }
   check(`all ${positions.length} claims equal the independent payout, to the micro-USDC`, mismatches === 0, `${mismatches} mismatches`);
@@ -169,7 +169,7 @@ async function main() {
   check("each vault holds exactly its seed plus premiums minus claims (nothing created or lost)", conserved, detail);
   const total = (await bal(ata(admin))) + (await Promise.all(users.map((u) => bal(ata(u))))).reduce((s, x) => s + x, 0n) + (await Promise.all(mk.map((m) => bal(m.v)))).reduce((s, x) => s + x, 0n);
   expectEq("all test USDC accounted for across wallets and vaults", total, minted);
-  const unsettledClaim = await errName(asUser(users[0]).methods.claim().accountsPartial({ user: users[0].publicKey, market: mk[0].pk, vault: mk[0].v, userUsdc: ata(users[0]), config, position: pda([Buffer.from("pos"), mk[0].pk.toBuffer(), users[0].publicKey.toBuffer(), u64le(999999)]), owner: users[0].publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([users[0]]).rpc());
+  const unsettledClaim = await errName(asUser(users[0]).methods.claim().accountsPartial({ market: mk[0].pk, vault: mk[0].v, userUsdc: ata(users[0]), config, position: pda([Buffer.from("pos"), mk[0].pk.toBuffer(), users[0].publicKey.toBuffer(), u64le(999999)]), owner: users[0].publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([users[0]]).rpc());
   check("a claim for a position that does not exist is refused", unsettledClaim !== null);
   process.exit(summary() ? 0 : 1);
 }

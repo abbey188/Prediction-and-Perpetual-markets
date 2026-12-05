@@ -85,7 +85,7 @@ function lagFor(m: MarketState, cfg: FeeConfig, spec: Spec, units: bigint, spot:
 export const slopeCap = (smax: bigint, lo: bigint, hi: bigint, ref: bigint): bigint => (smax * ((hi - lo) / 64n)) / (ref > 0n ? ref : 1n);
 
 // ---- shape positions: any payoff g[k] / 255 on the 65 nodes (exact port of shape_price_raw and ShapeContrib in the program)
-const probAboveSc = (t: bigint[], d: bigint): bigint => {
+export const probAboveSc = (t: bigint[], d: bigint): bigint => {
   const dm = DMAX * SC;
   if (d >= dm) return SC;
   if (d <= -dm) return 0n;

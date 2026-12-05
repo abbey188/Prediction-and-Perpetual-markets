@@ -3,6 +3,7 @@ import { quote, windowMove, lagFromPrices, exitQuote, unitsForStake, SC, nodePri
 import { perpToRange, perpSummary, leverageRange } from "../../app/src/lib/engine/perp.js";
 import { KERNELS } from "../../app/src/lib/engine/kernels.js";
 import { parseHelius, medianNonZero } from "../../app/src/lib/feeParse.js";
+import { regionProbs, modelBars, chanceOfProfit, admission, largestStake, levelLadder } from "../../app/src/lib/engine/insight.js";
 import { check, summary } from "./util.js";
 
 const spot = 100n * SC;
@@ -106,6 +107,34 @@ console.log("\nlatency charge and early exit");
   check("the exit pays the model value less fee and latency charge", e2.ok && e2.payout === e2.fair - e2.fee - e2.lag);
   const late = exitQuote(book, cfg, spot, 1_000n + 87_400n - 599n, vault, { kind: "range", ia: 24, ib: 40 }, 40_000_000n, false);
   check("an exit inside the settlement window is refused", !late.ok && late.reason === "ExitClosed");
+}
+
+console.log("insight: model bars, chance of profit, levels, largest stake");
+{
+  const now0 = 1_100n, big = 50_000_000_000n, smallVault = 60_000_000n;
+  const rp = regionProbs(m, spot, now0); const sum = rp.reduce((a, b) => a + b, 0);
+  check("region probabilities sum to 1", Math.abs(sum - 1) < 1e-6, `sum ${sum}`);
+  const mb = modelBars(m, spot, now0); const peak = mb.indexOf(Math.max(...mb));
+  check("the model's tallest bar sits near the spot (the middle of the grid)", Math.abs(peak - 32) <= 3, `peak at node ${peak}`);
+  const up = { kind: "range" as const, ia: 30, ib: 38 }, atm = { kind: "range" as const, ia: 28, ib: 36 };
+  const stake = 25_000_000n;
+  const uUp = unitsForStake(m, cfg, spot, now0, big, up.ia, up.ib, false, stake), uAtm = unitsForStake(m, cfg, spot, now0, big, atm.ia, atm.ib, false, stake);
+  const qUp = quote(m, cfg, spot, now0, big, up.ia, up.ib, uUp, false), qAtm = quote(m, cfg, spot, now0, big, atm.ia, atm.ib, uAtm, false);
+  const cUp = chanceOfProfit(m, spot, now0, up, uUp, false, qUp.premium), cAtm = chanceOfProfit(m, spot, now0, atm, uAtm, false, qAtm.premium);
+  check("a ramp above the price is less likely to profit than one at the price", cUp < cAtm, `far ${cUp.toFixed(3)} near ${cAtm.toFixed(3)}`);
+  check("chance of profit is a probability and a deep ramp pays more per dollar than a near one", cUp > 0 && cAtm < 1 && uUp > uAtm, `multiples ${Number(uUp) / Number(stake)} vs ${Number(uAtm) / Number(stake)}`);
+  const huge = admission(m, cfg, spot, now0, smallVault, atm, 4_000_000_000n, false);
+  check("a payout the vault cannot cover is refused for collateral or the payout cap", !huge.ok, huge.ok ? "accepted" : huge.reason);
+  const ok1 = admission(m, cfg, spot, now0, big, atm, uAtm, false);
+  check("the normal size is accepted", ok1.ok);
+  const ls = largestStake(m, cfg, spot, now0, smallVault, atm, false, 1_000_000_000n), lb = largestStake(m, cfg, spot, now0, big, atm, false, 1_000_000_000n);
+  check("a bigger vault takes a bigger stake", lb.stake >= ls.stake, `small vault ${Number(ls.stake) / 1e6}, big vault ${Number(lb.stake) / 1e6}`);
+  if (ls.stake > 0n) { const u = unitsForStake(m, cfg, spot, now0, smallVault, atm.ia, atm.ib, false, ls.stake); check("the largest stake is accepted by the program's rules", admission(m, cfg, spot, now0, smallVault, atm, u, false).ok); }
+  const lad = levelLadder(m, cfg, spot, now0, big, false, stake);
+  check("the ladder offers up to five levels", lad.length >= 3 && lad.length <= 5, `${lad.length} levels`);
+  check("every level is one the program accepts", lad.every((l) => admission(m, cfg, spot, now0, big, { kind: "range", ia: l.ia, ib: l.ib }, l.units, false).ok));
+  check("levels never promise more than 4x", lad.every((l) => l.multiple <= 4.0001), lad.map((l) => l.multiple.toFixed(2)).join(" "));
+  check("levels are ordered by price and the multiple rises with the level", lad.every((l, i) => i === 0 || (l.ia > lad[i - 1].ia && l.multiple >= lad[i - 1].multiple - 0.05)), lad.map((l) => `${l.ia}:${l.multiple.toFixed(2)}`).join(" "));
 }
 
 process.exit(summary() ? 0 : 1);

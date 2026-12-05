@@ -20,9 +20,8 @@ for (const p of mine) {
   const expected = m.state === 1 ? payoutOf({ kind: a.kind, ia: a.ia, ib: a.ib, short: a.short, units: toBig(a.units).toString(), shape: a.shape, gridLo: toBig(m.gridLo).toString(), gridHi: toBig(m.gridHi).toString() }, toBig(m.settlementPrice)) : toBig(a.premium);
   if (a.claimed) { await c.program.methods.closePosition().accountsPartial({ owner: kp.publicKey, position: p.publicKey }).rpc(); continue; }
   const b0 = await bal();
-  const sig = await c.program.methods.claim().accountsPartial({ user: kp.publicKey, market: a.market, vault: P.vault(a.market), userUsdc: ata, config: P.config, position: p.publicKey, owner: kp.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
+  const sig = await c.program.methods.claim().accountsPartial({ market: a.market, vault: P.vault(a.market), userUsdc: ata, config: P.config, position: p.publicKey, owner: kp.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
   const got = (await bal()) - b0; const same = got === expected; same ? ok++ : bad++;
   log(`market ${toBig(m.id)} ${a.kind ? "shape" : `range ${a.ia}-${a.ib}`} ${a.short ? "short" : "long"}: claimed ${Number(got) / 1e6} USDC, independent ${Number(expected) / 1e6} ${same ? "MATCH" : "MISMATCH"}`, explorer(sig));
-  await c.program.methods.closePosition().accountsPartial({ owner: kp.publicKey, position: p.publicKey }).rpc();
 }
 log(`${ok} payouts matched the independent arithmetic, ${bad} did not`);

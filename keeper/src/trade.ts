@@ -94,10 +94,9 @@ async function main() {
       log(`${p.name}: market ${st === 0 ? "open" : st === 1 ? "settled at " + Number(toBig(mk.account.settlementPrice)) / 1e12 : "void"}; ${!acct ? "closed" : acct.claimed ? "claimed" : "unclaimed"}`);
       if (cmd === "claim" && acct && !acct.claimed && st !== 0) {
         const before = await c.connection.getTokenAccountBalance(ata).then((b) => BigInt(b.value.amount));
-        const sig = await c.program.methods.claim().accountsPartial({ user: kp.publicKey, market: mk.publicKey, vault: P.vault(mk.publicKey), userUsdc: ata, config: P.config, position: pos, owner: kp.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
+        const sig = await c.program.methods.claim().accountsPartial({ market: mk.publicKey, vault: P.vault(mk.publicKey), userUsdc: ata, config: P.config, position: pos, owner: kp.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
         const after = await c.connection.getTokenAccountBalance(ata).then((b) => BigInt(b.value.amount));
         log(`  claimed ${Number(after - before) / 1e6} USDC against a premium of ${Number(p.premium) / 1e6}`, explorer(sig));
-        const s2 = await c.program.methods.closePosition().accountsPartial({ owner: kp.publicKey, position: pos }).rpc(); log("  position account closed, rent returned", explorer(s2));
       }
     }
   }

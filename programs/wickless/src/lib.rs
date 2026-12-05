@@ -315,6 +315,7 @@ pub mod wickless {
         Ok(())
     }
 
+    /// Pay a settled or voided position to its owner and close the position account in the same instruction. Needs no signature: the payout can only go to the owner.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         let pos = &mut ctx.accounts.position;
         require!(!pos.claimed, WickError::AlreadyClaimed);
@@ -953,14 +954,15 @@ pub struct Settle<'info> {
 
 #[derive(Accounts)]
 pub struct Claim<'info> {
-    #[account(mut)] pub user: Signer<'info>,
+    // No signer: anyone may submit the claim (the owner, a keeper, a friend). The payout can only go to a USDC account the position's owner controls.
     #[account(mut)] pub market: AccountLoader<'info, Market>,
     #[account(mut, seeds = [b"vault", market.key().as_ref()], bump)] pub vault: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::authority = user, token::mint = config.usdc_mint)] pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::authority = owner, token::mint = config.usdc_mint)] pub user_usdc: Box<Account<'info, TokenAccount>>,
     #[account(seeds = [b"config"], bump = config.bump)] pub config: Box<Account<'info, Config>>,
-    #[account(mut, has_one = market, has_one = owner @ WickError::Unauthorized)] pub position: Box<Account<'info, Position>>,
-    /// CHECK: must equal the position owner and the signer
-    #[account(address = user.key())] pub owner: UncheckedAccount<'info>,
+    /// The position account is closed in the same instruction and its rent goes to the owner.
+    #[account(mut, close = owner, has_one = market, has_one = owner @ WickError::Unauthorized)] pub position: Box<Account<'info, Position>>,
+    /// CHECK: equals the position's owner (checked on `position`); receives the position account's rent
+    #[account(mut)] pub owner: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
 }
 

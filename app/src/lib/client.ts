@@ -94,8 +94,8 @@ export async function exitPosition(connection: Connection, wallet: WalletLike, m
   return tradeWithPrices(connection, wallet, m, (priceA, priceB) => p.methods.exitPosition().accountsPartial({ user, config: addr.config(), market, kernel: new PublicKey(m.kernel), vault: addr.vault(market), userUsdc: usdcAta(user), position: new PublicKey(row.key), priceA, priceB, tokenProgram: TOKEN_PROGRAM_ID }).instruction(), windowSecs);
 }
 export async function claimAndClose(connection: Connection, wallet: WalletLike, row: PositionRow) {
-  const p = program(connection, wallet); const user = wallet.publicKey; const market = new PublicKey(row.market); const position = new PublicKey(row.key);
-  const claim = await p.methods.claim().accountsPartial({ user, market, vault: addr.vault(market), userUsdc: usdcAta(user), config: addr.config(), position, owner: user, tokenProgram: TOKEN_PROGRAM_ID }).instruction();
-  const close = await p.methods.closePosition().accountsPartial({ owner: user, position }).instruction();
-  return send(connection, wallet, [claim, close]);
+  // The program pays the owner and closes the position in one instruction; anyone may send it. Kept under its old name for callers.
+  const p = program(connection, wallet); const owner = wallet.publicKey; const market = new PublicKey(row.market); const position = new PublicKey(row.key);
+  const claim = await p.methods.claim().accountsPartial({ market, vault: addr.vault(market), userUsdc: usdcAta(owner), config: addr.config(), position, owner, tokenProgram: TOKEN_PROGRAM_ID }).instruction();
+  return send(connection, wallet, [claim]);
 }

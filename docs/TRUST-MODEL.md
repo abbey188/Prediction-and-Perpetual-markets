@@ -4,6 +4,7 @@ Everything here is read from the program's code (`programs/wickless/src/lib.rs`)
 
 ## What nobody can do
 - **Change the price a position settles at.** `settle` is open to anyone. The settlement price is the median of the samples in the settlement window, and each sample must be the *first* Pyth update published at or after its slot time, posted through a verified Pyth receiver account. Nobody gets to choose between two candidate prices.
+- **Redirect a payout.** `claim` needs no signature, so anyone (the keeper, a friend, you) can submit it, but the payout can only go to a USDC account controlled by the position's owner, and the position account is closed to the owner in the same instruction. The keeper claims every settled or voided position this way, so results arrive without a button.
 - **Block you from getting paid.** Pausing stops new markets and new positions only. Claiming, settling, voiding and sweeping do not check the pause.
 - **Make you pay more than your limit.** Every position carries a cost limit; the transaction fails rather than cost more. Changes to fees apply to new positions only.
 - **Owe more than the vault holds.** A position is admitted only if the vault, with its premium, covers the worst case across all prices. `check_solvency` is open to anyone and fails if the vault is short.
@@ -25,7 +26,7 @@ Everything here is read from the program's code (`programs/wickless/src/lib.rs`)
 | Upload and finalise tables, run the calibrator (admin) | Creates pricing tables | A rebuilt table is validated by the program and only new markets can use it |
 
 ## What users should know
-- **Claim within 7 days of expiry.** After that the admin may sweep the vault, including unclaimed payouts.
+- **Claims are paid for you.** The keeper claims every settled or voided position to the owner's USDC account. Anyone can also submit the claim. The claim window is still 7 days from expiry; after that the admin may sweep the vault, including unclaimed payouts.
 - **Void markets refund premiums in full** (including the fee).
 - **A position can lose its whole stake.** There is no liquidation and no funding rate.
 - **The keeper's only discretion** is the volatility it proposes for a new market (inside the bounds) and when it opens markets. If it stops, anyone can record samples, settle or void with the same Pyth data.

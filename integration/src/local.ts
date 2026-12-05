@@ -346,7 +346,7 @@ async function main() {
   await program.methods.setPaused(false).accountsPartial({ admin: admin.publicKey, config }).signers([admin]).rpc();
   expectEq("rejections moved no funds", await bal(v1), vaultBeforeRejections);
   if (process.env.STOP_AFTER === "5") process.exit(summary() ? 0 : 1);
-  expectEq("claim before settlement", await errName(asUser(alice).methods.claim().accountsPartial({ user: alice.publicKey, market: m1pk, vault: v1, userUsdc: ata(alice), position: posPda(m1pk, alice, 1), owner: alice.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([alice]).rpc()), "NotSettled");
+  expectEq("claim before settlement", await errName(asUser(alice).methods.claim().accountsPartial({ market: m1pk, vault: v1, userUsdc: ata(alice), position: posPda(m1pk, alice, 1), owner: alice.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([alice]).rpc()), "NotSettled");
   const settle = (pk: PublicKey) => program.methods.settle().accountsPartial({ caller: admin.publicKey, market: pk }).signers([admin]).rpc();
   expectEq("settle before expiry", await errName(settle(m1pk)), "NotExpired");
 
@@ -438,23 +438,24 @@ async function main() {
   const m5: any = await (program.account as any).market.fetch(marketPda(5)); expectEq("a market opened on the rebuilt table points at it", m5.kernel.toBase58(), K2.publicKey.toBase58());
 
   sh("8. claims, conservation of funds, sweep");
-  const claim = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, as = k) => asUser(as).methods.claim().accountsPartial({ user: as.publicKey, market: pk, vault: v, userUsdc: ata(as), position: posPda(pk, k, n), owner: as.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([as]).rpc();
-  const a0 = await bal(ata(alice)); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
+  // anyone may submit a claim (`as` pays the fee); the payout goes to the position owner `k`, to `to` only when a test tries to redirect it
+  const claim = (pk: PublicKey, v: PublicKey, k: Keypair, n: number, as = k, to = k) => asUser(as).methods.claim().accountsPartial({ market: pk, vault: v, userUsdc: ata(to), position: posPda(pk, k, n), owner: k.publicKey, tokenProgram: TOKEN_PROGRAM_ID }).signers([as]).rpc();
+  const a0 = await bal(ata(alice)); const solA = await conn.getBalance(alice.publicKey); await cuOf(conn, "claim", await claim(m1pk, v1, alice, 1));
   expectEq("alice's claim equals the independent payout", (await bal(ata(alice))) - a0, payout(lo, hi, 24, 40, U, false, x));
-  expectEq("double claim is refused", await errName(claim(m1pk, v1, alice, 1)), "AlreadyClaimed");
+  expectEq("a second claim is refused: the position account is closed by the first", await errName(claim(m1pk, v1, alice, 1)), "AccountNotInitialized");
   const closePos = (k: Keypair, pk: PublicKey, n: number) => asUser(k).methods.closePosition().accountsPartial({ owner: k.publicKey, position: posPda(pk, k, n), market: pk }).signers([k]).rpc();
-  const sol0 = await conn.getBalance(alice.publicKey); await closePos(alice, m1pk, 1);
-  check("closing a claimed position returns its rent to the owner", (await conn.getBalance(alice.publicKey)) > sol0 - 10_000 + 1_000_000);
-  check("the closed position account no longer exists", (await conn.getAccountInfo(posPda(m1pk, alice, 1))) === null);
+  check("claiming returns the position account's rent to the owner", (await conn.getBalance(alice.publicKey)) > solA - 10_000 + 1_000_000);
+  check("the claimed position account no longer exists", (await conn.getAccountInfo(posPda(m1pk, alice, 1))) === null);
   check("an unclaimed position cannot be closed", (await errName(closePos(alice, m1pk, 2))) !== null);
-  check("bob cannot claim alice's other position", (await errName(claim(m1pk, v1, alice, 2, bob))) !== null);
+  check("a claim cannot send alice's payout to bob's account", (await errName(claim(m1pk, v1, alice, 2, bob, bob))) !== null);
   const b0 = await bal(ata(bob)); await claim(m1pk, v1, bob, 1);
   expectEq("bob's claim equals the independent payout", (await bal(ata(bob))) - b0, payout(lo, hi, 24, 40, U, true, x));
-  const a1 = await bal(ata(alice)); await claim(m1pk, v1, alice, 2);
-  expectEq("alice's second claim equals the independent payout", (await bal(ata(alice))) - a1, payout(lo, hi, 20, 44, 50_000_000n, false, x));
+  const a1 = await bal(ata(alice)); const bobBefore = await bal(ata(bob)); await claim(m1pk, v1, alice, 2, bob);
+  expectEq("alice's second claim, submitted by bob, pays alice the independent payout", (await bal(ata(alice))) - a1, payout(lo, hi, 20, 44, 50_000_000n, false, x));
+  expectEq("and bob, who only paid the fee, receives nothing", (await bal(ata(bob))) - bobBefore, 0n);
   const a2 = await bal(ata(alice)); await claim(m1pk, v1, alice, 3);
   expectEq("a position that pays zero claims zero and is marked claimed", (await bal(ata(alice))) - a2, 0n);
-  expectEq("claiming the zero position again is refused", await errName(claim(m1pk, v1, alice, 3)), "AlreadyClaimed");
+  expectEq("claiming the zero position again is refused", await errName(claim(m1pk, v1, alice, 3)), "AccountNotInitialized");
   const a3x = await bal(ata(alice)); await claim(m1pk, v1, alice, 4);
   expectEq("a range entirely below the price pays in full", (await bal(ata(alice))) - a3x, 30_000_000n);
   const b2 = await bal(ata(bob)); await claim(m1pk, v1, bob, 2);
