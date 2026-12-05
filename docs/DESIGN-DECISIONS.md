@@ -29,6 +29,14 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 ## Back-end finding (needs a decision)
 - `claim` currently requires the owner's signature, so settlement cannot pay out on its own, and unclaimed money is swept after the claim deadline. To credit wallets automatically the program needs a permissionless claim that always pays the owner's own USDC account (and closes the position account to the owner), plus a keeper step that claims every position after settlement. Small change, but it needs a program upgrade, regression and fuzz, and an audit rerun before the 8 Dec freeze.
 
+## Positioning (5 Dec)
+- Scalar market: a prediction market with a continuous answer, and a perp with a built-in floor, a cap and no liquidation.
+- Default speaks to prediction-market users (Polymarket, Kalshi, World): one question, a price line with dates, a few levels, an amount, what you could win.
+- Predictor is the prediction-market power user: choose the level yourself, line or candles, chance of profit, the market's view beside yours.
+- Pro is the perp trader: chart-centred, floor and cap as the liquidation and take-profit lines, handles, cost breakdown, Close position, a positions table.
+- Prediction-market pages are a question, a price graph, outcomes and a buy panel (plus book and rules); perp pro screens are chart, book, order panel with leverage and a positions table below. We take the first for Default and Predictor and the second for Pro, without an order book (the pool is the counterparty).
+- Chart study (canvas, top): A line and ladder (Default), B candles and ladder (Predictor), C floor and cap band (Pro), D line and payout curve. All show dates under the price line.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
