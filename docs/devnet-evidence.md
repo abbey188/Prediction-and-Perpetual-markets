@@ -223,3 +223,16 @@ Program upgraded to the build with the pool backstop for exits and the treasury 
 **Fee share, live.** Positions opened and sold back on the 3 day SOL market (the short range paid 25 in and 24.148551 out; the V shape 20 in and 19.1314 out, both equal to the engine to the micro-USDC) put 0.302104 USDC into the treasury; the audit checks it holds exactly what it collected minus what was withdrawn (0.302104 = 0.302104). On a 3 day market the round trip costs 3 to 4% of the premium, against 14 to 30% on the 30 minute test epoch.
 
 Local regression: 360 checks, 0 failed (new: the engine predicts the shortfall, the pool tops up by exactly that amount, refusal when the pool does not fund the market or is paused, treasury creation, share bounds, exact fee split on open and exit, withdrawal and accounting). Fuzz seeds 1 to 3 clean.
+
+## First live 3-day markets settled (5 Dec 2026, 18:41 UTC)
+
+Markets 19 (SOL) and 20 (BTC), opened as 3-day markets, expired at 18:41:49 and 18:41:50 UTC and were settled by the hot keeper's scheduled tick.
+
+| Market | Asset | Samples recorded | Settlement price | Owed to positions | Settle transaction |
+| --- | --- | --- | --- | --- | --- |
+| 19 | SOL | 5 (minimum 3) | 56.11717498 | 0 | [settle](https://explorer.solana.com/tx/3QEL5iFPR34nNJw5wtdorzV6WX59PhCneF7kSZjeEByv98ZCGT15tU914Q4MgwC21M7v8HuHskFueqBE59UjXXtR?cluster=devnet) |
+| 20 | BTC | 5 (minimum 3) | 43,505.05218034 | 0 | [settle](https://explorer.solana.com/tx/4UjJyibfhrhJ4FDf9Do2C4EpwDTBo1k35rG5ifdE4yTANMLQUWsUkPDPB9tzuXkBA2D2fDuwAXkBucF9bzhZwNQk?cluster=devnet) |
+
+Settlement prices are read from the market accounts (price scaled 1e12). The keeper's sample transactions are in the run logs of the public keeper repository (runs at 18:35, 18:40 and 18:45 UTC). Both pool fundings were closed out in the same tick (deployed pool capital fell from 80 to 40 USDC).
+
+Audit run at 18:48 UTC with no key: 59 passed, 1 failed. The failure is the check that Hermes serves the registry feed ids, which returned 401 because this machine had no Hermes key; it is not a protocol result. Median and first-update proof recomputed for 56 settled markets, all passing.
