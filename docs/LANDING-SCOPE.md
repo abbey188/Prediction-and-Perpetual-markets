@@ -59,3 +59,13 @@ Avoid: bet, odds, leverage as a promise of multiples, "money back", "risk-free",
 - Hero chart reuses the app's chart component with real data from `/api/history` and `/api/live`; if a market is not open it shows the last close with no ladder.
 - One orchestrated motion: the ladder fills on first view. Everything else is still. Reduced motion shows it filled.
 - Type: one family (Schibsted Grotesk) at the app's scale, larger for the hero line; no all-caps labels, no numbered sections.
+
+## Revision 2 (5 Dec, after review)
+
+- Headline: "Get paid by where the price ends." The line under it says what a scalar market is against a yes or no market. "Trade where the price lands, not only whether it does" is dropped.
+- Hero is an autoplay loop, not buttons: the same price path ends at a different price under each of four payoffs (perpetual, yes or no, scalar higher, scalar near), the ladder morphs, and a result card shows what it pays. The tabs jump between them. Reduced motion shows one still frame.
+- "Four curves": each tile is a mini version of the trading chart with a handle moving over the ladder.
+- Comparison: three cards with the payoff drawn in the same ladder style, scalar highlighted, replacing the table.
+- Steps: three animated panels (a handle sliding on a level, an amount cycling through $25 to $500 with the cost lines, a sign and confirm sequence). The Default view is no longer shown.
+- Markets: "Three clocks for every asset", a matrix of assets by 4h, 24h and 3d.
+- The pixel-bar field from the logo runs behind the hero, between sections and across the close. More inspiration to come from the owner.
