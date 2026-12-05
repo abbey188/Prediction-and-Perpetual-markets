@@ -62,6 +62,14 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - No filled pills for detail: the chance and the break-even move are plain text beside the handle and bracket. The vertical slider rail is removed (it duplicated the handle). The expiry is chosen by dragging the handle sideways, tapping a date under the chart, or the arrows in the side panel.
 - One interactive board holds all three views: Default (level list, one handle), Predictor (two handles, chance text, market's view), Pro (band, bracket, close value, breakdown).
 
+## Playable app prototype (round 11, 5 Dec)
+- One board plays the whole flow: Markets, market view (Default, Predictor, Pro on the right of the panel), Open position with review, signing and done states, Positions, position view with live worth, Close position, and the wallet balance changing.
+- Removed the green and red strip beside the ladder. Only the handle's outline colour carries risk. Hatching stays grey (not offered). The price dot is neutral, the dashed price line and the dot are thicker, and the expiry columns are thicker.
+- Tapping anywhere on the chart places the handle; a tap in a hatched area snaps to the nearest level the pool allows and says so. The three expiry columns are wide tap zones.
+- Hovering or dragging shows crosshair guides with the price on the right axis and the date and time on the bottom axis. The "If SOL ends at" rows are back under the chart and light up the guide on hover.
+- Cap and floor are labelled on the band in Pro ("cap 148.27 pays most", "floor 138.33 pays 0").
+- Skeleton loading state on first load and on opening a market. Positions you hold show inside the market view and inside the Markets row.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
