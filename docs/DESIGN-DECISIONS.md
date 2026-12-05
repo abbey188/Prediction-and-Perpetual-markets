@@ -17,6 +17,18 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - Pro: candles by default (line available), three handles including the tail level, full cost breakdown, sell-back value, crosshair with price and time.
 - Payout bars are coloured by payout size along the logo's blue ramp (light at the top, dark at the bottom); bars below the stake are dimmed. Candles are real open-to-close bodies of 24 equal buckets of the look-back; green up, rose down; no wicks because settlement takes the median of five Pyth prices, so a wick never settles anything.
 
+## Round 8 decisions
+- Markets and Positions sit centred in the header. Default / Predictor / Pro appear only inside a market (and are absent from the Positions list and the position view).
+- Default copies Bebop's pattern: "If the price ends [higher] than" with a tappable word, five levels each with a risk bar and a win-up-to number, amount, open. No handles, line chart only, two plain outcome lines (in the money / out of the money).
+- Predictor: line or candles, two handles, chance and odds. Pro: candles, three handles, look-back (epoch, 7d, 30d), cost breakdown.
+- No grid lines on charts. The live read-out is "if it ended now: X" on the price head, tied to the payout bar at the current price.
+- The date does not show next to the countdown; only time left.
+- Positions: "Close position" (not "sell back"), no claim step in the UI. Tapping a position opens the market view with the position drawn and its live worth.
+- What dragging a handle means: it moves where the payout is paid. Putting weight where the model sees less probability makes a unit of payout cheaper, so the same amount buys a bigger maximum win, with a lower chance and a higher risk bar. The most you can lose is always the amount paid.
+
+## Back-end finding (needs a decision)
+- `claim` currently requires the owner's signature, so settlement cannot pay out on its own, and unclaimed money is swept after the claim deadline. To credit wallets automatically the program needs a permissionless claim that always pays the owner's own USDC account (and closes the position account to the owner), plus a keeper step that claims every position after settlement. Small change, but it needs a program upgrade, regression and fuzz, and an audit rerun before the 8 Dec freeze.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
