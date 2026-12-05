@@ -47,6 +47,16 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - The ladder is the program's own 65 payoff points drawn as bars; the curve is the same numbers joined up. Keep bars as the main view.
 - Order of work: align the market view, then Positions, then app flow, then the landing page.
 
+## Handle round 2 (proposed, 5 Dec)
+- No words for risk anywhere. Risk is colour only (green to amber to red) on the handle outline, the floor line, the rail and the risk bars.
+- Handle: a small white square with a risk-coloured outline and short cross ticks on its four sides. The cap handle is the same but smaller and blue.
+- Sliders: a thin rail beside the price axis (the line bows around the handle, tactile-slider style) and a rail along the time axis with notches at the open expiries, the thumb snapping between them.
+- Break-even bracket (as in Bebop's +14%): the move from today's price to the price where the payout equals what you paid (engine `perpSummary.breakEven`). Chance chip next to the handle shows the model's chance of profit.
+- Hatching marks what cannot be entered (levels the pool will not offer) and, in Pro, the zero-pay zone. The handle cannot enter hatched areas.
+- Band meaning: floor pays zero, cap pays the most, in proportion between. Band below the price: very likely to profit, win about 1x. Around the price: roughly even odds, about 2x to 3x. Above the price: rare, up to the 4x ceiling. Beyond that the pool will not sell it.
+- Default follows Bebop's pattern: chart quiet (price line, ladder, small handle), level list in the side panel with risk bars and multiples, header with direction and expiry arrows. Level, multiple and risk are not drawn on the chart in Default.
+- Shorter markets: epochs are fitted per horizon (own table and volatility), so a new horizon needs a fitted table and a keeper schedule. A 30 minute test epoch exists today.
+
 ## Screens and naming
 - Navigation is Markets and Positions (not Portfolio). Open positions also show inside Markets.
 - Markets and Positions lists do not need moving prices. Show held positions, and how money has gone up or down, in a calm way.
