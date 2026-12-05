@@ -112,3 +112,11 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 
 The design runtime wraps `{{ }}` text in a `<span>`, which SVG `<text>` cannot display. Every bound label (price axis, dates, handle labels) was invisible in the real viewer while showing in my headless harness. Labels now use HTML inside `foreignObject` (`fo()` in the generator). Check boards in the real viewer (emulator), not only the harness. The old canvas has the same problem.
 Grey bars are labelled "model", not "market": there is no order book. See `docs/DEMO-AND-PRODUCT-STORY.md`.
+
+## Polish pass (5 Dec): space, dates, header, less clutter
+
+- Header: balance pill with a + that opens the free top-up (no standing "Get test USDC" link); wallet button with connected dot. Markets and Positions are a sub-nav row below the header.
+- Chart: 4h / 24h / 3d are chips along the top of the chart (they are the three markets, each settling at a fixed time). The bottom axis is dates only: hours on 1D, days on 5D and 1M, months on 3M and 1Y; "Today" in blue; the selected settle date as an outlined pill. Right axis has a blue flag for the current price and a risk-coloured flag for the chosen level.
+- History line no longer shifts as a whole when the live price ticks: only the last few points follow it.
+- Removed from Default and Predictor: "if it ended now", break-even bracket, "you/model" labels, chance label on the chart, the payout table, the hint line, date arrows. Pro keeps break-even, floor/cap labels, the payout table and the cost breakdown.
+- Labels are about 25% larger; chart is taller; panel is narrower so the chart gets more of the screen.
