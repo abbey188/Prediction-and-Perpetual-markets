@@ -100,3 +100,10 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 
 ## Tooling
 - Skills linked in .claude/skills (emil-design-eng, apple-design, frontend-design, better-motion); the files live in the git-ignored .agents/skills and need `npx skills add` in a fresh container.
+
+## Chart gestures and element key (5 Dec)
+
+- Zoom/pan buttons removed. Wheel or pinch zooms around the pointer; press and drag on the price line moves back through time; double-click resets. Range buttons (1D 5D 1M 3M 1Y) stay as jumps.
+- Horizontal grid lines are straight, with real token prices on the right axis (nice-number steps, decimals by step size; pairs use ratio decimals).
+- "What is what" board added to the final canvas: every element in plain words. The dark left-down-right line is the break-even mark.
+- Build note: real history needs routes for ranges up to 1Y (current route serves up to 192 h).
