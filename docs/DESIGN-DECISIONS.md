@@ -107,3 +107,8 @@ Status: round 4 of the canvas is the base (light fog ground, navy ink, cobalt cu
 - Horizontal grid lines are straight, with real token prices on the right axis (nice-number steps, decimals by step size; pairs use ratio decimals).
 - "What is what" board added to the final canvas: every element in plain words. The dark left-down-right line is the break-even mark.
 - Build note: real history needs routes for ranges up to 1Y (current route serves up to 192 h).
+
+## Real-viewer finding: SVG text (5 Dec)
+
+The design runtime wraps `{{ }}` text in a `<span>`, which SVG `<text>` cannot display. Every bound label (price axis, dates, handle labels) was invisible in the real viewer while showing in my headless harness. Labels now use HTML inside `foreignObject` (`fo()` in the generator). Check boards in the real viewer (emulator), not only the harness. The old canvas has the same problem.
+Grey bars are labelled "model", not "market": there is no order book. See `docs/DEMO-AND-PRODUCT-STORY.md`.
