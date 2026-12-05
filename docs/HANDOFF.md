@@ -79,3 +79,8 @@ Nothing here is lost: design decisions are in `docs/DESIGN-DECISIONS.md`, built 
 ### Docs and landing (decided direction, 5 Dec)
 - Docs: a docs framework inside the same Next.js app (for example Fumadocs or Nextra), reading our existing markdown, so one Vercel deploy, one domain and the same fonts and colours as the app. Content order: start here, how it works, trade, what you can lose, settlement, for developers, security and trust, evidence. Hosted vendors (Mintlify, GitBook) are quicker but sit outside the platform and cost money for a custom path.
 - Landing page after the app is built. The final design canvas is https://claude.ai/artifact/XtpVNofP7o3WgkDz3CyPgH.
+
+## Plans (5 Dec evening)
+- Front-end flow, backend notes and the backend plan: `docs/FRONTEND-FLOW-AND-BACKEND-PLAN.md`.
+- Landing page scope: `docs/LANDING-SCOPE.md`.
+- Program changes the design needs: `docs/PROGRAM-CHANGES-FROM-DESIGN.md`. UI against the program: `docs/UI-AUDIT.md`.
