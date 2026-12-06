@@ -13,7 +13,7 @@ import { countdown, money, shortKey } from "@/lib/format";
 function ThemeToggle() {
   const [light, setLight] = useState(false);
   useEffect(() => { setLight(document.documentElement.dataset.theme === "light"); }, []);
-  const flip = () => { const next = light ? "dark" : "light"; document.documentElement.dataset.theme = next; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "light" ? "#E8EDF2" : "#0C121D"); try { localStorage.setItem("wl-theme", next); } catch {} setLight(!light); };
+  const flip = () => { const next = light ? "dark" : "light"; const root = document.documentElement; root.classList.add("no-transition"); root.dataset.theme = next; void root.offsetHeight; requestAnimationFrame(() => root.classList.remove("no-transition")); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "light" ? "#E8EDF2" : "#0C121D"); try { localStorage.setItem("wl-theme", next); } catch {} setLight(!light); };
   return (
     <button onClick={flip} aria-label={light ? "Switch to dark theme" : "Switch to light theme"} className="press w-[38px] h-[38px] rounded-xl bg-paper text-ink flex items-center justify-center">
       {light
@@ -82,7 +82,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2"><Balance /><WalletPill /><ThemeToggle /></div>
       </header>
       <Suspense fallback={<nav className="h-12 border-b border-ink/10" />}><Nav /></Suspense>
-      <main id="main" className="flex-1 px-4 sm:px-8 pt-6 pb-16">{children}</main>
+      <main id="main" className="flex-1 px-10 pt-6 pb-16">{children}</main>
     </ToastProvider>
   );
 }

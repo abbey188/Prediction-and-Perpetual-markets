@@ -16,6 +16,7 @@ import { RangeKey, useHistory, useMarkets, useNow } from "@/lib/hooks";
 import { toMarketState, useKernel, useLive } from "@/lib/live";
 import { breakEven, handleOf, isShapeKey, nodeAt, nodeNum, num, secondNode, SHAPE_KEYS, SHAPE_LABEL, ShapeKey, specFor, WIDTH, widthFor } from "@/lib/trade";
 import { levelsFor, offeredNodes, spotOf, tradeView } from "@/lib/tradeView";
+import { heat, riskBars } from "@/lib/risk";
 
 type View = "default" | "predictor" | "pro";
 const VIEWS: { key: View; label: string }[] = [{ key: "default", label: "Default" }, { key: "predictor", label: "Predictor" }, { key: "pro", label: "Pro" }];
@@ -26,7 +27,6 @@ const ICONS: Record<ShapeKey, string> = {
   higher: icon((t) => 1 / (1 + Math.exp(-(t - 0.5) * 10))), lower: icon((t) => 1 - 1 / (1 + Math.exp(-(t - 0.5) * 10))),
   near: icon((t) => Math.exp(-0.5 * ((t - 0.5) / 0.14) ** 2)), far: icon((t) => 1 - Math.exp(-0.5 * ((t - 0.5) / 0.17) ** 2)),
 };
-const riskCount = (mult: number) => Math.max(1, Math.min(5, Math.round(((mult - 1) / 3) * 4) + 1));
 const isView = (v: string | null): v is View => v === "default" || v === "predictor" || v === "pro";
 const isRange = (r: string | null): r is RangeKey => !!r && (RANGES as string[]).includes(r);
 
@@ -89,7 +89,7 @@ export default function TradeClient() {
   };
   const pickEpoch = (label: string) => { const q = new URLSearchParams(window.location.search); q.set("e", label); router.replace(`/trade/${symbol}?${q}`, { scroll: false }); };
 
-  if (!asset && markets.loading) return <div className="max-w-[1240px] mx-auto"><div className="skel h-[520px]" /></div>;
+  if (!asset && markets.loading) return <div className="max-w-[1760px] mx-auto"><div className="skel h-[620px]" /></div>;
   if (!asset) return <div className="max-w-[640px] mx-auto panel p-6"><div className="font-bold">No market for {symbol}</div><Link href="/" className="cta mt-4">Back to markets</Link></div>;
   const closed = !ep?.open; const up = (asset.change24h ?? 0) >= 0;
   const handle = view === "default" ? null : node;
@@ -104,9 +104,9 @@ export default function TradeClient() {
   const second = view !== "default" && node !== null ? secondNode(shape, node, wd) : null;
 
   return (
-    <div className="max-w-[1240px] mx-auto flex flex-col lg:flex-row gap-6 items-start">
+    <div className="w-full max-w-[1760px] mx-auto flex gap-8 items-start">
       <h1 className="sr-only">{asset.name} {epoch} market</h1>
-      <div className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5">
+      <div className="flex-1 min-w-0 flex flex-col gap-3">
         <div className="flex justify-between items-center gap-4 flex-wrap">
           <div className="flex gap-3.5 items-center flex-wrap">
             <Link href="/" className="link">‹ Markets</Link>
@@ -125,40 +125,39 @@ export default function TradeClient() {
         <TradeChart series={hist.series} spot={spot ?? 0} gridLo={m ? num(m.gridLo) : 0} gridHi={m ? num(m.gridHi) : 1} bars={bars} spec={shown?.spec ?? null} short={shown?.short ?? false} fmt={fmt} now={now} range={range}
           columns={columns} column={epoch} onColumn={pickEpoch} handle={handle} onHandle={view === "default" ? undefined : setNode} second={second} onSecond={view === "default" || node === null ? undefined : (k) => setWd(widthFor(shape, node, k))}
           handleLabels={shape === "near" || shape === "far" ? { first: "centre", second: "range" } : { first: "starts paying", second: "full pay" }} offered={offered} hoverNode={hoverNode} payAt={payAt}
-          breakEven={be ? { price: be.price, text: `Break-even ${fmt(be.price)} (${be.move >= 0 ? "+" : "−"}${Math.abs(be.move * 100).toFixed(1)}%)` } : null} candles={view === "pro" && candles} wicks={wicks} />
+          breakEven={be ? { price: be.price, text: `Break-even ${fmt(be.price)} (${be.move >= 0 ? "+" : "−"}${Math.abs(be.move * 100).toFixed(1)}%)` } : null} candles={view === "pro" && candles} wicks={wicks} risk={tv?.ok ? heat(tv.chance) : undefined} />
         <div className="seg self-start" role="group" aria-label="Chart range">{RANGES.map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>)}</div>
         {outs.length > 0 && <div className="pt-2">
           <div className="sub px-1 pb-1">If {asset.symbol} ends at</div>
           {outs.map((o) => <div key={o.k} onPointerEnter={() => setHoverNode(o.k)} onPointerLeave={() => setHoverNode(null)} className="grid items-center gap-4 py-2 px-1 border-t border-ink/10 text-sm hover:bg-ink/[0.03] transition-colors" style={{ gridTemplateColumns: view === "pro" ? "100px 1fr 60px 80px 80px" : view === "predictor" ? "100px 1fr 60px 80px" : "100px 1fr 80px" }}>
             <span className="font-bold">{fmt(o.price)}</span><div className="h-2 rounded bg-ink/10"><div className="h-2 rounded bg-blue transition-[width] duration-150" style={{ width: `${Math.round(o.bar * 100)}%` }} /></div>
-            {view !== "default" && <span className="text-right sub">{Math.round(o.near * 100)}% near</span>}
+            {view !== "default" && <span className="text-right sub">{Math.round(o.near * 100)}%</span>}
             <span className="font-bold text-right">{money(o.got)}</span>
             {view === "pro" && tv && <span className="text-right font-semibold" style={{ color: o.got >= tv.premium ? "var(--up)" : "var(--down)" }}>{o.got >= tv.premium ? "+" : "−"}{money(o.got >= tv.premium ? o.got - tv.premium : tv.premium - o.got).replace("−", "")}</span>}
           </div>)}
         </div>}
       </div>
 
-      <aside className="panel w-full lg:w-[312px] flex-none p-4 flex flex-col gap-3" aria-label="Open a position">
+      <aside className="panel w-[360px] flex-none p-5 flex flex-col gap-4 sticky top-6" aria-label="Open a position">
         {sheet === "none" && <>
           <div className="seg w-full" role="group" aria-label="View">{VIEWS.map((v) => <button key={v.key} className="flex-1" aria-pressed={view === v.key} onClick={() => setView(v.key)}>{v.label}</button>)}</div>
+          <div key={view} className="enter flex flex-col gap-4">
           {closed && <div className="text-sm rounded-xl bg-chip p-3"><b>No entry right now.</b> <span className="text-slate">{ep?.reason ?? "This market is not open for entry."}</span></div>}
           {view === "default" ? <>
             <div className="seg w-full" role="group" aria-label="Direction">{[false, true].map((s) => <button key={String(s)} className="flex-1" aria-pressed={short === s} onClick={() => { setShort(s); setLevelIdx(2); }}>{s ? "Lower" : "Higher"}</button>)}</div>
             <div className="font-bold text-sm">Starts paying when the price ends {short ? "below" : "above"}</div>
             <div className="flex flex-col gap-1.5">
               {levels.length === 0 && <div className="skel h-12" />}
-              {levels.map((l, i) => { const on = levels.indexOf(level!) === i; const full = nodeNum(m!, short ? l.ia : l.ib); return (
-                <button key={l.ia} onClick={() => setLevelIdx(i)} aria-pressed={on} className="level grid items-center gap-2 px-3 py-2.5 rounded-[10px] bg-chip border-2 text-left transition-colors" style={{ gridTemplateColumns: "1fr 64px 50px", borderColor: on ? "var(--ink)" : "transparent" }}>
+              {levels.map((l, i) => { const on = levels.indexOf(level!) === i; const col = heat(l.chance), n = riskBars(l.chance); return (
+                <button key={l.ia} onClick={() => setLevelIdx(i)} aria-pressed={on} className="level grid items-center gap-2 px-3.5 py-3 rounded-[10px] bg-chip border-2 text-left transition-colors" style={{ gridTemplateColumns: "1fr 64px 50px", borderColor: on ? "var(--ink)" : "transparent" }}>
                   <span className="font-bold text-sm">{fmt(num(l.node))}</span>
-                  <span className="flex gap-[3px] items-end" aria-hidden>{[0, 1, 2, 3, 4].map((b) => <i key={b} className="block w-2 rounded-[3px]" style={{ height: 18, background: b < riskCount(l.multiple) ? (b >= 3 ? "var(--hot)" : "var(--ink)") : "var(--sk1)" }} />)}</span>
-                  <span className="font-bold text-sm text-right" title={`full at ${fmt(full)}`}>{l.multiple.toFixed(1)}×</span>
+                  <span className="flex gap-[3px] items-end" aria-hidden>{[0, 1, 2, 3, 4].map((b) => <i key={b} className="block w-2 rounded-[3px]" style={{ height: 18, background: b < n ? col : "var(--sk1)" }} />)}</span>
+                  <span className="font-bold text-sm text-right">{l.multiple.toFixed(1)}×</span>
                 </button>); })}
-              {level && <div className="sub px-0.5 pt-0.5">Pays more the further it ends {short ? "below" : "above"} that, in full at {fmt(nodeNum(m!, short ? level.ia : level.ib))}.</div>}
             </div>
           </> : <>
             <div className="grid grid-cols-2 gap-2">{SHAPE_KEYS.map((k) => <button key={k} aria-pressed={shape === k} onClick={() => { setShape(k); setWd(WIDTH[k].def); }} className={`press flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-bold ${shape === k ? "bg-ink text-on" : "bg-chip text-ink"}`}>
               <svg width="26" height="28" viewBox="0 0 28 30" className="flex-none" aria-hidden><path d={ICONS[k]} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>{SHAPE_LABEL[k]}</button>)}</div>
-            <div className="sub">Drag the squares on the chart, or focus one and use the arrow keys. First square at {node !== null && m ? fmt(nodeNum(m, node)) : "…"}, second sets the width.</div>
           </>}
           <div>
             <label htmlFor="amount" className="sub block mb-1">Amount{settleText ? ` · settles ${settleText}` : ""}</label>
@@ -170,7 +169,7 @@ export default function TradeClient() {
 
           <div aria-live="polite">
             {tv?.ok ? <>
-              {view === "predictor" && <div className="flex gap-6"><div><div className="sub">Chance of profit</div><div className="big text-[30px]" style={{ color: tv.chance >= 0.5 ? "var(--up)" : "var(--down)" }}>{Math.round(tv.chance * 100)}%</div></div><div><div className="sub">Pays up to</div><div className="big text-[30px]">{tv.multiple.toFixed(1)}×</div></div></div>}
+              {view === "predictor" && <div className="flex gap-6"><div><div className="sub">Chance of profit</div><div className="big text-[30px]" style={{ color: heat(tv.chance) }}>{Math.round(tv.chance * 100)}%</div></div><div><div className="sub">Pays up to</div><div className="big text-[30px]">{tv.multiple.toFixed(1)}×</div></div></div>}
               {view === "default" && <div><div className="kv"><span>Most you can lose</span><b>{money(tv.premium)}</b></div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="sub pt-1">Fee of {money(tv.fee)} included in the cost.</div></div>}
               {view === "pro" && <div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="kv"><span>Chance of profit</span><b>{Math.round(tv.chance * 100)}%</b></div><div className="kv"><span>Fair price</span><b>{money(tv.fair)}</b></div><div className="kv"><span>Fee and price-lag charge</span><b>{money(tv.fee)} + {money(tv.lag)}</b></div><div className="kv"><span>If you closed right away</span><b>{tv.closeValue !== null ? money(tv.closeValue) : "not yet"}</b></div><div className="kv"><span>Most you can lose</span><b>{money(tv.premium)}</b></div></div>}
             </> : tv?.refusal ? <div className="rounded-xl bg-chip p-3 text-sm"><div className="font-bold">{tv.refusal.title}</div><div className="text-slate pt-0.5">{tv.refusal.message}</div>{tv.maxStake > 0n && <div className="pt-1">The largest this position takes now is {money(tv.maxStake)}.</div>}</div> : null}
@@ -179,16 +178,17 @@ export default function TradeClient() {
           {wallet.publicKey
             ? <button className="cta" disabled={closed || !stakeOk || !tv?.ok} onClick={() => setSheet("confirm")}>Open position</button>
             : <button className="cta" onClick={() => modal.setVisible(true)}>Connect wallet to open</button>}
+          </div>
         </>}
-        {sheet === "confirm" && tv?.ok && chosen && m && <div aria-live="polite" className="flex flex-col gap-3">
+        {sheet === "confirm" && tv?.ok && chosen && m && <div aria-live="polite" className="enter flex flex-col gap-3">
           <div className="font-extrabold text-xl tracking-tight">Open position</div>
           <div className="bg-chip rounded-xl px-3.5 py-3 font-semibold">{chosen.spec.kind === "range" ? `${chosen.short ? "Lower" : "Higher"} · starts paying ${chosen.short ? "below" : "above"} ${fmt(nodeNum(m, chosen.short ? chosen.spec.ib : chosen.spec.ia))}` : `${SHAPE_LABEL[shape]} ${fmt(nodeNum(m, handleOf(chosen.spec, false)))}`}</div>
           <div><div className="kv"><span>You pay (most you can lose)</span><b>{money(tv.premium)}</b></div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="kv"><span>Settles</span><b>{settleText}</b></div></div>
           {problem && <div className="text-sm rounded-xl bg-chip p-3" role="alert">{problem}</div>}
           <button className="cta" onClick={open}>Sign in your wallet</button><button className="cta ghost" onClick={() => { setSheet("none"); setProblem(null); }}>Go back</button>
         </div>}
-        {sheet === "signing" && <div aria-live="polite" className="flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Almost there</div><div className="text-sm flex flex-col gap-2"><div className="sub">Attaching a fresh price, then waiting for your wallet. After you approve it confirms on chain…</div></div></div>}
-        {sheet === "done" && <div aria-live="polite" className="flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Position open</div><div className="text-[15px] leading-snug">It is in your wallet. When it settles, the result is paid to your wallet automatically.</div>
+        {sheet === "signing" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Almost there</div><div className="text-sm flex flex-col gap-2"><div className="sub">Waiting for your wallet…</div></div></div>}
+        {sheet === "done" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Position open</div><div className="text-[15px] leading-snug">When it settles, the result is paid to your wallet.</div>
           {doneSig.current && <a className="link underline" href={explorer(doneSig.current)} target="_blank" rel="noreferrer">View transaction</a>}
           <Link href="/positions" className="cta">See your positions</Link><button className="cta ghost" onClick={() => setSheet("none")}>Open another</button></div>}
       </aside>

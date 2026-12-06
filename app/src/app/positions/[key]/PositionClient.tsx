@@ -39,7 +39,7 @@ export default function PositionClient() {
 
   if (gone) return <div className="max-w-[560px] mx-auto panel p-6"><div className="font-extrabold text-xl tracking-tight">{gone}</div><Link href="/positions" className="cta mt-4">Back to positions</Link></div>;
   if (!owner) return <div className="max-w-[560px] mx-auto panel p-6"><div className="font-bold">Connect the wallet that opened this position.</div></div>;
-  if (!r || !m || !val || !meta) return <div className="max-w-[1240px] mx-auto"><div className="skel h-[520px]" /></div>;
+  if (!r || !m || !val || !meta) return <div className="max-w-[1760px] mx-auto"><div className="skel h-[620px]" /></div>;
 
   const spec = specOf(r), paid = BigInt(r.premium), max = BigInt(r.units); const expiry = Number(m.expiryTs);
   // what it would pay if the price ended right now (open positions only)
@@ -58,9 +58,9 @@ export default function PositionClient() {
   const won = val.worth !== null && val.worth > paid;
 
   return (
-    <div className="max-w-[1240px] mx-auto flex flex-col lg:flex-row gap-6 items-start">
+    <div className="w-full max-w-[1760px] mx-auto flex gap-8 items-start">
       <h1 className="sr-only">{meta.symbol} {meta.epoch} position</h1>
-      <div className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5">
+      <div className="flex-1 min-w-0 flex flex-col gap-3">
         <div className="flex justify-between items-center gap-4 flex-wrap">
           <div className="flex gap-3.5 items-center flex-wrap"><Link href="/positions" className="link">‹ Positions</Link>
             <span className="inline-flex gap-2 items-center bg-paper rounded-xl px-3 py-2 font-bold"><TokenMark token={meta.token} size={26} />{meta.symbol} <span className="sub">{meta.epoch}</span></span>
@@ -75,31 +75,28 @@ export default function PositionClient() {
           <div className="font-extrabold text-xl tracking-tight">{val.phase === "void" ? "This market was voided" : won ? "Your position paid more than it cost" : "Your position paid less than it cost"}</div>
           <div><div className="big text-[56px]" style={{ color: won ? "var(--up)" : "var(--ink)" }}>{val.worth !== null ? money(val.worth) : "…"} <span className="sub font-semibold text-base">USDC</span></div>
             {val.change !== null && <div className="font-bold" style={{ color: won ? "var(--up)" : "var(--down)" }}>{pct(val.change)} on what you paid</div>}</div>
-          <p className="text-[15px] leading-snug max-w-[46ch]">{val.phase === "void" ? "The market could not settle, so the amount you paid comes back." : "It settled on the median of five Pyth prices. The result is paid to your wallet automatically; if it has not arrived yet you can send it now."}</p>
+          <p className="text-[15px] leading-snug max-w-[46ch]">{val.phase === "void" ? "Too few prices were published, so this market was voided and your amount is refunded." : "Paid to your wallet at settlement."}</p>
           <div className="max-w-[420px]"><div className="kv"><span>You paid</span><b>{money(paid)}</b></div>{entry && <div className="kv"><span>You entered at</span><b>{fmt(entry.price)}</b></div>}<div className="kv"><span>Settled at</span><b>{fmt(num(r.settlementPrice))}</b></div></div>
         </div>}
       </div>
-      <aside className="panel w-full lg:w-[312px] flex-none p-4 flex flex-col gap-3">
+      <aside className="panel w-[360px] flex-none p-5 flex flex-col gap-4 sticky top-6">
         {val.phase === "open" || val.phase === "settling" ? <>
-          <div><div className="sub">Worth now</div>{val.worth !== null ? <div className="big text-[40px]">{money(val.worth)}</div> : <div className="font-bold text-2xl tracking-tight">Not priced yet</div>}{val.worth === null && <div className="sub">It cannot be priced right now. Your position is safe; try again in a moment.</div>}
+          <div><div className="sub">Worth now</div>{val.worth !== null ? <div className="big text-[40px]">{money(val.worth)}</div> : <div className="font-bold text-2xl tracking-tight">Not priced yet</div>}{val.worth === null && <div className="sub">Try again in a moment.</div>}
             {val.change !== null && <div className="font-bold text-[15px]" style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</div>}</div>
           <div><div className="kv"><span>You paid</span><b>{money(paid)}</b></div>{entry && <div className="kv"><span>You entered at</span><b>{fmt(entry.price)}</b></div>}<div className="kv"><span>Most you can get</span><b>{money(max)} ({(Number(max) / Number(paid)).toFixed(1)}×)</b></div><div className="kv"><span>Most you can lose</span><b>{money(paid)}</b></div><div className="kv"><span>Settles</span><b>{dateTime(expiry)}</b></div></div>
-          <div className="sub">{describe(spec, r.short, m, fmt)}.</div>
           {val.phase === "open" && !confirmClose && <><button className="cta" disabled={busy || !val.canClose} onClick={() => setConfirmClose(true)}>Close position</button>
-            <div className="sub text-center">{val.canClose ? "When it settles the result goes to your wallet." : val.closeReason === "ExitOff" ? "Closing early is switched off." : "Closing early is not available right now."}</div></>}
+            {!val.canClose && <div className="sub text-center">{val.closeReason === "ExitOff" ? "Closing early is switched off." : "Closing early is not available right now."}</div>}</>}
           {val.phase === "open" && confirmClose && <div aria-live="polite" className="flex flex-col gap-3">
             <div className="font-extrabold text-xl tracking-tight">Close position</div>
-            <div className="bg-chip rounded-xl px-3.5 py-3 font-semibold">Sell it back now instead of waiting for it to settle.</div>
+            <div className="bg-chip rounded-xl px-3.5 py-3 font-semibold">{describe(spec, r.short, m, fmt)}</div>
             <div><div className="kv"><span>You get now</span><b>{val.worth !== null ? money(val.worth) : "—"}</b></div><div className="kv"><span>You paid</span><b>{money(paid)}</b></div><div className="kv"><span>Compared with what you paid</span><b style={{ color: (val.change ?? 0) >= 0 ? "var(--up)" : "var(--down)" }}>{val.change !== null ? pct(val.change) : "—"}</b></div></div>
-            <div className="sub">Includes the exit fee and the price-lag charge. The price is checked again when you sign.</div>
-            <button className="cta" disabled={busy} onClick={close}>{busy ? "Waiting for wallet…" : "Sign in your wallet"}</button><button className="cta ghost" disabled={busy} onClick={() => setConfirmClose(false)}>Go back</button></div>}
-          {val.phase === "settling" && <div className="sub">Waiting for the five settlement prices. This takes a few minutes.</div>}
+                        <button className="cta" disabled={busy} onClick={close}>{busy ? "Waiting for wallet…" : "Sign in your wallet"}</button><button className="cta ghost" disabled={busy} onClick={() => setConfirmClose(false)}>Go back</button></div>}
+          {val.phase === "settling" && <div className="sub">Settling…</div>}
         </> : <>
           <div className="font-extrabold text-xl tracking-tight">{val.phase === "void" ? "Voided" : "Settled"}</div>
           <div className="kv"><span>Payout</span><b>{val.worth !== null ? money(val.worth) : "…"}</b></div>
           <button className="cta" disabled={busy} onClick={payNow}>{busy ? "Waiting for wallet…" : "Send payout to my wallet"}</button>
-          <div className="sub text-center">The keeper normally does this for you within minutes.</div>
-        </>}
+                  </>}
       </aside>
     </div>
   );

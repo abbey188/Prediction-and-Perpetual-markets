@@ -5,7 +5,8 @@ import type { RangeKey } from "@/lib/hooks";
 import { payShare } from "@/lib/trade";
 
 // Plot geometry in the SVG's own units: history on the left up to "now" (x 480), then one dashed column per settlement time; the chosen column carries the model (grey, right) and your payout (blue, left).
-const W = 1060, H = 535, TOP = 56, BOT = 480, NOWX = 480, AXIS = 985, COL0 = 620, COLGAP = 140, BLUE_MAX = 134, GREY_MAX = 50;
+// Design units are for a 1060 wide chart; the chart fills the width it is given and the height the screen allows, and x positions scale with the width.
+const TOP = 56;
 
 export interface Column { label: string; open: boolean; expiry: number | null }
 export interface ChartProps {
@@ -19,6 +20,7 @@ export interface ChartProps {
   /** per grid node: false where a position with its handle there would be refused (hatched) */ offered?: boolean[] | null;
   /** a grid node to mark from outside (the outcomes table hover) */ hoverNode?: number | null; payAt?: (node: number) => string | null;
   candles?: boolean; wicks?: boolean;
+  /** risk colour of the chosen position (see lib/risk): handle outline, floor line and axis flag */ risk?: string;
 }
 
 const hhmm = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -28,16 +30,17 @@ const nice = (x: number) => { const e = 10 ** Math.floor(Math.log10(x)), f = x /
 
 export default function TradeChart(p: ChartProps) {
   const ref = useRef<SVGSVGElement>(null); const drag = useRef<"first" | "second" | null>(null); const frame = useRef(0);
-  const [zx, setZx] = useState(1); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [sc, setSc] = useState(1);
+  const [zx, setZx] = useState(1); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [dim, setDim] = useState({ w: 1060, h: 535 });
+  const W = dim.w, H = dim.h, kx = W / 1060, BOT = H - 55, NOWX = 480 * kx, AXIS = 985 * kx, COL0 = 620 * kx, COLGAP = 140 * kx, BLUE_MAX = 134 * kx, GREY_MAX = 50 * kx; const sc = 1;
   const span = p.gridHi - p.gridLo || 1;
   const y = (price: number) => BOT - ((price - p.gridLo) / span) * (BOT - TOP);
   const yNode = (k: number) => BOT - (k / (GRID - 1)) * (BOT - TOP);
   const priceAtY = (vy: number) => p.gridLo + ((BOT - vy) / (BOT - TOP)) * span;
 
-  // text stays readable when the chart is narrower than the page: scale type up as the SVG shrinks
-  useEffect(() => { const el = ref.current; if (!el) return; const ro = new ResizeObserver(() => setSc(Math.max(1, Math.min(1.9, (W / Math.max(1, el.getBoundingClientRect().width)) * 0.75)))); ro.observe(el); return () => ro.disconnect(); }, []);
+  // fill the width we are given; the height follows the window so the chart and its range switch fit one screen
+  useEffect(() => { const el = ref.current?.parentElement; if (!el) return; const fit = () => setDim({ w: Math.max(700, Math.round(el.getBoundingClientRect().width)), h: Math.max(460, Math.min(780, Math.round(window.innerHeight - 340))) }); fit(); const ro = new ResizeObserver(fit); ro.observe(el); window.addEventListener("resize", fit); return () => { ro.disconnect(); window.removeEventListener("resize", fit); }; }, []);
   // the wheel zooms the time axis (needs a non-passive listener to stop the page scrolling)
-  useEffect(() => { const el = ref.current; if (!el) return; const on = (e: WheelEvent) => { const r = el.getBoundingClientRect(); if (((e.clientX - r.left) / r.width) * W > NOWX) return; e.preventDefault(); setZx((z) => Math.max(1, Math.min(12, e.deltaY < 0 ? z * 1.25 : z / 1.25))); }; el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, []);
+  useEffect(() => { const el = ref.current; if (!el) return; const on = (e: WheelEvent) => { const r = el.getBoundingClientRect(); if (e.clientX - r.left > NOWX) return; e.preventDefault(); setZx((z) => Math.max(1, Math.min(12, e.deltaY < 0 ? z * 1.25 : z / 1.25))); }; el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, [NOWX]);
   useEffect(() => setZx(1), [p.range]);
 
   const view = useMemo(() => {
@@ -62,7 +65,9 @@ export default function TradeChart(p: ChartProps) {
   const since = ent && view ? view.t.map((t, i) => ({ t, i })).filter((q) => q.t >= ent.time).map((q, j) => `${j ? "L" : "M"}${x(q.t).toFixed(1)},${y(view.p[q.i]).toFixed(1)}`).join(" ") : "";
   const ex = ent ? x(ent.time) : 0, ey = ent ? y(ent.price) : 0; const boxX = Math.max(4, Math.min(NOWX - 150, ex - 88)), boxY = ey > 90 ? ey - 58 : ey + 20;
   const hatch: { y: number; h: number }[] = []; if (p.offered) { let st: number | null = null; for (let k = 0; k <= GRID; k++) { const bad = k < GRID && !p.offered[k]; if (bad && st === null) st = k; if (!bad && st !== null) { hatch.push({ y: yNode(k - 1) - 3, h: yNode(st) - yNode(k - 1) + 6 }); st = null; } } }
-  const flagColor = p.short ? "var(--down)" : "var(--blue)";
+  // the handle's price flag steps aside when it would sit on the live price flag
+  const flagY = p.handle === null ? 0 : (() => { const h = yNode(p.handle), sp = hasNow ? y(p.spot) : -999; return Math.abs(h - sp) < 26 ? (h >= sp ? sp + 26 : sp - 26) : h; })();
+  const flagColor = p.risk ?? (p.short ? "var(--down)" : "var(--blue)");
 
   const toView = (e: { clientX: number; clientY: number }) => { const r = ref.current!.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * W, vy: ((e.clientY - r.top) / r.height) * H }; };
   const nodeAtY = (vy: number) => Math.max(0, Math.min(GRID - 1, Math.round(((BOT - vy) / (BOT - TOP)) * (GRID - 1))));
@@ -80,7 +85,7 @@ export default function TradeChart(p: ChartProps) {
   const histHover = hover && hover.x < NOWX ? t0 + (hover.x / NOWX) * (tN - t0) : null;
 
   return (
-    <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block select-none" style={{ touchAction: interactive ? "pan-x" : "auto" }} role="img" aria-label="Price history, the model's view of where it ends, and your payout"
+    <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="block select-none" width={W} height={H} style={{ touchAction: "none" }} role="img" aria-label="Price history, the model's view of where it ends, and your payout"
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => { setHover(null); }} onDoubleClick={() => setZx(1)}>
       <defs>
         <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="7" fill="var(--ink)" opacity=".22" /></pattern>
@@ -93,9 +98,9 @@ export default function TradeChart(p: ChartProps) {
       {/* cap and floor of a range position */}
       {range2 && (() => { const hi = Math.max(range2.ia, range2.ib), lo = Math.min(range2.ia, range2.ib); const pm = p.short ? lo : hi; return <g>
         <rect x={0} y={yNode(hi)} width={xs} height={yNode(lo) - yNode(hi)} fill="var(--blue)" opacity={0.07} />
-        <line x1={0} x2={xs} y1={yNode(hi)} y2={yNode(hi)} stroke="var(--blue)" strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" /><line x1={0} x2={xs} y1={yNode(lo)} y2={yNode(lo)} stroke="var(--amber)" strokeWidth={1.6} strokeDasharray="5 4" />
+        <line x1={0} x2={xs} y1={yNode(hi)} y2={yNode(hi)} stroke="var(--blue)" strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" /><line x1={0} x2={xs} y1={yNode(lo)} y2={yNode(lo)} stroke={flagColor} strokeWidth={1.6} strokeDasharray="5 4" />
         <text x={6} y={yNode(hi) - 6} fontSize={fs(11.5)} fontWeight={700} fill="var(--blue)">cap {p.fmt(priceAtY(yNode(hi)))} · {pm === hi ? "pays most" : "pays 0"}</text>
-        <text x={6} y={yNode(lo) + fs(14)} fontSize={fs(11.5)} fontWeight={700} fill="var(--amber)">floor {p.fmt(priceAtY(yNode(lo)))} · {pm === lo ? "pays most" : "pays 0"}</text></g>; })()}
+        <text x={6} y={yNode(lo) + fs(14)} fontSize={fs(11.5)} fontWeight={700} fill={flagColor}>floor {p.fmt(priceAtY(yNode(lo)))} · {pm === lo ? "pays most" : "pays 0"}</text></g>; })()}
       {/* history */}
       {!p.candles && line && <path d={line} fill="none" stroke="var(--blue)" strokeWidth={3} strokeLinejoin="round" clipPath="url(#plot)" />}
       {p.candles && bodies.map((b, i) => <g key={i} clipPath="url(#plot)">{p.wicks && <line x1={b.x + 6} x2={b.x + 6} y1={y(b.hi)} y2={y(b.lo)} stroke="var(--slate)" strokeDasharray="2 3" className="ghost" />}<rect x={b.x} y={b.top} width={12} height={b.h} rx={2} fill={b.up ? "var(--up)" : "var(--down)"} /></g>)}
@@ -117,7 +122,7 @@ export default function TradeChart(p: ChartProps) {
       {/* the outcomes table's row, or the pointer, as a crosshair */}
       {hovY !== null && <g pointerEvents="none"><line x1={0} x2={AXIS - 10} y1={hovY} y2={hovY} stroke="var(--ink)" strokeOpacity={0.4} />
         <text x={AXIS} y={hovY + 4} fontSize={fs(13)} fontWeight={800} fill="var(--ink)" stroke="var(--bg)" strokeWidth={3.5} paintOrder="stroke">{p.fmt(priceAtY(hovY))}{hovPay ? ` pays ${hovPay}` : ""}</text></g>}
-      {hover && histHover !== null && <g pointerEvents="none"><line x1={hover.x} x2={hover.x} y1={TOP} y2={BOT} stroke="var(--ink)" strokeOpacity={0.4} /><text x={hover.x} y={fs(519) > H - 4 ? H - 4 : 519} textAnchor="middle" fontSize={fs(12)} fontWeight={800} fill="var(--ink)" stroke="var(--bg)" strokeWidth={3.5} paintOrder="stroke">{p.range === "1D" ? hhmm(histHover) : dMon(histHover)}</text></g>}
+      {hover && histHover !== null && <g pointerEvents="none"><line x1={hover.x} x2={hover.x} y1={TOP} y2={BOT} stroke="var(--ink)" strokeOpacity={0.4} /><text x={hover.x} y={H - 16} textAnchor="middle" fontSize={fs(12)} fontWeight={800} fill="var(--ink)" stroke="var(--bg)" strokeWidth={3.5} paintOrder="stroke">{p.range === "1D" ? hhmm(histHover) : dMon(histHover)}</text></g>}
       {/* right price axis and the live tag */}
       {ticks.map((v) => <text key={`t${v}`} x={AXIS} y={y(v) + 4} fontSize={fs(11.5)} fill="var(--slate)" fontWeight={500}>{p.fmt(v)}</text>)}
       {hasNow && <g><rect x={AXIS - 7} y={y(p.spot) - 12 * sc} width={78 * sc} height={24 * sc} rx={5} fill="var(--blue)" /><text x={AXIS} y={y(p.spot) + 5 * sc} fontSize={fs(13)} fontWeight={700} fill="var(--on-blue)">{p.fmt(p.spot)}</text></g>}
@@ -128,7 +133,7 @@ export default function TradeChart(p: ChartProps) {
         <g role="slider" tabIndex={0} className="handle" aria-label={`${p.handleLabels?.first ?? "Level"}, ${p.fmt(priceAtY(yNode(p.handle)))}. Arrow keys move it.`} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={GRID - 1} aria-valuenow={p.handle} aria-valuetext={p.fmt(priceAtY(yNode(p.handle)))} onKeyDown={keys("first", p.handle)} onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture(e.pointerId); drag.current = "first"; }} style={{ cursor: "grab" }}>
           <g stroke={flagColor} strokeWidth={2.2} strokeLinecap="round"><line x1={xs - 15} x2={xs - 8} y1={yNode(p.handle)} y2={yNode(p.handle)} /><line x1={xs + 8} x2={xs + 15} y1={yNode(p.handle)} y2={yNode(p.handle)} /><line x1={xs} x2={xs} y1={yNode(p.handle) - 15} y2={yNode(p.handle) - 8} /><line x1={xs} x2={xs} y1={yNode(p.handle) + 8} y2={yNode(p.handle) + 15} /></g>
           <rect x={xs - 7} y={yNode(p.handle) - 7} width={14} height={14} rx={3.5} fill="var(--paper)" stroke={flagColor} strokeWidth={3} /></g>
-        <rect x={AXIS - 7} y={yNode(p.handle) - 12 * sc} width={78 * sc} height={24 * sc} rx={5} fill={flagColor} pointerEvents="none" /><text x={AXIS} y={yNode(p.handle) + 5 * sc} fontSize={fs(13)} fontWeight={700} fill="var(--on-blue)" pointerEvents="none">{p.fmt(priceAtY(yNode(p.handle)))}</text>
+        <rect x={AXIS - 7} y={flagY - 12} width={78} height={24} rx={5} fill={flagColor} pointerEvents="none" /><text x={AXIS} y={flagY + 5} fontSize={fs(13)} fontWeight={700} fill="var(--on-blue)" pointerEvents="none">{p.fmt(priceAtY(yNode(p.handle)))}</text>
         {p.second != null && p.onSecond && <g>
           <text x={xs + 22} y={yNode(p.second) + 4} fontSize={fs(11)} fontWeight={600} fill="var(--blue)" stroke="var(--bg)" strokeWidth={3.5} paintOrder="stroke">{p.handleLabels?.second}</text>
           <g role="slider" tabIndex={0} className="handle" aria-label={`${p.handleLabels?.second ?? "Width"}, ${p.fmt(priceAtY(yNode(p.second)))}. Arrow keys move it.`} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={GRID - 1} aria-valuenow={p.second} aria-valuetext={p.fmt(priceAtY(yNode(p.second)))} onKeyDown={keys("second", p.second)} onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture(e.pointerId); drag.current = "second"; }} style={{ cursor: "grab" }}>
@@ -136,16 +141,15 @@ export default function TradeChart(p: ChartProps) {
             <rect x={xs - 5} y={yNode(p.second) - 5} width={10} height={10} rx={2.5} fill="var(--paper)" stroke="var(--blue)" strokeWidth={2.4} /></g></g>}
       </g>}
       {/* time axis: history ticks, Today, and the settlement dates */}
-      {[0.13, 0.34, 0.55].map((f) => { const t = t0 + (tN - t0) * f; return <text key={f} x={f * NOWX} y={514} textAnchor="middle" fontSize={fs(13)} fill="var(--slate)">{p.range === "1D" ? hhmm(t) : dMon(t)}</text>; })}
-      <text x={NOWX - 50} y={514} textAnchor="middle" fontSize={fs(13)} fontWeight={700} fill="var(--blue)">Today</text>
+      {[0.13, 0.34, 0.55].map((f) => { const t = t0 + (tN - t0) * f; return <text key={f} x={f * NOWX} y={H - 21} textAnchor="middle" fontSize={fs(13)} fill="var(--slate)">{p.range === "1D" ? hhmm(t) : dMon(t)}</text>; })}
+      <text x={NOWX - 50} y={H - 21} textAnchor="middle" fontSize={fs(13)} fontWeight={700} fill="var(--blue)">Today</text>
       {p.columns.map((c, j) => c.expiry ? (j === sel
-        ? <g key={c.label}><rect x={XC[j] - 36 * sc} y={514 - 17 * sc} width={72 * sc} height={26 * sc} rx={9} fill="none" stroke="var(--ink)" strokeWidth={1.5} /><text x={XC[j]} y={514 + 1} textAnchor="middle" fontSize={fs(13)} fontWeight={700} fill="var(--ink)">{dMon(c.expiry)}</text></g>
-        : <text key={c.label} x={XC[j]} y={514} textAnchor="middle" fontSize={fs(13)} fill="var(--slate)">{dMon(c.expiry)}</text>) : null)}
+        ? <g key={c.label}><rect x={XC[j] - 36 * sc} y={H - 21 - 17 * sc} width={72 * sc} height={26 * sc} rx={9} fill="none" stroke="var(--ink)" strokeWidth={1.5} /><text x={XC[j]} y={H - 20} textAnchor="middle" fontSize={fs(13)} fontWeight={700} fill="var(--ink)">{dMon(c.expiry)}</text></g>
+        : <text key={c.label} x={XC[j]} y={H - 21} textAnchor="middle" fontSize={fs(13)} fill="var(--slate)">{dMon(c.expiry)}</text>) : null)}
       {/* epoch pills across the top: choose when it settles */}
       {p.columns.map((c, j) => <g key={`pill${c.label}`} role={p.onColumn && c.open ? "button" : undefined} tabIndex={p.onColumn && c.open ? 0 : -1} aria-pressed={j === sel} aria-label={`Settles in ${c.label}${c.open ? "" : ", closed"}`} style={{ cursor: p.onColumn && c.open ? "pointer" : "default", opacity: c.open ? 1 : 0.4 }}
         onPointerDown={(e) => e.stopPropagation()} onClick={() => c.open && p.onColumn?.(c.label)} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && c.open) { e.preventDefault(); p.onColumn?.(c.label); } }}>
         <rect x={XC[j] - 22 * sc} y={10} width={44 * sc} height={30 * sc} rx={15 * sc} fill={j === sel ? "var(--ink)" : "var(--paper)"} stroke={j === sel ? "var(--ink)" : "var(--track)"} strokeWidth={1.5} /><text x={XC[j]} y={10 + 20 * sc} textAnchor="middle" fontSize={fs(15)} fontWeight={700} fill={j === sel ? "var(--on)" : "var(--ink)"}>{c.label}</text></g>)}
-      <text x={xs - BLUE_MAX} y={TOP - 4} fontSize={fs(11.5)} fill="var(--blue)" fontWeight={700} pointerEvents="none">{p.spec ? "you" : ""}</text><text x={xs + 4} y={TOP - 4} fontSize={fs(11.5)} fill="var(--slate)" fontWeight={600} pointerEvents="none">model</text>
     </svg>
   );
 }

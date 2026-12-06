@@ -42,7 +42,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .handle:focus-visible { outline: none; }
 .handle:focus-visible rect { stroke-width: 5; }
 .cta { display: block; width: 100%; background: var(--ink); color: var(--on); text-align: center; border-radius: 12px; padding: 15px; font-weight: 700; font-size: 16px; transition: scale .15s ease-out, opacity .15s ease-out; }
-.cta:active { scale: .97; }
+.cta:active:not(:disabled) { scale: .96; }
 .cta:disabled { opacity: .35; cursor: not-allowed; }
 .cta.ghost { background: var(--chip); color: var(--ink); }
 .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 500; padding: 5px 0; color: var(--slate); }
@@ -66,8 +66,8 @@ a, button, input, [role="button"], [role="slider"] { touch-action: manipulation;
 .seg > button:hover:not([aria-pressed="true"]), .chip:hover:not([aria-pressed="true"]) { color: var(--ink); }
 .cta:hover:not(:disabled) { opacity: .88; }
 .level:hover { background: var(--sk2); }
-@media (pointer: coarse) { .chip, .seg > button { min-height: 44px; } .cta { min-height: 48px; } .level { min-height: 48px; } }
-@media (pointer: fine) { .chip, .seg > button { min-height: 36px; } }
+.chip, .seg > button { min-height: 36px; }
+.level:active { scale: .98; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 /* the wallet adapter's own button, in our colours */
@@ -77,3 +77,10 @@ a, button, input, [role="button"], [role="slider"] { touch-action: manipulation;
 .wallet-adapter-dropdown-list { background: var(--paper) !important; }
 .wallet-adapter-dropdown-list-item { color: var(--ink) !important; }
 :root[data-theme="light"] .dark-only, :root:not([data-theme="light"]) .light-only { display: none; }
+
+/* a panel's content arriving (a view change, a sheet): fade up a little, 250ms ease-out; skipped under reduced motion */
+@keyframes enter { from { opacity: 0; translate: 0 8px; filter: blur(4px); } to { opacity: 1; translate: 0 0; filter: blur(0); } }
+@media (prefers-reduced-motion: no-preference) { .enter { animation: enter .25s ease-out both; } }
+/* switching theme: no colour transitions at all for that one frame, so the page changes at once */
+.no-transition, .no-transition * { transition: none !important; }
+body { min-width: 1180px; }
