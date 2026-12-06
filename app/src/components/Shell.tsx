@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, Suspense, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { ToastProvider, useToast } from "./Toast";
@@ -35,7 +35,7 @@ function Balance() {
   };
   return (
     <div className="relative">
-      <div className="flex items-center gap-2 bg-paper rounded-xl h-[38px] pl-4 pr-1.5 text-sm font-semibold">
+      <div className="flex items-center gap-2 bg-paper rounded-xl h-[38px] pl-4 pr-1.5 text-sm font-bold">
         <span className="num">{bal.usdc === null ? "…" : money(bal.usdc)}</span><span className="text-slate text-xs font-bold">USDC</span>
         <button onClick={() => setOpen(!open)} aria-label="Get test USDC" aria-expanded={open} className="press w-7 h-7 rounded-lg bg-chip text-ink font-bold flex items-center justify-center">+</button>
       </div>
@@ -48,20 +48,22 @@ function Balance() {
   );
 }
 
-export default function Shell({ children }: { children: ReactNode }) {
+function Nav() {
   const path = usePathname();
   const tab = (href: string, label: string, on: boolean) => (
     <Link href={href} aria-current={on ? "page" : undefined} className={`px-4 py-2 rounded-xl text-[15px] font-semibold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
   );
+  return <nav className="flex gap-1 flex-1 justify-center">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
+}
+
+export default function Shell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <header className="flex items-center gap-4 px-4 sm:px-10 py-5">
         <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight sm:w-[190px]" aria-label="Wickless home">
           <img src="/mark-dark.svg" alt="" className="h-7 dark-only" /><img src="/mark.svg" alt="" className="h-7 light-only" /><span className="hidden sm:inline">wickless</span>
         </Link>
-        <nav className="flex gap-1 flex-1 justify-center">
-          {tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}
-        </nav>
+        <Suspense fallback={<nav className="flex-1" />}><Nav /></Suspense>
         <div className="flex items-center gap-2"><Balance /><WalletMultiButton /><ThemeToggle /></div>
       </header>
       <main className="flex-1 px-4 sm:px-8 pb-16">{children}</main>

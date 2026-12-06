@@ -32,7 +32,7 @@ function Row({ a, open, toggle, now }: { a: MarketsAsset; open: boolean; toggle:
         <span className="flex items-center gap-4">
           {openCount > 0 ? <span className="tag">{openCount} open</span> : <span className="tag">closed</span>}
           <span className="hidden sm:block"><Spark v={a.spark} up={up} /></span>
-          <span className="text-right w-[96px]"><span className="block text-[17px] font-semibold">{priceText(a.price, a.pair)}</span>{a.change24h !== null && <span className="block text-xs font-bold" style={{ color: up ? "var(--up)" : "var(--down)" }}>{pct(a.change24h / 100)}</span>}</span>
+          <span className="text-right w-[96px]"><span className="block text-[17px] font-bold">{priceText(a.price, a.pair)}</span>{a.change24h !== null && <span className="block text-xs font-bold" style={{ color: up ? "var(--up)" : "var(--down)" }}>{pct(a.change24h / 100)}</span>}</span>
         </span>
       </button>
       <div className="grid transition-[grid-template-rows] duration-300 ease-out" style={{ gridTemplateRows: open ? "1fr" : "0fr" }}>

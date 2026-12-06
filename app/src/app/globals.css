@@ -25,8 +25,8 @@
   --font-sans: var(--font-grotesk), system-ui, sans-serif; --font-mono: var(--font-geist-mono);
 }
 html { background: var(--bg); }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk), system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
-.num { font-variant-numeric: tabular-nums; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk), system-ui, sans-serif; font-variant-numeric: lining-nums proportional-nums; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: lining-nums tabular-nums; }
 .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--slate); }
 .big { font-weight: 800; letter-spacing: -.045em; line-height: 1; }
 .sub { font-size: 13px; font-weight: 500; color: var(--slate); }
@@ -34,9 +34,9 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .press:active { scale: .96; }
 .panel { background: var(--paper); border-radius: 18px; }
 .seg { display: inline-flex; background: var(--chip); border-radius: 12px; padding: 3px; }
-.seg > button { padding: 7px 18px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out; }
+.seg > button { padding: 7px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out; }
 .seg > button[aria-pressed="true"] { background: var(--ink); color: var(--on); }
-.chip { padding: 7px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; font-weight: 600; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
+.chip { padding: 7px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; font-weight: 700; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--on); }
 .chip:active { scale: .96; }
 .cta { display: block; width: 100%; background: var(--ink); color: var(--on); text-align: center; border-radius: 12px; padding: 15px; font-weight: 700; font-size: 16px; transition: scale .15s ease-out, opacity .15s ease-out; }
@@ -44,7 +44,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .cta:disabled { opacity: .35; cursor: not-allowed; }
 .cta.ghost { background: var(--chip); color: var(--ink); }
 .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 500; padding: 5px 0; color: var(--slate); }
-.kv b { color: var(--ink); font-weight: 600; }
+.kv b { color: var(--ink); font-weight: 700; }
 .tag { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 8px; background: var(--chip); color: var(--slate); }
 .link { cursor: pointer; color: var(--slate); font-weight: 600; font-size: 14px; }
 .link:hover { color: var(--ink); }
