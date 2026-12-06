@@ -4,7 +4,7 @@
    Blue shades mean weight or payout; amber is stake and maximum loss; green and red describe the market; the cyan-green glow means live and nothing else. */
 :root {
   --bg: #0C121D; --paper: #141C2B; --chip: #1D2738; --ink: #E9EEF6; --slate: #8C98AE; --on: #0C121D;
-  --sk1: #18212F; --sk2: #222E42; --track: #2A3650; --blue: #4C86FF;
+  --sk1: #18212F; --seg: #1D2738; --sk2: #222E42; --track: #2A3650; --blue: #4C86FF;
   --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
   --amber: #f0b24b; --hot: #F2542D; --on-blue: #FFFFFF; --rose: #f26b83; --up: #33d69f; --down: #ff6a55; --warn: #ff9a3c; --live: #3cf2d2;
   /* names the older lab page still uses */
@@ -13,13 +13,13 @@
 }
 :root[data-theme="light"] {
   --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --on: #FFFFFF;
-  --sk1: #DDE4EC; --sk2: #EEF2F6; --track: #D5DCE6; --blue: #2A66F0;
+  --sk1: #DDE4EC; --seg: #D6DEE8; --sk2: #EEF2F6; --track: #D5DCE6; --blue: #2A66F0;
   --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
   --amber: #94600b; --hot: #D63A12; --on-blue: #FFFFFF; --rose: #bf2d47; --up: #0f8a5f; --down: #d1352b; --warn: #b8570f; --live: #0a9c86;
   color-scheme: light;
 }
 @theme inline {
-  --color-bg: var(--bg); --color-paper: var(--paper); --color-chip: var(--chip); --color-ink: var(--ink); --color-slate: var(--slate); --color-on: var(--on);
+  --color-bg: var(--bg); --color-paper: var(--paper); --color-chip: var(--chip); --color-seg: var(--seg); --color-ink: var(--ink); --color-slate: var(--slate); --color-on: var(--on);
   --color-track: var(--track); --color-blue: var(--blue); --color-up: var(--up); --color-down: var(--down); --color-warn: var(--warn); --color-amber: var(--amber); --color-live: var(--live);
   --color-surface: var(--paper); --color-line: var(--track); --color-mute: var(--slate);
   --font-sans: var(--font-grotesk), system-ui, sans-serif; --font-mono: var(--font-geist-mono);
@@ -33,7 +33,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .press { transition: scale .15s ease-out, background-color .15s ease-out, color .15s ease-out; cursor: pointer; }
 .press:active { scale: .96; }
 .panel { background: var(--paper); border-radius: 18px; }
-.seg { display: inline-flex; background: var(--chip); border-radius: 12px; padding: 3px; }
+.seg { display: inline-flex; background: var(--seg); border-radius: 12px; padding: 3px; }
 .seg > button { padding: 7px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out; }
 .seg > button[aria-pressed="true"] { background: var(--ink); color: var(--on); }
 .chip { padding: 7px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; font-weight: 700; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
@@ -47,7 +47,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .cta.ghost { background: var(--chip); color: var(--ink); }
 .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 500; padding: 5px 0; color: var(--slate); }
 .kv b { color: var(--ink); font-weight: 700; }
-.tag { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 8px; background: var(--chip); color: var(--slate); }
+.tag { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 8px; background: var(--seg); color: var(--slate); }
 .link { cursor: pointer; color: var(--slate); font-weight: 600; font-size: 14px; }
 @media (hover: hover) { .link:hover { color: var(--ink); } }
 .skel { background: var(--sk1); border-radius: 14px; animation: pulse 1.6s ease-in-out infinite; }
@@ -86,7 +86,7 @@ a, button, input, [role="button"], [role="slider"] { touch-action: manipulation;
 body { min-width: 1180px; }
 
 /* Segmented switch with a sliding indicator (components/Segmented). Slides 300ms, ease-out-quint-ish; no slide under reduced motion. */
-.segx { position: relative; background: var(--chip); border-radius: 12px; padding: 3px; }
+.segx { position: relative; background: var(--seg); border-radius: 12px; padding: 3px; }
 .segx-ind { position: absolute; top: 3px; bottom: 3px; left: 0; background: var(--ink); border-radius: 9px; transition: transform .3s cubic-bezier(.2, 0, 0, 1), width .3s cubic-bezier(.2, 0, 0, 1); pointer-events: none; }
 .segx > button { position: relative; z-index: 1; padding: 7px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; color: var(--slate); min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: color .15s ease-out; }
 @media (hover: hover) { .segx > button:hover:not([aria-pressed="true"]) { color: var(--ink); } }

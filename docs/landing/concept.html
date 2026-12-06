@@ -7,7 +7,7 @@
    Three things carry the identity: the stepped corner, the logo's blue ramp, and a pixel dot field behind every figure. */
 :root {
   --bg: #060A17; --paper: #0E1528; --chip: #182036; --ink: #E9EEF6; --slate: #8C98AE; --line: #222D47; --on: #060A17;
-  --ghost: #1D2738; --ghost-h: #2A3650; --glow: rgba(47,115,234,.20); --hov-t: #060A17;
+  --ghost: #1D2738; --ghost-h: #2A3650; --glow: rgba(47,115,234,.20); --off: #1A2338; --pale: rgba(233,238,246,.055); --hov-t: #060A17;
   --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
   --up: #19A974; --amber: #F2A900; --down: #E5486B; --wash: rgba(47,115,234,.10);
   --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15,7 +15,7 @@
 }
 :root[data-theme="light"] {
   --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --line: #D5DCE6; --on: #FFFFFF;
-  --ghost: #FFFFFF; --ghost-h: #F1F5FA; --glow: rgba(42,102,240,.10); --hov-t: #FFFFFF;
+  --ghost: #FFFFFF; --ghost-h: #F1F5FA; --glow: rgba(42,102,240,.17); --off: #D3DCE8; --pale: rgba(16,27,51,.055); --hov-t: #FFFFFF;
   --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
   --up: #0F8A5F; --amber: #B27A00; --down: #D1352B; --wash: rgba(42,102,240,.07);
   color-scheme: light;
@@ -87,7 +87,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .says { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin-top: 48px; }
 .say { border-top: 1px solid var(--line); padding-top: 24px; display: grid; grid-template-rows: auto auto auto 1fr; gap: 6px; min-width: 0; }
 .glyph { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; width: 100%; max-width: 176px; margin-bottom: 14px; }
-.glyph i { aspect-ratio: 1; background: var(--chip); transition: background-color .25s ease-out; transition-delay: calc(var(--x) * 22ms); }
+.glyph i { aspect-ratio: 1; background: var(--off); transition: background-color .25s ease-out; transition-delay: calc(var(--x) * 22ms); }
 .glyph i.on { background: var(--b3); } @media (hover: hover) { .say:hover .glyph i.on { background: var(--b5); } }
 .say h3 { font-size: 22px; font-weight: 700; letter-spacing: -.03em; }
 .say p { color: var(--slate); font-size: 16px; text-wrap: pretty; } .say .q { color: var(--ink); font-weight: 500; }
@@ -100,6 +100,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .cmp .h.us { color: var(--ink); font-size: 14px; font-weight: 700; }
 .cmp .rl { color: var(--ink); font-weight: 700; font-size: 15px; align-items: center; }
 .cmp .us { color: var(--ink); font-weight: 600; }
+.plate { grid-column: 3; grid-row: 1 / span 8; background: var(--pale); margin: -14px 0 -14px; z-index: 0; --n: 10px; }
 .cmp .last { border-bottom: 0; }
 .bmp { display: inline-grid; gap: 1px; flex: none; } .bmp i { width: var(--s, 4px); height: var(--s, 4px); display: block; }
 .bmp .c1 { background: var(--b3); } .bmp .c2 { background: var(--b4); } .bmp .c3 { background: var(--b5); } .bmp .e { background: transparent; } .bmp .w { background: var(--ink); } .bmp .s { background: var(--slate); }
@@ -205,6 +206,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
     <h2 class="rv">Between a perp and a prediction market.</h2>
     <div class="cmpbox rv">
       <div class="cmp" role="table" aria-label="Wickless between a typical perp and a typical prediction market">
+        <div class="plate nx" aria-hidden="true"></div>
         <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3">Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
       </div>
     </div>
@@ -261,7 +263,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   function smooth(ctx, pts) { ctx.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length - 1; i++) { var mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } var l = pts[pts.length - 1]; ctx.lineTo(l[0], l[1]); }
   function loop(fn) { var last = 0; (function f(t) { if (!reduce && t - last > 33) { last = t; fn(t); } if (!reduce) requestAnimationFrame(f); })(performance.now()); if (reduce) fn(performance.now(), true); }
-  function field(S, t, seed) { var ctx = S.ctx; ctx.globalAlpha = 1; ctx.fillStyle = C.paper; ctx.fillRect(0, 0, S.w, S.h); var g = 12; for (var x = g / 2; x < S.w; x += g) for (var y = g / 2; y < S.h; y += g) dot(S, x, y, C.slate, .16, 2);
+  function field(S, t, seed) { var ctx = S.ctx; ctx.globalAlpha = 1; ctx.fillStyle = C.paper; ctx.fillRect(0, 0, S.w, S.h); var g = 12; for (var x = g / 2; x < S.w; x += g) for (var y = g / 2; y < S.h; y += g) dot(S, x, y, C.slate, C.dark ? .16 : .3, 2);
     var r = rng(seed); for (var i = 0; i < 40; i++) { var gx = Math.floor(r() * S.w / g) * g + g / 2 - 3, gy = Math.floor(r() * S.h / g) * g + g / 2 - 3, ph = r() * 6; sq(S, gx, gy, 6, C.b[3], reduce ? .1 : .05 + .11 * Math.max(0, Math.sin(t / 900 + ph))); } ctx.globalAlpha = 1; }
   function hatch(S, x, y, w, h) { var ctx = S.ctx; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.globalAlpha = .2; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); for (var k = -h; k < w; k += 8) { ctx.moveTo(x + k, y + h); ctx.lineTo(x + k + h, y); } ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1; }
 
