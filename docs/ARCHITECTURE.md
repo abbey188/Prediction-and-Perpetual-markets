@@ -40,7 +40,7 @@ Coinbase candles (history) ───► keeper (volatility forecast) ┘        
 3. **Exit** (optional, until the settlement window begins): `exit_position` sells a position back to the vault at the model price less the exit fee and the latency charge. The vault must still cover the worst case of the book that remains; if its cash falls short, the pool that funds the market tops it up by the shortfall within the pool's own per-market and total limits, in the same transaction. An exit is refused (`ExitLiquidity`) only when the pool cannot: a market the pool does not fund, a paused pool, or a limit reached.
 4. **Settle**: five slot samples, each the first Pyth update at or after its slot time. The median is the settlement price. Anyone can record a sample or call settle.
 5. **Void**: if too few samples exist after a grace period, anyone can void the market and positions are refunded.
-6. **Claim**: positions pay from the vault; the claim window closes seven days after expiry.
+6. **Claim**: positions pay from the vault. `claim` needs no signature and pays only a USDC account the owner controls, so the keeper claims every settled or voided position to its owner after settlement (anyone else may submit it too). The claim window still closes seven days after expiry.
 
 ## Pair markets
 

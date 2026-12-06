@@ -32,7 +32,7 @@ No account, no email capture, no numbers that are not live.
 | 6 | Shapes a position | **Trader** view: direction and leverage-style input mapped to a band. **Predictor** view: pick the band. **Pro** view: draw any payoff. The payoff chart, break-even, maximum loss (the stake) and maximum payout update from the program's own arithmetic | Quote refused (payout cap, slope cap, collateral): show the plain reason and the nearest accepted size |
 | 7 | Signs | One wallet prompt. If a fresh price is needed the app attaches it in the same bundle | User rejects: "Cancelled in the wallet." Transaction fails: show the program's error in words and the explorer link |
 | 8 | Watches the position | **Positions** list: market, band, cost, current value at spot, time to expiry | The market is voided (too few price samples): show "refund available" |
-| 9 | Claims | After settlement the position shows its payout and a **Claim** button; claiming also closes the account and returns its rent | Claim window (7 days) ended: say so |
+| 9 | Gets paid | After settlement the keeper pays the result to the wallet and the position shows as paid; no button is needed. If a payout is ever missing, the same claim can be submitted by anyone and still pays only the owner | Claim window (7 days) ended: say so |
 
 ### 2.2 Screens
 
