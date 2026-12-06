@@ -2,7 +2,16 @@
 
 What we show, what each screen element proves, and what must be real in the build. Source for every claim is the program and repository docs, not the design.
 
-## The one sentence
+## The one-liner (locked 6 Dec)
+
+**Get paid for where a token's price ends, with no liquidation.**
+
+- Who: a trader with a view on where a token ends, not how it gets there ("SOL finishes tomorrow between $140 and $150").
+- Problem: perps punish the path (a wick liquidates you even when your view on the end price was right, and funding is charged on top); yes/no markets force one strike and a binary answer, and each strike trades thinly on its own.
+- Why scalar: one market per token and time covers every level, so any range or shape has a price instantly, priced on chain from the volatility forecast with no order book.
+- Submission, video, deck and README all open with this sentence, then the longer description below.
+
+## The longer sentence
 
 Pick a price range or shape on a Solana token or pair. Pay a stake. You can lose at most the stake. No liquidation, no funding, no order book. Priced on chain, settled on Pyth, paid straight to your wallet.
 
