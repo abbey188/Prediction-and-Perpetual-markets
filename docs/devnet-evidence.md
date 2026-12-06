@@ -244,4 +244,21 @@ The program at `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu` was upgraded to th
 - The deployed bytes equal the production build of this source: 748,904 bytes, sha256 `483ef32de860c7c4b05a582c8241e47a353cda7a7ded52a242600cecd96f6654` (dumped from the chain and compared byte for byte; the audit's own program check passes).
 - Audit after the upgrade: 61 passed, 1 failed. The failure is the check that Hermes serves the registry feed ids, which answered 401 because the machine running it had no Hermes key.
 - Before the upgrade: local regression 361 of 361, fuzz seeds 1 and 2 (13 of 13 each, 113 claims equal to the independent payout), engine tests 80 of 80.
-- Four positions were opened on the upgraded program the same morning (long range, short range, bell shape and V shape on the SOL 4 hour market 58), which shows opening still works; their automatic payout is checked when the market settles at 11:35 UTC.
+- Four positions were opened on the upgraded program the same morning (long range, short range, bell shape and V shape on the SOL 4 hour market 58), which shows opening still works; their automatic payout is recorded below.
+
+### Automatic payout, verified live (6 Dec 2026, 11:36 UTC)
+
+Market 58 (SOL, 4 hours) expired at 11:35:19 UTC with the four positions above. No one claimed anything by hand. The public keeper repo's scheduled run, on the new keeper code, recorded the fifth sample at 11:35:40, [settled the market](https://explorer.solana.com/tx/3vQW7DrbcUoLn17WaruAFwy4cxdaZiuLSkmKmsEFDJ3yoPk2HER24cyyYYMVbcCxFiZZcjDp47FCgF8yZCdEzkm5?cluster=devnet) at 11:35:57 (5 of 5 samples, price 60.10164902), then sent four `claim` transactions between 11:36:15 and 11:36:20 and released and closed out the pool funding at 11:36:21 and 11:36:22:
+
+[claim 1](https://explorer.solana.com/tx/2SPdqoHrpMATQugZtqu4aWiRXavCAtUW8eXVDtHsiUrqicacd1uZEftj7fbFzrjy9bFkTCyqz9UWJijSMeYPtGNu?cluster=devnet), [claim 2](https://explorer.solana.com/tx/5TTz5bJDLva4RoNdN9ikvCS8XrUMEFY2mKwTRLNediSRDWNzp6q9CH5wrEq5zP32pTQkG4ThqX9oDuqmXLA51cR8?cluster=devnet), [claim 3](https://explorer.solana.com/tx/vKLnw99rdS6SFXAJ3xk7YB28yfVQvFdqmTc3a6qtALk4BDpNY7DMUzcvY7boWFcVyvmP5tPVeBzmFtHfe1pjfkv?cluster=devnet), [claim 4](https://explorer.solana.com/tx/2CghUBfLYF141b8vHc5JU7rPmHwREYz3XfXAhT8yuVD7TrVXC7Z6xw9EWUem3Zn6fK5Dd25vtG4QcsHz1NZt78WN?cluster=devnet).
+
+| Position (opened 08:42 UTC, 20 or 25 USDC each) | Independent payout | Paid to the wallet |
+| --- | --- | --- |
+| long range 24-40 | 38.077893 | 38.077893 |
+| short range 24-40 | 3.489458 | 3.489458 |
+| bell shape | 6.440043 | 6.440043 |
+| V shape | 27.082104 | 27.082104 |
+
+The independent payout is the app's arithmetic (`app/src/lib/payout.ts`) applied to the settlement price and each position's recorded units. The claims ran in a different order from the opens, so the table matches each payout to its position by amount; the four amounts are identical as a set. All four position accounts were closed by the claim (none remain on chain for this market) and their rent went back to the owner.
+
+The same run logged `custom program error: 0x1799` (6041, `CapExceeded`) on each attempt to open a new pool market: the pool's 80% total cap was reached, which is why only some markets were open (see `docs/FRONTEND-FLOW-AND-BACKEND-PLAN.md`).
