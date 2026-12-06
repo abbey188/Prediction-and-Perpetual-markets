@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import TokenMark from "@/components/TokenMark";
 import { clock, dateTime, money, pct, priceText } from "@/lib/format";
@@ -26,7 +27,7 @@ function Row({ r, live, markets, now }: { r: PositionRow; live: Live; markets: M
         <span className="min-w-0"><span className="block font-bold text-[15px]">{meta?.symbol ?? "…"} <span className="sub font-medium">{meta?.epoch}</span></span><span className="block text-sm font-medium truncate">{m ? describe(specOf(r), r.short, m, fmt) : ""}</span></span></span>
       <span className="font-semibold text-sm">{r.opened ? fmt(num(r.opened.spot)) : "—"}</span>
       <span className="font-semibold text-sm">{money(BigInt(r.premium))}</span>
-      <span className="font-semibold text-sm">{val.phase === "settled" ? "Settled" : val.phase === "void" ? "Voided" : left !== null && left > 0 ? clock(left) : "Settling"}</span>
+      <span className="font-semibold text-sm">{val.phase === "settled" || val.phase === "void" ? (m ? dateTime(Number(m.expiryTs)) : "—") : left !== null && left > 0 ? clock(left) : "Settling"}</span>
       <span className="text-right"><span className="block font-bold text-base" style={{ color: colour }}>{val.worth !== null ? money(val.worth) : "—"}</span>
         {val.phase === "settled" ? <span className="block text-[13px] text-slate font-medium">paid to your wallet</span> : val.phase === "void" ? <span className="block text-[13px] text-slate font-medium">refunded</span>
           : val.change !== null && <span className="block text-[13px] font-bold" style={{ color: colour }}>{pct(val.change)}</span>}</span>
@@ -49,17 +50,26 @@ function Done({ t, live, markets }: { t: TradeRow; live: Live; markets: Markets 
 export default function Positions() {
   const modal = useWalletModal(); const { owner } = useOwner(); const now = useNow(1000);
   const { live } = useLive(); const markets = useMarkets(); const rows = usePositions(owner, 0); const trades = useTrades(owner);
+  // Open and Settled are two lists, not one: the choice lives in the URL (?t=settled)
+  const [tab, setTab] = useState<"open" | "settled">("open");
+  useEffect(() => { try { if (new URLSearchParams(window.location.search).get("t") === "settled") setTab("settled"); } catch {} }, []);
+  const pick = (t: "open" | "settled") => { setTab(t); const q = new URLSearchParams(window.location.search); if (t === "settled") q.set("t", "settled"); else q.delete("t"); window.history.replaceState(null, "", q.size ? `?${q}` : window.location.pathname); };
   if (!owner) return <div className="max-w-[560px] mx-auto panel p-6 text-center"><div className="font-extrabold text-xl tracking-tight">Connect a wallet</div><div className="sub py-2">Your positions show up here.</div><button className="cta" onClick={() => modal.setVisible(true)}>Connect wallet</button></div>;
-  const done = (trades.data?.trades ?? []).filter((t) => t.kind !== "opened");
+  const open = rows.filter((r) => r.marketState === 0), settled = rows.filter((r) => r.marketState !== 0), done = (trades.data?.trades ?? []).filter((t) => t.kind !== "opened");
+  const nSettled = settled.length + done.length; const empty = tab === "open" ? open.length === 0 : nSettled === 0;
   return (
     <div className="max-w-[1040px] mx-auto">
       <h1 className="sr-only">Positions</h1>
-      {(rows.length > 0 || done.length > 0) && <div className="grid gap-4 px-6 pb-2 sub" style={{ gridTemplateColumns: COLS }}><span /><span>Entered at</span><span>Paid</span><span>Settles in</span><span className="text-right">Worth now</span></div>}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex justify-between items-center pb-4">
+        <div className="seg" role="group" aria-label="Positions"><button aria-pressed={tab === "open"} onClick={() => pick("open")}>Open{open.length ? ` · ${open.length}` : ""}</button><button aria-pressed={tab === "settled"} onClick={() => pick("settled")}>Settled{nSettled ? ` · ${nSettled}` : ""}</button></div>
+      </div>
+      {!empty && <div className="grid gap-4 px-6 pb-2 sub" style={{ gridTemplateColumns: COLS }}><span /><span>Entered at</span><span>Paid</span><span>{tab === "open" ? "Settles in" : "Settled"}</span><span className="text-right">{tab === "open" ? "Worth now" : "Result"}</span></div>}
+      <div key={tab} className="enter flex flex-col gap-1.5">
         {!live && [0, 1, 2].map((i) => <div key={i} className="skel h-[62px]" />)}
-        {live && rows.map((r) => <Row key={r.key} r={r} live={live} markets={markets.data} now={now} />)}
-        {live && done.map((t) => <Done key={t.signature} t={t} live={live} markets={markets.data} />)}
-        {live && rows.length === 0 && done.length === 0 && <div className="panel p-8 text-center"><div className="font-bold text-lg">No positions yet</div><Link href="/" className="cta mt-4 max-w-[240px] mx-auto">See markets</Link></div>}
+        {live && tab === "open" && open.map((r) => <Row key={r.key} r={r} live={live} markets={markets.data} now={now} />)}
+        {live && tab === "settled" && settled.map((r) => <Row key={r.key} r={r} live={live} markets={markets.data} now={now} />)}
+        {live && tab === "settled" && done.map((t) => <Done key={t.signature} t={t} live={live} markets={markets.data} />)}
+        {live && empty && <div className="panel p-8 text-center"><div className="font-bold text-lg">{tab === "open" ? "No open positions" : "Nothing settled yet"}</div>{tab === "open" && <Link href="/" className="cta mt-4 max-w-[240px] mx-auto">See markets</Link>}</div>}
       </div>
     </div>
   );
