@@ -99,8 +99,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .say p { color: var(--slate); font-size: 16px; text-wrap: pretty; } .say .q { color: var(--ink); font-weight: 500; }
 
 /* comparison: Wickless in the middle, inside its own outlined plate */
-.cmp { display: grid; grid-template-columns: 1.05fr 1fr 1.2fr 1fr; margin-top: 44px; min-width: 840px; position: relative; }
-.cmpbox { overflow-x: auto; }
+.cmp { display: grid; grid-template-columns: 1.05fr 1fr 1.2fr 1fr; margin-top: 44px; position: relative; }
 .cmp > div { padding: 20px 24px; border-bottom: 1px solid var(--line); position: relative; z-index: 1; display: flex; gap: 14px; align-items: flex-start; color: var(--slate); min-width: 0; }
 .cmp .h { font-size: 14px; font-weight: 700; border-bottom: 0; padding-bottom: 14px; }
 .cmp .h.us { color: var(--ink); font-size: 14px; font-weight: 700; }
@@ -137,6 +136,14 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .rv { transition: opacity .3s ease-out, transform .3s ease-out, filter .3s ease-out; transition-delay: var(--rd, 0ms); }
 @media (prefers-reduced-motion: reduce) { .rv-pre { opacity: 1; transform: none; filter: none; } * { transition-duration: .01ms !important; } }
 
+@media (max-width: 860px) {
+  .cmp { display: block; margin-top: 28px; } .cmp .plate, .cmp .h { display: none; }
+  .cmp > div { display: block; border-bottom: 0; padding: 7px 12px; }
+  .cmp .rl { display: flex; padding-top: 22px; border-top: 1px solid var(--line); }
+  .cmp [role="cell"] { display: grid; grid-template-columns: minmax(96px, 9.5em) 1fr; gap: 14px; align-items: baseline; }
+  .cmp [role="cell"]::before { content: attr(data-label); font-size: 12px; font-weight: 700; color: var(--slate); }
+  .cmp .us { background: var(--pale); } .cmp .us::before { color: var(--ink); }
+}
 @media (max-width: 960px) { .hero { grid-template-columns: 1fr; } .hshot { margin-right: 0; } .hshot::before { left: -8px; } .frame img { width: 100%; } .says, .bento { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .says, .bento { grid-template-columns: 1fr; } .btn { padding: 14px 20px; } .top nav .hide-s { display: none; } }
 </style>
@@ -214,7 +221,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   <section id="compare">
     <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>Next to what you know</div>
     <h2 class="rv">Between a perp and a prediction market.</h2>
-    <div class="cmpbox rv">
+    <div class="rv">
       <div class="cmp" role="table" aria-label="Wickless between a typical perp and a typical prediction market">
         <div class="plate nx" aria-hidden="true"></div>
         <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3">Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
@@ -268,7 +275,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 
   // ---- one price, three products: each scene is tied to the scroll. The panel pins while its price plays out, then lets go.
   (function trio() {
-    var K = ["perp", "wl", "pm"], cv = {}, out = {}, box = {}, scene = {}, S = {}, DRAW = 4600, END = 7000, P = 12, CS = 10, DR = {};
+    var K = ["perp", "wl", "pm"], cv = {}, out = {}, box = {}, scene = {}, S = {}, DRAW = 4600, END = 7000, P = 12, CS = 10, DR = {}, FAC = { perp: 1.9, wl: 1.15, pm: 1 };
     K.forEach(function (k) { cv[k] = document.getElementById("cv-" + k); out[k] = document.getElementById("out-" + k); scene[k] = document.getElementById("sc-" + k); box[k] = scene[k].firstElementChild; });
     var PTS = [[0, .42], [.14, .5], [.28, .7], [.4, .86], [.54, .7], [.7, .42], [.88, .26], [1, .15]], LIQ = .78, STRIKE = .34;
     function yAt(u) { var n = PTS.length, i = 1; while (i < n - 1 && u > PTS[i][0]) i++; var a = PTS[i - 1], b = PTS[i], p0 = PTS[Math.max(0, i - 2)][1], p3 = PTS[Math.min(n - 1, i + 1)][1], t = clamp((u - a[0]) / (b[0] - a[0]), 0, 1), t2 = t * t, t3 = t2 * t; return clamp(.5 * (2 * a[1] + (-p0 + b[1]) * t + (2 * p0 - 5 * a[1] + 4 * b[1] - p3) * t2 + (-p0 + 3 * a[1] - 3 * b[1] + p3) * t3), .04, .96); }
@@ -281,7 +288,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
       s.tHit = s.hit / (s.pc - 1) * DRAW; s.parts = []; s.shards = []; var r = rng(7);
       if (k === "perp") { for (var q = 0; q < 34; q++) s.parts.push({ vx: (r() - .5) * 320, vy: -r() * 260 - 60, odd: q % 3 });
         for (c = Math.max(0, s.hit - 9); c <= s.hit; c++) for (var rr = s.lo[c]; rr <= s.hi[c]; rr++) s.shards.push({ x: s.ox + (c + s.c0) * P, y: s.oy + rr * P, vx: (r() - .5) * 120, vy: -r() * 120 }); }
-      var h = box[k].offsetHeight, vh = innerHeight; scene[k].style.height = reduce ? "auto" : Math.round(h + vh * .75) + "px"; s.ph = h; }); }
+      var h = box[k].offsetHeight, vh = innerHeight; scene[k].style.height = reduce ? "auto" : Math.round(h + vh * FAC[k]) + "px"; s.ph = h; }); }
     function bg(s) { var c = s.ctx; c.globalAlpha = 1; c.fillStyle = C.paper; c.fillRect(0, 0, s.w, s.h); c.fillStyle = C.off; for (var r = 0; r < s.rows; r++) for (var q = 0; q < s.cols; q++) c.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
     function cell(s, q, r, col, a) { s.ctx.globalAlpha = a == null ? 1 : a; s.ctx.fillStyle = col; s.ctx.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
     function snap(s, x, y, col, a) { s.ctx.globalAlpha = a; s.ctx.fillStyle = col; s.ctx.fillRect(s.ox + Math.round((x - s.ox) / P) * P, s.oy + Math.round((y - s.oy) / P) * P, CS, CS); }
@@ -324,7 +331,9 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
       set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. Yes pays in full because the price ended above it. Just below, it would have paid nothing.</p>" : BLANK, done);
     };
     function progress(k) { var r = scene[k].getBoundingClientRect(), stick = parseFloat(getComputedStyle(box[k]).top) || 0, s0 = innerHeight * .6, e0 = stick - (scene[k].offsetHeight - box[k].offsetHeight); return clamp((s0 - r.top) / (s0 - e0), 0, 1); }
-    function update(force) { K.forEach(function (k) { var p = reduce ? 1 : progress(k); if (force || p !== S[k].p) { S[k].p = p; DR[k](p * END); } }); }
+    // the perp runs at a third of the speed for 1.5s of its own time after the hit, so the blow-up gets room
+    function timeOf(k, p) { if (k !== "perp") return p * END; var s = S.perp, HOLD = 1500, SL = 3, U = END + HOLD * (SL - 1), u = p * U, a = s.tHit, b = a + HOLD * SL; return u <= a ? u : u <= b ? a + (u - a) / SL : a + HOLD + (u - b); }
+    function update(force) { K.forEach(function (k) { var p = reduce ? 1 : progress(k); if (force || p !== S[k].p) { S[k].p = p; DR[k](timeOf(k, p)); } }); }
     var queued = false; function onScroll() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; update(); }); }
     layout(); update(true);
     addEventListener("scroll", onScroll, { passive: true }); addEventListener("resize", function () { layout(); update(true); });
@@ -355,7 +364,8 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
       ["stack", "", "The price comes from", "An order book or an index", "A model on chain, at any level", "An order book for each strike"],
       ["wallet", "green", "It pays", "Whatever the position is worth", "Up to 4×&nbsp;what you paid, to your wallet", "A fixed amount if you were right"] ];
     var host = document.querySelector(".cmp");
-    function cell(html, cls, r, c) { var d = document.createElement("div"); d.setAttribute("role", "cell"); d.className = cls; d.style.gridArea = r + "/" + c; d.innerHTML = html; return d; }
+    var LAB = { 2: "Typical perp", 3: "Wickless", 4: "Typical prediction market" };
+    function cell(html, cls, r, c) { var d = document.createElement("div"); d.setAttribute("role", "cell"); d.className = cls; d.dataset.label = LAB[c]; d.style.gridArea = r + "/" + c; d.innerHTML = html; return d; }
     rows.forEach(function (r, i) { var last = i === rows.length - 1 ? " last" : "", row = i + 2, rl = document.createElement("div"); rl.setAttribute("role", "rowheader"); rl.className = "rl" + last; rl.style.gridArea = row + "/1"; rl.appendChild(bmp(MAPS[r[0]], 3, r[1])); var s = document.createElement("span"); s.textContent = r[2]; rl.appendChild(s); host.appendChild(rl);
       host.appendChild(cell(r[3], last.trim(), row, 2)); host.appendChild(cell(r[4], "us" + last, row, 3)); host.appendChild(cell(r[5], last.trim(), row, 4)); }); })();
 
