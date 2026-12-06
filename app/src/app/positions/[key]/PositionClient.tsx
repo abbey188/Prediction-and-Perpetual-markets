@@ -7,10 +7,11 @@ import TokenMark from "@/components/TokenMark";
 import TradeChart from "@/components/TradeChart";
 import { useToast } from "@/components/Toast";
 import { claimAndClose, exitPosition, explorer } from "@/lib/client";
-import { modelBars } from "@/lib/engine/insight";
+import { chanceOfProfit, modelBars } from "@/lib/engine/insight";
+import { heat } from "@/lib/risk";
 import { explain } from "@/lib/errors";
-import { countdown, dateTime, money, pct, priceText } from "@/lib/format";
-import { RangeKey, useHistory, useMarkets, useNow } from "@/lib/hooks";
+import { clock as hms, dateTime, money, pct, priceText } from "@/lib/format";
+import { RangeKey, useHistory, useMarkets, useNow, useSmooth } from "@/lib/hooks";
 import { toMarketState, useKernel, useLive, usePositions } from "@/lib/live";
 import { payoutOf } from "@/lib/payout";
 import { describe, num } from "@/lib/trade";
@@ -28,7 +29,7 @@ export default function PositionClient() {
   const meta = useMeta(m, live, markets.data); const [range, setRange] = useState<RangeKey>("1D"); const [busy, setBusy] = useState(false); const [gone, setGone] = useState<string | null>(null); const [confirmClose, setConfirmClose] = useState(false);
   const now = clock || live?.serverTime || 0;
   const spotSc = m && live ? spotOf(m, live.prices) : null; const spot = spotSc !== null ? num(spotSc) : null;
-  const hist = useHistory(meta?.symbol ?? null, range, spot); const fmt = (x: number) => priceText(x, meta?.pair ?? false);
+  const spotView = useSmooth(spot); const hist = useHistory(meta?.symbol ?? null, range, spotView); const fmt = (x: number) => priceText(x, meta?.pair ?? false);
   const settledPay = r && r.marketState === 1 ? payoutOf(r, BigInt(r.settlementPrice)) : undefined;
   const val = live && r ? positionValue(live, r, m, table, now, settledPay) : null;
   // the same three settlement columns as the trade screen, with this position's one chosen
@@ -56,6 +57,7 @@ export default function PositionClient() {
     catch (e) { const x = explain(e); toast({ text: `${x.title}. ${x.message}` }); } finally { setBusy(false); setTick((t) => t + 1); }
   };
   const won = val.worth !== null && val.worth > paid;
+  const chance = table && spotSc !== null ? chanceOfProfit(toMarketState(m, table), spotSc, BigInt(now), spec, max, r.short, paid) : null; const risk = chance !== null ? heat(chance) : undefined;
 
   return (
     <div className="w-full max-w-[1760px] mx-auto flex gap-8 items-start">
@@ -65,11 +67,11 @@ export default function PositionClient() {
           <div className="flex gap-3.5 items-center flex-wrap"><Link href="/positions" className="link">‹ Positions</Link>
             <span className="inline-flex gap-2 items-center bg-paper rounded-xl px-3 py-2 font-bold"><TokenMark token={meta.token} size={26} />{meta.symbol} <span className="sub">{meta.epoch}</span></span>
             {spot !== null && <span className="text-[32px] font-extrabold tracking-tight">{fmt(spot)}</span>}</div>
-          {val.phase === "open" && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{countdown(expiry - now)}</div></div>}
+          {val.phase === "open" && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{hms(expiry - now)}</div></div>}
         </div>
         {val.phase === "open" || val.phase === "settling" ? <>
-          <TradeChart series={hist.series} spot={spot ?? 0} gridLo={num(m.gridLo)} gridHi={num(m.gridHi)} bars={bars} spec={spec} short={r.short} fmt={fmt} now={now} range={range} handle={null} columns={cols} column={meta.epoch}
-            entry={entry} nowLabel={ifNow !== null && ifNowChange !== null ? { text: `${money(ifNow)} ${pct(ifNowChange)}`, color: ifNowChange >= 0 ? "var(--up)" : "var(--down)" } : null} />
+          <TradeChart series={hist.series} spot={spotView ?? 0} gridLo={num(m.gridLo)} gridHi={num(m.gridHi)} bars={bars} spec={spec} short={r.short} fmt={fmt} now={now} range={range} handle={null} columns={cols} column={meta.epoch}
+            risk={risk} entry={entry} nowLabel={ifNow !== null && ifNowChange !== null ? { text: `${money(ifNow)} ${pct(ifNowChange)}`, color: ifNowChange >= 0 ? "var(--up)" : "var(--down)" } : null} />
           <div className="seg self-start" role="group" aria-label="Chart range">{RANGES.map((x) => <button key={x} aria-pressed={range === x} onClick={() => setRange(x)}>{x}</button>)}</div>
         </> : <div className="panel p-7 flex flex-col gap-4 mt-2">
           <div className="font-extrabold text-xl tracking-tight">{val.phase === "void" ? "This market was voided" : won ? "Your position paid more than it cost" : "Your position paid less than it cost"}</div>
@@ -81,7 +83,7 @@ export default function PositionClient() {
       </div>
       <aside className="panel w-[360px] flex-none p-5 flex flex-col gap-4 sticky top-6">
         {val.phase === "open" || val.phase === "settling" ? <>
-          <div><div className="sub">Worth now</div>{val.worth !== null ? <div className="big text-[40px]">{money(val.worth)}</div> : <div className="font-bold text-2xl tracking-tight">Not priced yet</div>}{val.worth === null && <div className="sub">Try again in a moment.</div>}
+          <div><div className="sub">Worth now</div>{val.worth !== null ? <div className="big text-[40px]" style={{ color: (val.change ?? 0) >= 0 ? "var(--up)" : "var(--down)" }}>{money(val.worth)}</div> : <div className="font-bold text-2xl tracking-tight">Not priced yet</div>}{val.worth === null && <div className="sub">Try again in a moment.</div>}
             {val.change !== null && <div className="font-bold text-[15px]" style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</div>}</div>
           <div><div className="kv"><span>You paid</span><b>{money(paid)}</b></div>{entry && <div className="kv"><span>You entered at</span><b>{fmt(entry.price)}</b></div>}<div className="kv"><span>Most you can get</span><b>{money(max)} ({(Number(max) / Number(paid)).toFixed(1)}×)</b></div><div className="kv"><span>Most you can lose</span><b>{money(paid)}</b></div><div className="kv"><span>Settles</span><b>{dateTime(expiry)}</b></div></div>
           {val.phase === "open" && !confirmClose && <><button className="cta" disabled={busy || !val.canClose} onClick={() => setConfirmClose(true)}>Close position</button>

@@ -23,7 +23,8 @@ function Row({ r, live, markets, now, report }: { r: PositionRow; live: NonNulla
       <span className="flex gap-3 items-center min-w-0">{meta && <TokenMark token={meta.token} size={30} />}<span className="min-w-0"><span className="block font-bold text-[15px]">{meta?.symbol ?? "…"} <span className="sub">{meta?.epoch}</span></span><span className="block sub truncate">{what}</span></span></span>
       <span className="font-bold text-sm">{entry}</span><span className="font-bold text-sm">{money(BigInt(r.premium))}</span>
       <span className="font-bold text-sm">{val.phase === "settled" ? "Settled" : val.phase === "void" ? "Void" : left !== null && left > 0 ? countdown(left) : "Settling"}</span>
-      <span className="text-right"><span className="block font-bold">{val.worth !== null ? money(val.worth) : "—"}</span>{val.change !== null && <span className="block text-[13px] font-bold" style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</span>}</span>
+      <span className="text-right"><span className="block font-bold" style={{ color: val.phase === "open" && val.change !== null ? (val.change >= 0 ? "var(--up)" : "var(--down)") : undefined }}>{val.worth !== null ? money(val.worth) : "—"}</span>
+        {val.phase === "settled" ? <span className="block text-[13px] text-slate font-medium">paid to your wallet</span> : val.phase === "void" ? <span className="block text-[13px] text-slate font-medium">refunded</span> : val.change !== null && <span className="block text-[13px] font-bold" style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</span>}</span>
     </Link>
   );
 }

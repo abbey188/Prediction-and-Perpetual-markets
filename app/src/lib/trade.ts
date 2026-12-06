@@ -49,7 +49,7 @@ export function payShare(spec: Spec, short: boolean, k: number): number {
 }
 /** Words for what the position pays, for the position screen and receipts. */
 export function describe(spec: Spec, short: boolean, m: Pick<LiveMarket, "gridLo" | "gridHi">, fmt: (x: number) => string): string {
-  if (spec.kind === "range") return short ? `Below ${fmt(nodeNum(m, spec.ib))}, full at ${fmt(nodeNum(m, spec.ia))}` : `Above ${fmt(nodeNum(m, spec.ia))}, full at ${fmt(nodeNum(m, spec.ib))}`;
+  if (spec.kind === "range") return short ? `Lower than ${fmt(nodeNum(m, spec.ib))}` : `Higher than ${fmt(nodeNum(m, spec.ia))}`;
   const c = handleOf(spec, short), near = spec.g[0] < spec.g[c] / 2;
   return near ? `Near ${fmt(nodeNum(m, c))}` : `Far from ${fmt(nodeNum(m, c))}`;
 }

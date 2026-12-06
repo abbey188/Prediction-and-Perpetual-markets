@@ -56,6 +56,7 @@ export function explain(e: unknown): Explained {
   if (/insufficient funds for (fee|rent)|no record of a prior credit|insufficient lamports/i.test(text)) return { code: null, ...T("Not enough SOL", "Your wallet needs a little devnet SOL for network fees. Get some from the Solana faucet and try again.", "other") };
   if (/Error: insufficient funds|TokenError.*insufficient|custom program error: 0x1\b/i.test(text) && !name) return { code: null, ...T("Not enough USDC", "You do not have enough test USDC for that amount. Use the + next to your balance to get more.", "smaller") };
   if (/blockhash not found|block height exceeded|expired|timed out|timeout|429|too many requests|failed to fetch|network/i.test(text)) return { code: null, ...T("The network was slow", "The network did not answer in time, so the transaction may not have gone through. Check your positions, then try again.", "retry", false) };
+  if (/price update|pyth \d|hermes/i.test(text)) return { code: null, ...T("No fresh price yet", "The price service did not answer, so nothing was sent. Try again in a moment.", "retry") };
   if (name) return { code: name, ...T("Something was refused", `The program refused this (${name}). Nothing was spent.`, "none") };
   return { code: null, ...T("Something went wrong", "That did not work and nothing was confirmed. Try again; if it keeps happening, tell us what you were doing.", "retry", false) };
 }

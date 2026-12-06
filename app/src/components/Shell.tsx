@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ReactNode, Suspense, useEffect, useState } from "react";
+import { ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { ToastProvider, useToast } from "./Toast";
@@ -48,9 +48,16 @@ function Balance() {
   );
 }
 
+/** Choosing a wallet in the modal only selects it; connect it as the modal closes, wherever the modal was opened from. */
+function ConnectOnPick() {
+  const { visible } = useWalletModal(); const w = useWallet(); const toast = useToast(); const was = useRef(false);
+  useEffect(() => { if (was.current && !visible && w.wallet && !w.connected && !w.connecting) w.connect().catch((e) => toast({ text: String(e?.message ?? "Could not connect the wallet").slice(0, 120) })); was.current = visible; }, [visible, w.wallet]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
 function WalletPill() {
   const wallet = useWallet(); const modal = useWalletModal(); const toast = useToast(); const [open, setOpen] = useState(false);
-  if (!wallet.publicKey) return <button className="press h-[38px] px-4 rounded-xl bg-ink text-on font-bold text-sm whitespace-nowrap" onClick={() => modal.setVisible(true)}>Connect wallet</button>;
+  if (!wallet.publicKey) return <button className="press h-[38px] px-4 rounded-xl bg-ink text-on font-bold text-sm whitespace-nowrap" onClick={() => modal.setVisible(true)}>{wallet.connecting ? "Connecting…" : "Connect wallet"}</button>;
   const key = wallet.publicKey.toBase58();
   return (
     <div className="relative">
@@ -66,22 +73,23 @@ function WalletPill() {
 function Nav() {
   const path = usePathname();
   const tab = (href: string, label: string, on: boolean) => (
-    <Link href={href} aria-current={on ? "page" : undefined} className={`relative px-1 py-3 text-[15px] font-bold transition-colors ${on ? "text-ink" : "text-slate hover:text-ink"}`}>{label}{on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-ink rounded" aria-hidden />}</Link>
+    <Link href={href} aria-current={on ? "page" : undefined} className={`px-4 py-2 rounded-xl text-[15px] font-bold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
   );
-  return <nav aria-label="Main" className="flex gap-6 px-4 sm:px-8 border-b border-ink/10">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
+  return <nav aria-label="Main" className="flex gap-1">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <a href="#main" className="skip">Skip to content</a>
-      <header className="flex items-center justify-between gap-2 sm:gap-4 px-4 sm:px-10 py-4 sm:py-5">
-        <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight" aria-label="Wickless home">
+      <ConnectOnPick />
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-10 py-5">
+        <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight justify-self-start" aria-label="Wickless home">
           <img src="/mark-dark.svg" alt="" width={16} height={28} className="h-7 w-auto dark-only" /><img src="/mark.svg" alt="" width={16} height={28} className="h-7 w-auto light-only" /><span translate="no">wickless</span>
         </Link>
-        <div className="flex items-center gap-2"><Balance /><WalletPill /><ThemeToggle /></div>
+        <Suspense fallback={<nav className="h-10 w-[220px]" />}><Nav /></Suspense>
+        <div className="flex items-center gap-2 justify-self-end"><Balance /><WalletPill /><ThemeToggle /></div>
       </header>
-      <Suspense fallback={<nav className="h-12 border-b border-ink/10" />}><Nav /></Suspense>
       <main id="main" className="flex-1 px-10 pt-6 pb-16">{children}</main>
     </ToastProvider>
   );

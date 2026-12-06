@@ -100,3 +100,17 @@ export function useFaucet(owner: PublicKey | null) {
   }, [key, connection, n]);
   return { ready: last !== undefined, ...faucetStatus(last ?? null, now), refresh: useCallback(() => setN((x) => x + 1), []) };
 }
+
+/** A number that glides to its new value instead of jumping (the live price line and dot). Moves at about 30 frames a second for `ms`, and not at all under reduced motion. */
+export function useSmooth(target: number | null, ms = 700): number | null {
+  const [v, setV] = useState<number | null>(target); const cur = useRef<number | null>(target);
+  useEffect(() => {
+    if (target === null) { cur.current = null; setV(null); return; }
+    const from = cur.current; const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (from === null || reduce || from === target) { cur.current = target; setV(target); return; }
+    let raf = 0, last = 0; const t0 = performance.now();
+    const step = (t: number) => { const u = Math.min(1, (t - t0) / ms), e = 1 - (1 - u) ** 3; cur.current = from + (target - from) * e; if (t - last > 30 || u === 1) { last = t; setV(cur.current); } if (u < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}

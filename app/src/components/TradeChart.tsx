@@ -105,7 +105,7 @@ export default function TradeChart(p: ChartProps) {
       {!p.candles && line && <path d={line} fill="none" stroke="var(--blue)" strokeWidth={3} strokeLinejoin="round" clipPath="url(#plot)" />}
       {p.candles && bodies.map((b, i) => <g key={i} clipPath="url(#plot)">{p.wicks && <line x1={b.x + 6} x2={b.x + 6} y1={y(b.hi)} y2={y(b.lo)} stroke="var(--slate)" strokeDasharray="2 3" className="ghost" />}<rect x={b.x} y={b.top} width={12} height={b.h} rx={2} fill={b.up ? "var(--up)" : "var(--down)"} /></g>)}
       {/* the model: grey bars to the right of the chosen column. There is no order book: this is the pricing model's own estimate. */}
-      {p.bars?.map((b, k) => b > 0.01 ? <rect key={`m${k}`} x={xs + 1} y={yNode(k) - 2.7} width={b * GREY_MAX} height={5.4} rx={2} fill="var(--ink)" opacity={0.2} /> : null)}
+      {p.bars?.map((b, k) => b > 0.01 ? <rect key={`m${k}`} x={xs + 1} y={yNode(k) - 2.7} width={b * GREY_MAX} height={5.4} rx={2} fill="var(--ink)" opacity={0.2} style={{ transition: "width .3s ease-out" }} /> : null)}
       {/* your payout at each final price: blue bars to the left of it */}
       {p.spec && Array.from({ length: GRID }, (_, k) => { const s = payShare(p.spec!, p.short, k); return s > 0.004 ? <rect key={`p${k}`} x={xs - s * BLUE_MAX} y={yNode(k) - 2.7} width={s * BLUE_MAX} height={5.4} rx={2} fill="var(--blue)" opacity={0.35 + 0.65 * s} /> : null; })}
       {/* since you entered */}
@@ -127,10 +127,10 @@ export default function TradeChart(p: ChartProps) {
       {ticks.map((v) => <text key={`t${v}`} x={AXIS} y={y(v) + 4} fontSize={fs(11.5)} fill="var(--slate)" fontWeight={500}>{p.fmt(v)}</text>)}
       {hasNow && <g><rect x={AXIS - 7} y={y(p.spot) - 12 * sc} width={78 * sc} height={24 * sc} rx={5} fill="var(--blue)" /><text x={AXIS} y={y(p.spot) + 5 * sc} fontSize={fs(13)} fontWeight={700} fill="var(--on-blue)">{p.fmt(p.spot)}</text></g>}
       {/* handles */}
-      {interactive && p.handle !== null && <g>
+      {p.handle !== null && <g>
         <line x1={0} x2={xs} y1={yNode(p.handle)} y2={yNode(p.handle)} stroke={flagColor} strokeOpacity={0.55} strokeWidth={1.8} strokeDasharray="2 4" />
         <text x={xs - 22} y={yNode(p.handle) + fs(18)} textAnchor="end" fontSize={fs(11)} fontWeight={600} fill="var(--slate)" stroke="var(--bg)" strokeWidth={3.5} paintOrder="stroke">{p.handleLabels?.first}</text>
-        <g role="slider" tabIndex={0} className="handle" aria-label={`${p.handleLabels?.first ?? "Level"}, ${p.fmt(priceAtY(yNode(p.handle)))}. Arrow keys move it.`} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={GRID - 1} aria-valuenow={p.handle} aria-valuetext={p.fmt(priceAtY(yNode(p.handle)))} onKeyDown={keys("first", p.handle)} onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture(e.pointerId); drag.current = "first"; }} style={{ cursor: "grab" }}>
+        <g role={interactive ? "slider" : undefined} tabIndex={interactive ? 0 : -1} className="handle" aria-hidden={!interactive} aria-label={`${p.handleLabels?.first ?? "Level"}, ${p.fmt(priceAtY(yNode(p.handle)))}. Arrow keys move it.`} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={GRID - 1} aria-valuenow={p.handle} aria-valuetext={p.fmt(priceAtY(yNode(p.handle)))} onKeyDown={keys("first", p.handle)} onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture(e.pointerId); drag.current = "first"; }} style={{ cursor: interactive ? "grab" : "default", pointerEvents: interactive ? "auto" : "none" }}>
           <g stroke={flagColor} strokeWidth={2.2} strokeLinecap="round"><line x1={xs - 15} x2={xs - 8} y1={yNode(p.handle)} y2={yNode(p.handle)} /><line x1={xs + 8} x2={xs + 15} y1={yNode(p.handle)} y2={yNode(p.handle)} /><line x1={xs} x2={xs} y1={yNode(p.handle) - 15} y2={yNode(p.handle) - 8} /><line x1={xs} x2={xs} y1={yNode(p.handle) + 8} y2={yNode(p.handle) + 15} /></g>
           <rect x={xs - 7} y={yNode(p.handle) - 7} width={14} height={14} rx={3.5} fill="var(--paper)" stroke={flagColor} strokeWidth={3} /></g>
         <rect x={AXIS - 7} y={flagY - 12} width={78} height={24} rx={5} fill={flagColor} pointerEvents="none" /><text x={AXIS} y={flagY + 5} fontSize={fs(13)} fontWeight={700} fill="var(--on-blue)" pointerEvents="none">{p.fmt(priceAtY(yNode(p.handle)))}</text>
@@ -147,7 +147,7 @@ export default function TradeChart(p: ChartProps) {
         ? <g key={c.label}><rect x={XC[j] - 36 * sc} y={H - 21 - 17 * sc} width={72 * sc} height={26 * sc} rx={9} fill="none" stroke="var(--ink)" strokeWidth={1.5} /><text x={XC[j]} y={H - 20} textAnchor="middle" fontSize={fs(13)} fontWeight={700} fill="var(--ink)">{dMon(c.expiry)}</text></g>
         : <text key={c.label} x={XC[j]} y={H - 21} textAnchor="middle" fontSize={fs(13)} fill="var(--slate)">{dMon(c.expiry)}</text>) : null)}
       {/* epoch pills across the top: choose when it settles */}
-      {p.columns.map((c, j) => <g key={`pill${c.label}`} role={p.onColumn && c.open ? "button" : undefined} tabIndex={p.onColumn && c.open ? 0 : -1} aria-pressed={j === sel} aria-label={`Settles in ${c.label}${c.open ? "" : ", closed"}`} style={{ cursor: p.onColumn && c.open ? "pointer" : "default", opacity: c.open ? 1 : 0.4 }}
+      {p.columns.map((c, j) => <g key={`pill${c.label}`} role={p.onColumn && c.open ? "button" : undefined} tabIndex={p.onColumn && c.open ? 0 : -1} aria-pressed={j === sel} aria-label={`Settles in ${c.label}${c.open ? "" : ", closed"}`} style={{ cursor: p.onColumn && c.open ? "pointer" : "default", opacity: c.open || j === sel ? 1 : 0.4 }}
         onPointerDown={(e) => e.stopPropagation()} onClick={() => c.open && p.onColumn?.(c.label)} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && c.open) { e.preventDefault(); p.onColumn?.(c.label); } }}>
         <rect x={XC[j] - 22 * sc} y={10} width={44 * sc} height={30 * sc} rx={15 * sc} fill={j === sel ? "var(--ink)" : "var(--paper)"} stroke={j === sel ? "var(--ink)" : "var(--track)"} strokeWidth={1.5} /><text x={XC[j]} y={10 + 20 * sc} textAnchor="middle" fontSize={fs(15)} fontWeight={700} fill={j === sel ? "var(--on)" : "var(--ink)"}>{c.label}</text></g>)}
     </svg>

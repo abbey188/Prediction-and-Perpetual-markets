@@ -3,12 +3,10 @@ import Link from "next/link";
 import { useState } from "react";
 import TokenMark from "@/components/TokenMark";
 import { MarketsAsset, MarketsEpoch, MarketsAnswer, useMarkets, useNow } from "@/lib/hooks";
-import { Live, PositionRow, useKernel, useLive, usePositions } from "@/lib/live";
+import { Live, PositionRow, useLive, usePositions } from "@/lib/live";
+import MiniPosition from "@/components/MiniPosition";
 import { metaOf } from "@/lib/useMeta";
 import { useOwner } from "@/lib/useOwner";
-import { describe } from "@/lib/trade";
-import { positionValue, specOf } from "@/lib/tradeView";
-import { payoutOf } from "@/lib/payout";
 import { countdown, money, pct, priceText } from "@/lib/format";
 
 const SHAPES = [
@@ -26,18 +24,6 @@ function Spark({ v, up }: { v: number[]; up: boolean }) {
   return <svg width="72" height="24" viewBox="0 0 72 24" aria-hidden><path d={d} fill="none" stroke={up ? "var(--up)" : "var(--down)"} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }
 
-
-function Mini({ r, live, markets, now, pair }: { r: PositionRow; live: Live; markets: MarketsAnswer | null; now: number; pair: boolean }) {
-  const m = live.markets.find((x) => x.key === r.market); const table = useKernel(m?.kernel ?? null); const meta = metaOf(m, live, markets);
-  const val = positionValue(live, r, m, table, now, r.marketState === 1 ? payoutOf(r, BigInt(r.settlementPrice)) : undefined); const fmt = (x: number) => priceText(x, pair);
-  return (
-    <Link href={`/positions/${r.key}`} className="flex gap-3 items-center justify-between py-2.5 px-1 border-t border-ink/10 text-sm hover:bg-ink/[0.03] transition-colors rounded">
-      <span className="font-semibold min-w-0 truncate">{m ? describe(specOf(r), r.short, m, fmt) : "…"} <span className="sub">{meta?.epoch}</span></span>
-      <span className="sub whitespace-nowrap">paid {money(BigInt(r.premium))}</span>
-      <span className="font-bold whitespace-nowrap">worth {val.worth !== null ? money(val.worth) : "—"} {val.change !== null && <span style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</span>}</span>
-    </Link>
-  );
-}
 
 function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; open: boolean; toggle: () => void; now: number; mine: PositionRow[]; live: Live | null; markets: MarketsAnswer | null }) {
   const eps = a.epochs; const firstOpen = eps.findIndex((e) => e.open);
@@ -70,7 +56,7 @@ function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; o
                 </Link>
               : <span key={s.key} className="flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold opacity-40">{s.label} {priceText(a.price, a.pair)}</span>)}
           </div>
-          {mine.length > 0 && live && <div className="pt-4"><div className="sub pb-1">Your open positions</div>{mine.map((r) => <Mini key={r.key} r={r} live={live} markets={markets} now={now} pair={a.pair} />)}</div>}
+          {mine.length > 0 && live && <div className="pt-4"><div className="sub pb-1">Your open positions</div>{mine.map((r) => <MiniPosition key={r.key} r={r} live={live} markets={markets} now={now} pair={a.pair} />)}</div>}
         </div></div>
       </div>
     </div>

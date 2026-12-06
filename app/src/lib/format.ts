@@ -16,3 +16,5 @@ export function countdown(secs: number): string {
 }
 export const shortKey = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 export const dateTime = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** "17:02:11": hours, minutes and seconds, ticking. */
+export function clock(secs: number): string { const s = Math.max(0, Math.floor(secs)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h < 100 ? String(h).padStart(2, "0") : h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }

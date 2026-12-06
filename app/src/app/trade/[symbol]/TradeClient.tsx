@@ -11,8 +11,11 @@ import { explorer, openRange, openShape } from "@/lib/client";
 import { contribAt, GRID } from "@/lib/engine/quote";
 import { modelBars, regionProbs } from "@/lib/engine/insight";
 import { explain } from "@/lib/errors";
-import { countdown, dateTime, money, pct, priceText } from "@/lib/format";
-import { RangeKey, useHistory, useMarkets, useNow } from "@/lib/hooks";
+import { clock as hms, dateTime, money, pct, priceText } from "@/lib/format";
+import { RangeKey, useHistory, useMarkets, useNow, useSmooth } from "@/lib/hooks";
+import MiniPosition from "@/components/MiniPosition";
+import { usePositions } from "@/lib/live";
+import { useOwner } from "@/lib/useOwner";
 import { toMarketState, useKernel, useLive } from "@/lib/live";
 import { breakEven, handleOf, isShapeKey, nodeAt, nodeNum, num, secondNode, SHAPE_KEYS, SHAPE_LABEL, ShapeKey, specFor, WIDTH, widthFor } from "@/lib/trade";
 import { levelsFor, offeredNodes, spotOf, tradeView } from "@/lib/tradeView";
@@ -51,7 +54,8 @@ export default function TradeClient() {
 
   const spotSc = m && live ? spotOf(m, live.prices) : null; const spot = spotSc !== null ? num(spotSc) : asset?.price ?? null;
   const pair = !!asset?.pair; const fmt = (x: number) => priceText(x, pair);
-  const hist = useHistory(symbol ?? null, range, spot);
+  const spotView = useSmooth(spot); const hist = useHistory(symbol ?? null, range, spotView);
+  const { owner } = useOwner(); const mine = usePositions(owner, 0).filter((r) => r.market === m?.key && r.marketState === 0);
   useEffect(() => { if (m && spotSc !== null && node === null) setNode(nodeAt(m, num(spotSc))); }, [m, spotSc, node]);
 
   const bucket = Math.floor(now / 4);
@@ -64,7 +68,7 @@ export default function TradeClient() {
   const ms = useMemo(() => (m && table ? toMarketState(m, table) : null), [m, table]);
   const bars = useMemo(() => (ms && spotSc !== null ? modelBars(ms, spotSc, BigInt(now)) : null), [ms, spotSc, bucket]); // eslint-disable-line react-hooks/exhaustive-deps
   const probs = useMemo(() => (ms && spotSc !== null ? regionProbs(ms, spotSc, BigInt(now)) : null), [ms, spotSc, bucket]); // eslint-disable-line react-hooks/exhaustive-deps
-  const offered = useMemo(() => (view !== "default" && (shape === "higher" || shape === "lower") && live && m && table ? offeredNodes(live, m, table, shape === "lower", stakeMicro, now, wd) : null), [view, shape, live, m, table, stakeMicro, wd, bucket]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offered = useMemo(() => ((view === "default" || shape === "higher" || shape === "lower") && live && m && table ? offeredNodes(live, m, table, view === "default" ? short : shape === "lower", stakeMicro, now, view === "default" ? 8 : wd) : null), [view, short, shape, live, m, table, stakeMicro, wd, bucket]); // eslint-disable-line react-hooks/exhaustive-deps
   // a Higher/Lower handle that starts on a level the market would refuse moves to the nearest one it offers (once per choice, so dragging into a hatched zone is left alone)
   const snap = useRef(true); useEffect(() => { snap.current = true; }, [view, shape, short]);
   useEffect(() => {
@@ -87,18 +91,21 @@ export default function TradeClient() {
       setSheet("done");
     } catch (e) { const x = explain(e); setProblem(`${x.title}. ${x.message}`); setSheet("confirm"); toast({ text: x.title }); }
   };
+  // landing on a market that is closed for entry (an old link, a market that just ended): move to the nearest one that is open
+  useEffect(() => { if (!asset || !ep || ep.open) return; const alt = asset.epochs.find((e) => e.open && e.label === "24h") ?? asset.epochs.find((e) => e.open); if (alt) { const q = new URLSearchParams(window.location.search); q.set("e", alt.label); router.replace(`/trade/${symbol}?${q}`, { scroll: false }); } }, [asset, ep?.label, ep?.open]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickEpoch = (label: string) => { const q = new URLSearchParams(window.location.search); q.set("e", label); router.replace(`/trade/${symbol}?${q}`, { scroll: false }); };
 
   if (!asset && markets.loading) return <div className="max-w-[1760px] mx-auto"><div className="skel h-[620px]" /></div>;
   if (!asset) return <div className="max-w-[640px] mx-auto panel p-6"><div className="font-bold">No market for {symbol}</div><Link href="/" className="cta mt-4">Back to markets</Link></div>;
   const closed = !ep?.open; const up = (asset.change24h ?? 0) >= 0;
-  const handle = view === "default" ? null : node;
-  const shown = view === "default" ? liveChoice : liveChoice;
+  const handle = view === "default" ? (liveChoice ? handleOf(liveChoice.spec, liveChoice.short) : null) : node;
+  const shown = liveChoice;
 
   // "If SOL ends at": five outcomes across the grid, what the chosen position pays at each and how likely it is to end near there
   const centre = m && spotSc !== null ? nodeAt(m, num(spotSc)) : 0;
   const outs = m && tv?.ok && chosen && probs ? [-16, -8, 0, 8, 16].map((d) => { const k = Math.max(0, Math.min(GRID - 1, centre + d)); const got = contribAt(chosen.spec, tv.units, chosen.short, k); let near = 0; for (let j = Math.max(0, k - 4); j <= Math.min(GRID - 1, k + 4); j++) near += probs[j]; return { k, price: nodeNum(m, k), got, bar: Number(got) / Number(tv.units), near }; }) : [];
   const payAt = (k: number) => (tv?.ok && chosen ? money(contribAt(chosen.spec, tv.units, chosen.short, k)) : null);
+  const ps = hist.series?.p ?? []; const fallback = ps.length ? { lo: Math.min(...ps) * 0.97, hi: Math.max(...ps) * 1.03 } : { lo: 0, hi: 1 };
   const columns = asset.epochs.map((e) => ({ label: e.label, open: e.open, expiry: e.expiryTs ?? null }));
   const settleText = ep?.expiryTs ? dateTime(ep.expiryTs) : "";
   const second = view !== "default" && node !== null ? secondNode(shape, node, wd) : null;
@@ -119,10 +126,10 @@ export default function TradeClient() {
                 <div><div className="sub mb-1">Price</div><div className="seg" role="group" aria-label="Price as"><button aria-pressed={!candles} onClick={() => setCandles(false)}>Line</button><button aria-pressed={candles} onClick={() => setCandles(true)}>Candles</button></div></div>
                 {candles && <div><div className="sub mb-1">Wicks we leave out</div><div className="seg" role="group" aria-label="Wicks"><button aria-pressed={!wicks} onClick={() => setWicks(false)}>Hidden</button><button aria-pressed={wicks} onClick={() => setWicks(true)}>Shown</button></div></div>}
               </div>}</div>}
-            {ep?.expiryTs && now > 0 && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{countdown(ep.expiryTs - now)}</div></div>}
+            {ep?.expiryTs && now > 0 && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{hms(ep.expiryTs - now)}</div></div>}
           </div>
         </div>
-        <TradeChart series={hist.series} spot={spot ?? 0} gridLo={m ? num(m.gridLo) : 0} gridHi={m ? num(m.gridHi) : 1} bars={bars} spec={shown?.spec ?? null} short={shown?.short ?? false} fmt={fmt} now={now} range={range}
+        <TradeChart series={hist.series} spot={spotView ?? 0} gridLo={m ? num(m.gridLo) : fallback.lo} gridHi={m ? num(m.gridHi) : fallback.hi} bars={bars} spec={shown?.spec ?? null} short={shown?.short ?? false} fmt={fmt} now={now} range={range}
           columns={columns} column={epoch} onColumn={pickEpoch} handle={handle} onHandle={view === "default" ? undefined : setNode} second={second} onSecond={view === "default" || node === null ? undefined : (k) => setWd(widthFor(shape, node, k))}
           handleLabels={shape === "near" || shape === "far" ? { first: "centre", second: "range" } : { first: "starts paying", second: "full pay" }} offered={offered} hoverNode={hoverNode} payAt={payAt}
           breakEven={be ? { price: be.price, text: `Break-even ${fmt(be.price)} (${be.move >= 0 ? "+" : "−"}${Math.abs(be.move * 100).toFixed(1)}%)` } : null} candles={view === "pro" && candles} wicks={wicks} risk={tv?.ok ? heat(tv.chance) : undefined} />
@@ -136,13 +143,14 @@ export default function TradeClient() {
             {view === "pro" && tv && <span className="text-right font-semibold" style={{ color: o.got >= tv.premium ? "var(--up)" : "var(--down)" }}>{o.got >= tv.premium ? "+" : "−"}{money(o.got >= tv.premium ? o.got - tv.premium : tv.premium - o.got).replace("−", "")}</span>}
           </div>)}
         </div>}
+        {mine.length > 0 && live && <div className="pt-2"><div className="sub px-1 pb-1">Your open positions in this market</div>{mine.map((r) => <MiniPosition key={r.key} r={r} live={live} markets={markets.data ?? null} now={now} pair={pair} />)}</div>}
       </div>
 
       <aside className="panel w-[360px] flex-none p-5 flex flex-col gap-4 sticky top-6" aria-label="Open a position">
         {sheet === "none" && <>
           <div className="seg w-full" role="group" aria-label="View">{VIEWS.map((v) => <button key={v.key} className="flex-1" aria-pressed={view === v.key} onClick={() => setView(v.key)}>{v.label}</button>)}</div>
           <div key={view} className="enter flex flex-col gap-4">
-          {closed && <div className="text-sm rounded-xl bg-chip p-3"><b>No entry right now.</b> <span className="text-slate">{ep?.reason ?? "This market is not open for entry."}</span></div>}
+          {closed && <div className="text-sm rounded-xl bg-chip p-3 font-semibold">{ep?.reason ? ep.reason.charAt(0).toUpperCase() + ep.reason.slice(1) : "Not open for entry right now"}</div>}
           {view === "default" ? <>
             <div className="seg w-full" role="group" aria-label="Direction">{[false, true].map((s) => <button key={String(s)} className="flex-1" aria-pressed={short === s} onClick={() => { setShort(s); setLevelIdx(2); }}>{s ? "Lower" : "Higher"}</button>)}</div>
             <div className="font-bold text-sm">Starts paying when the price ends {short ? "below" : "above"}</div>
@@ -171,7 +179,7 @@ export default function TradeClient() {
             {tv?.ok ? <>
               {view === "predictor" && <div className="flex gap-6"><div><div className="sub">Chance of profit</div><div className="big text-[30px]" style={{ color: heat(tv.chance) }}>{Math.round(tv.chance * 100)}%</div></div><div><div className="sub">Pays up to</div><div className="big text-[30px]">{tv.multiple.toFixed(1)}×</div></div></div>}
               {view === "default" && <div><div className="kv"><span>Most you can lose</span><b>{money(tv.premium)}</b></div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="sub pt-1">Fee of {money(tv.fee)} included in the cost.</div></div>}
-              {view === "pro" && <div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="kv"><span>Chance of profit</span><b>{Math.round(tv.chance * 100)}%</b></div><div className="kv"><span>Fair price</span><b>{money(tv.fair)}</b></div><div className="kv"><span>Fee and price-lag charge</span><b>{money(tv.fee)} + {money(tv.lag)}</b></div><div className="kv"><span>If you closed right away</span><b>{tv.closeValue !== null ? money(tv.closeValue) : "not yet"}</b></div><div className="kv"><span>Most you can lose</span><b>{money(tv.premium)}</b></div></div>}
+              {view === "pro" && <div><div className="kv"><span>Most you can get</span><b>{money(tv.maxPayout)} ({tv.multiple.toFixed(1)}×)</b></div><div className="kv"><span>Chance of profit</span><b>{Math.round(tv.chance * 100)}%</b></div><div className="kv"><span>Fair price</span><b>{money(tv.fair)}</b></div><div className="kv"><span>Fee and price-lag charge</span><b>{money(tv.fee)} + {money(tv.lag)}</b></div><div className="kv"><span>If you closed right away</span><b>{tv.closeValue !== null ? money(tv.closeValue) : "not yet"}</b></div></div>}
             </> : tv?.refusal ? <div className="rounded-xl bg-chip p-3 text-sm"><div className="font-bold">{tv.refusal.title}</div><div className="text-slate pt-0.5">{tv.refusal.message}</div>{tv.maxStake > 0n && <div className="pt-1">The largest this position takes now is {money(tv.maxStake)}.</div>}</div> : null}
           </div>
           {err && <div className="sub">Live data is not loading: {err}</div>}
