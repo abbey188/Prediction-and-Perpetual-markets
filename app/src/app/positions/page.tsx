@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import TokenMark from "@/components/TokenMark";
+import Segmented from "@/components/Segmented";
 import { clock, dateTime, money, pct, priceText } from "@/lib/format";
 import { TradeRow, useMarkets, useNow, useTrades } from "@/lib/hooks";
 import { Live, PositionRow, useKernel, useLive, usePositions } from "@/lib/live";
@@ -60,9 +61,7 @@ export default function Positions() {
   return (
     <div className="max-w-[1040px] mx-auto">
       <h1 className="sr-only">Positions</h1>
-      <div className="flex justify-between items-center pb-4">
-        <div className="seg" role="group" aria-label="Positions"><button aria-pressed={tab === "open"} onClick={() => pick("open")}>Open{open.length ? ` · ${open.length}` : ""}</button><button aria-pressed={tab === "settled"} onClick={() => pick("settled")}>Settled{nSettled ? ` · ${nSettled}` : ""}</button></div>
-      </div>
+      <div className="pb-5"><Segmented large label="Positions" value={tab} onChange={pick} options={[{ key: "open", label: "Open", badge: open.length }, { key: "settled", label: "Settled", badge: nSettled }]} /></div>
       {!empty && <div className="grid gap-4 px-6 pb-2 sub" style={{ gridTemplateColumns: COLS }}><span /><span>Entered at</span><span>Paid</span><span>{tab === "open" ? "Settles in" : "Settled"}</span><span className="text-right">{tab === "open" ? "Worth now" : "Result"}</span></div>}
       <div key={tab} className="enter flex flex-col gap-1.5">
         {!live && [0, 1, 2].map((i) => <div key={i} className="skel h-[62px]" />)}

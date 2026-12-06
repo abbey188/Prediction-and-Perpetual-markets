@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import TokenMark from "@/components/TokenMark";
+import Segmented from "@/components/Segmented";
 import TradeChart from "@/components/TradeChart";
 import { useToast } from "@/components/Toast";
 import { claimAndClose, exitPosition, explorer } from "@/lib/client";
@@ -72,7 +73,7 @@ export default function PositionClient() {
         {val.phase === "open" || val.phase === "settling" ? <>
           <TradeChart series={hist.series} spot={spotView ?? 0} gridLo={num(m.gridLo)} gridHi={num(m.gridHi)} bars={bars} spec={spec} short={r.short} fmt={fmt} now={now} range={range} handle={null} columns={cols} column={meta.epoch}
             risk={risk} entry={entry} nowLabel={ifNow !== null && ifNowChange !== null ? { text: `${money(ifNow)} ${pct(ifNowChange)}`, color: ifNowChange >= 0 ? "var(--up)" : "var(--down)" } : null} />
-          <div className="seg self-start" role="group" aria-label="Chart range">{RANGES.map((x) => <button key={x} aria-pressed={range === x} onClick={() => setRange(x)}>{x}</button>)}</div>
+          <div className="self-start"><Segmented label="Chart range" value={range} onChange={setRange} options={RANGES.map((x) => ({ key: x, label: x }))} /></div>
         </> : <div className="panel p-7 flex flex-col gap-4 mt-2">
           <div className="font-extrabold text-xl tracking-tight">{val.phase === "void" ? "This market was voided" : won ? "Your position paid more than it cost" : "Your position paid less than it cost"}</div>
           <div><div className="big text-[56px]" style={{ color: won ? "var(--up)" : "var(--ink)" }}>{val.worth !== null ? money(val.worth) : "…"} <span className="sub font-semibold text-base">USDC</span></div>

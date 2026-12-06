@@ -5,6 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import TokenMark from "@/components/TokenMark";
+import Segmented from "@/components/Segmented";
 import TradeChart from "@/components/TradeChart";
 import { useToast } from "@/components/Toast";
 import { explorer, openRange, openShape } from "@/lib/client";
@@ -133,7 +134,7 @@ export default function TradeClient() {
           columns={columns} column={epoch} onColumn={pickEpoch} handle={handle} onHandle={view === "default" ? undefined : setNode} second={second} onSecond={view === "default" || node === null ? undefined : (k) => setWd(widthFor(shape, node, k))}
           handleLabels={shape === "near" || shape === "far" ? { first: "centre", second: "range" } : { first: "starts paying", second: "full pay" }} offered={offered} hoverNode={hoverNode} payAt={payAt}
           breakEven={be ? { price: be.price, text: `Break-even ${fmt(be.price)} (${be.move >= 0 ? "+" : "−"}${Math.abs(be.move * 100).toFixed(1)}%)` } : null} candles={view === "pro" && candles} wicks={wicks} risk={tv?.ok ? heat(tv.chance) : undefined} />
-        <div className="seg self-start" role="group" aria-label="Chart range">{RANGES.map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>)}</div>
+        <div className="self-start"><Segmented label="Chart range" value={range} onChange={setRange} options={RANGES.map((r) => ({ key: r, label: r }))} /></div>
         {outs.length > 0 && <div className="pt-2">
           <div className="sub px-1 pb-1">If {asset.symbol} ends at</div>
           {outs.map((o) => <div key={o.k} onPointerEnter={() => setHoverNode(o.k)} onPointerLeave={() => setHoverNode(null)} className="grid items-center gap-4 py-2 px-1 border-t border-ink/10 text-sm hover:bg-ink/[0.03] transition-colors" style={{ gridTemplateColumns: view === "pro" ? "100px 1fr 60px 80px 80px" : view === "predictor" ? "100px 1fr 60px 80px" : "100px 1fr 80px" }}>
@@ -148,11 +149,11 @@ export default function TradeClient() {
 
       <aside className="panel w-[360px] flex-none p-5 flex flex-col gap-4 sticky top-6" aria-label="Open a position">
         {sheet === "none" && <>
-          <div className="seg w-full" role="group" aria-label="View">{VIEWS.map((v) => <button key={v.key} className="flex-1" aria-pressed={view === v.key} onClick={() => setView(v.key)}>{v.label}</button>)}</div>
+          <Segmented fill label="View" value={view} onChange={setView} options={VIEWS.map((v) => ({ key: v.key, label: v.label }))} />
           <div key={view} className="enter flex flex-col gap-4">
           {closed && <div className="text-sm rounded-xl bg-chip p-3 font-semibold">{ep?.reason ? ep.reason.charAt(0).toUpperCase() + ep.reason.slice(1) : "Not open for entry right now"}</div>}
           {view === "default" ? <>
-            <div className="seg w-full" role="group" aria-label="Direction">{[false, true].map((s) => <button key={String(s)} className="flex-1" aria-pressed={short === s} onClick={() => { setShort(s); setLevelIdx(2); }}>{s ? "Lower" : "Higher"}</button>)}</div>
+            <Segmented fill label="Direction" value={short ? "lower" : "higher"} onChange={(k) => { setShort(k === "lower"); setLevelIdx(2); }} options={[{ key: "higher", label: "Higher" }, { key: "lower", label: "Lower" }]} />
             <div className="font-bold text-sm">Starts paying when the price ends {short ? "below" : "above"}</div>
             <div className="flex flex-col gap-1.5">
               {levels.length === 0 && <div className="skel h-12" />}
