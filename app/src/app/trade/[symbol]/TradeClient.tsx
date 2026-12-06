@@ -124,8 +124,8 @@ export default function TradeClient() {
           <div className="flex gap-4 items-center">
             {view === "pro" && <div className="relative"><button className="chip" aria-expanded={settings} onClick={() => setSettings(!settings)}>Chart settings</button>
               {settings && <div className="absolute top-11 right-0 z-10 bg-paper rounded-xl p-3 shadow-2xl border border-track w-[210px] flex flex-col gap-3">
-                <div><div className="sub mb-1">Price</div><div className="seg" role="group" aria-label="Price as"><button aria-pressed={!candles} onClick={() => setCandles(false)}>Line</button><button aria-pressed={candles} onClick={() => setCandles(true)}>Candles</button></div></div>
-                {candles && <div><div className="sub mb-1">Wicks we leave out</div><div className="seg" role="group" aria-label="Wicks"><button aria-pressed={!wicks} onClick={() => setWicks(false)}>Hidden</button><button aria-pressed={wicks} onClick={() => setWicks(true)}>Shown</button></div></div>}
+                <div><div className="sub mb-1">Price</div><div className="seg" role="group" aria-label="Price as"><button aria-pressed={!candles} onClick={() => setCandles(false)}>Line</button><button aria-pressed={candles} onClick={() => setCandles(true)}>Candle</button></div></div>
+                {candles && <div><div className="sub mb-1">Wicks</div><div className="seg" role="group" aria-label="Wicks"><button aria-pressed={!wicks} onClick={() => setWicks(false)}>Hidden</button><button aria-pressed={wicks} onClick={() => setWicks(true)}>Shown</button></div></div>}
               </div>}</div>}
             {ep?.expiryTs && now > 0 && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{hms(ep.expiryTs - now)}</div></div>}
           </div>
