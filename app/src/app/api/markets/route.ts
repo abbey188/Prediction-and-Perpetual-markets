@@ -9,6 +9,7 @@ import { P, parsePriceAccount, priceAccount, serverProgram } from "@/lib/server/
 import { readProtocol, fundingOpensAt, freeCover, marketStateOf, Protocol } from "@/lib/server/protocol";
 import { SC, feeConfig, paramsFrom, Spec } from "@/lib/engine/quote";
 import { largestStake } from "@/lib/engine/insight";
+import { tokenOf } from "@/lib/tokens";
 
 // the configured Hermes first (its key stays on the server), then the free public one, so the page still has prices if the keyed endpoint is down
 const HERMES = [process.env.HERMES_URL ?? "https://pyth.dourolabs.app/hermes", "https://hermes.pyth.network"];
@@ -72,7 +73,7 @@ export async function GET() {
         const f = fundingOpensAt(p.schedule, now, e.durationSecs);
         return { label: LABEL[e.durationSecs], durationSecs: e.durationSecs, open: false, opensAt: f.opensAt, reason: f.reason ?? "no market is open for entry right now" };
       }));
-      return { symbol, name: a.name, pair: !!a.legs, price, change24h, spark: line, epochs: epochs.sort((x, y) => x.durationSecs - y.durationSecs) };
+      return { symbol, name: tokenOf(symbol).name, token: tokenOf(symbol), pair: !!a.legs, price, change24h, spark: line, epochs: epochs.sort((x, y) => x.durationSecs - y.durationSecs) };
     }));
     return Response.json({ serverTime: now, assets: out, source: { price: priceSource, history: "Coinbase spot", markets: "Solana devnet" } }, { headers: { "Cache-Control": "public, s-maxage=5, stale-while-revalidate=20" } });
   } catch (e) { return Response.json({ error: String(e).slice(0, 300) }, { status: 502 }); }

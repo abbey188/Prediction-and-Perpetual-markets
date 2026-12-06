@@ -33,6 +33,9 @@ async function main() {
   check("an open epoch names its market, settle time and vault; a closed one says why", assets.every((a) => a.epochs.every((e: any) => e.open ? (typeof e.market === "string" && e.expiryTs > mk.body.serverTime && BigInt(e.vault) >= 0n) : typeof e.reason === "string")));
   check("the largest stake, when given, is a positive amount", assets.every((a) => a.epochs.every((e: any) => !e.open || e.maxStake == null || BigInt(e.maxStake) >= 0n)));
 
+  check("each asset carries its real token data: name, logo, Pyth symbol; a pair carries its two legs", assets.every((a) => a.token?.name && (a.pair ? a.token.legs?.length === 2 && a.token.legs.every((l: any) => l.image) : a.token.image && /^Crypto\.[A-Z]+\/USD$/.test(a.token.pythSymbol))));
+  const logo = await fetch(BASE + assets.find((a) => !a.pair).token.image); check("a logo is served as an image", logo.status === 200 && (logo.headers.get("content-type") ?? "").startsWith("image/"));
+
   console.log("live state");
   const lv = await get("/api/live");
   check("config, pool, schedule and per-asset epochs", lv.status === 200 && lv.body.config?.baseFeeBps !== undefined && lv.body.pool && lv.body.schedule?.periodSecs > 0 && Object.keys(lv.body.assets).length >= 7);

@@ -127,3 +127,7 @@ Grey bars are labelled "model", not "market": there is no order book. See `docs/
 - Every USDC amount carries a dollar sign: costs, payouts, fees, values, balances, amount chips. SOL, BTC and ETH prices carry it too (axis, flags, levels, entry). Pair markets (ETH/BTC, DOGE/SOL) are ratios and carry none.
 - Amount chips are $25, $50, $100, $500. Default $25.
 - Capacity warning: with 100 test USDC seeded per market, a $100 or $500 position can be refused (a payout up to 4x needs liability cover). Seed vaults and the pool larger before the demo, or the refusal copy will show.
+
+## Real token data (6 Dec)
+
+Symbols, names and logos are real, not drawn. `tools/fetch-token-meta.mjs` reads Pyth's metadata for each feed id in the registry (symbol such as `Crypto.SOL/USD`, description) and CoinGecko's coin data (name, logo), saves the logos under `app/public/tokens/` and writes `app/src/lib/tokens.json` once, so the running app calls no third party for them. A pair is drawn from its two legs' logos. `integration/src/tokens.test.ts` checks that every listed asset's Pyth symbol, feed id and logo hash agree with the registry the program trades on. Pyth publishes no logos; the logos are CoinGecko's. Credit CoinGecko in the docs and the footer.
