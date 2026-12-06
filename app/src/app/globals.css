@@ -6,7 +6,7 @@
   --bg: #0C121D; --paper: #141C2B; --chip: #1D2738; --ink: #E9EEF6; --slate: #8C98AE; --on: #0C121D;
   --sk1: #18212F; --sk2: #222E42; --track: #2A3650; --blue: #4C86FF;
   --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
-  --amber: #f0b24b; --rose: #f26b83; --up: #33d69f; --down: #ff6a55; --warn: #ff9a3c; --live: #3cf2d2;
+  --amber: #f0b24b; --hot: #F2542D; --on-blue: #FFFFFF; --rose: #f26b83; --up: #33d69f; --down: #ff6a55; --warn: #ff9a3c; --live: #3cf2d2;
   /* names the older lab page still uses */
   --surface: var(--paper); --line: var(--track); --mute: var(--slate);
   color-scheme: dark;
@@ -15,7 +15,7 @@
   --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --on: #FFFFFF;
   --sk1: #DDE4EC; --sk2: #EEF2F6; --track: #D5DCE6; --blue: #2A66F0;
   --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
-  --amber: #94600b; --rose: #bf2d47; --up: #0f8a5f; --down: #d1352b; --warn: #b8570f; --live: #0a9c86;
+  --amber: #94600b; --hot: #D63A12; --on-blue: #FFFFFF; --rose: #bf2d47; --up: #0f8a5f; --down: #d1352b; --warn: #b8570f; --live: #0a9c86;
   color-scheme: light;
 }
 @theme inline {
@@ -39,6 +39,8 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 .chip { padding: 7px 14px; border-radius: 10px; background: var(--chip); font-size: 14px; font-weight: 700; color: var(--slate); transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--on); }
 .chip:active { scale: .96; }
+.handle:focus-visible { outline: none; }
+.handle:focus-visible rect { stroke-width: 5; }
 .cta { display: block; width: 100%; background: var(--ink); color: var(--on); text-align: center; border-radius: 12px; padding: 15px; font-weight: 700; font-size: 16px; transition: scale .15s ease-out, opacity .15s ease-out; }
 .cta:active { scale: .97; }
 .cta:disabled { opacity: .35; cursor: not-allowed; }
@@ -52,7 +54,20 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 @keyframes pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @keyframes ghost { 0%, 100% { opacity: .15; } 50% { opacity: .75; } }
 @media (prefers-reduced-motion: no-preference) { .ghost { animation: ghost 3.2s ease-in-out infinite; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* reduced motion: no movement (scale, sliding, pulsing); colour changes still tell you what you pressed */
+@media (prefers-reduced-motion: reduce) { .press:active, .cta:active, .chip:active { scale: 1; } .skel { animation: none; } .ghost { animation: none; } .grid { transition: none !important; } }
+a, button, input, [role="button"], [role="slider"] { touch-action: manipulation; }
+.skip { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--ink); color: var(--on); padding: 10px 16px; border-radius: 10px; font-weight: 700; }
+.skip:focus { left: 8px; }
+.amount { outline: none; }
+.amount:focus-visible { border-color: var(--blue); }
+.menu-item { text-align: left; padding: 10px 12px; border-radius: 10px; font-weight: 600; font-size: 14px; transition: background-color .15s ease-out; }
+.menu-item:hover { background: var(--chip); }
+.seg > button:hover:not([aria-pressed="true"]), .chip:hover:not([aria-pressed="true"]) { color: var(--ink); }
+.cta:hover:not(:disabled) { opacity: .88; }
+.level:hover { background: var(--sk2); }
+@media (pointer: coarse) { .chip, .seg > button { min-height: 44px; } .cta { min-height: 48px; } .level { min-height: 48px; } }
+@media (pointer: fine) { .chip, .seg > button { min-height: 36px; } }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 /* the wallet adapter's own button, in our colours */

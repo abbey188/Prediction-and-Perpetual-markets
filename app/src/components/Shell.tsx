@@ -3,17 +3,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, Suspense, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { ToastProvider, useToast } from "./Toast";
 import { explorer, getTestUsdc } from "@/lib/client";
 import { useBalances, useFaucet } from "@/lib/hooks";
 import { explain } from "@/lib/errors";
-import { countdown, money } from "@/lib/format";
+import { countdown, money, shortKey } from "@/lib/format";
 
 function ThemeToggle() {
   const [light, setLight] = useState(false);
   useEffect(() => { setLight(document.documentElement.dataset.theme === "light"); }, []);
-  const flip = () => { const next = light ? "dark" : "light"; document.documentElement.dataset.theme = next; try { localStorage.setItem("wl-theme", next); } catch {} setLight(!light); };
+  const flip = () => { const next = light ? "dark" : "light"; document.documentElement.dataset.theme = next; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "light" ? "#E8EDF2" : "#0C121D"); try { localStorage.setItem("wl-theme", next); } catch {} setLight(!light); };
   return (
     <button onClick={flip} aria-label={light ? "Switch to dark theme" : "Switch to light theme"} className="press w-[38px] h-[38px] rounded-xl bg-paper text-ink flex items-center justify-center">
       {light
@@ -48,25 +48,41 @@ function Balance() {
   );
 }
 
+function WalletPill() {
+  const wallet = useWallet(); const modal = useWalletModal(); const toast = useToast(); const [open, setOpen] = useState(false);
+  if (!wallet.publicKey) return <button className="press h-[38px] px-4 rounded-xl bg-ink text-on font-bold text-sm whitespace-nowrap" onClick={() => modal.setVisible(true)}>Connect wallet</button>;
+  const key = wallet.publicKey.toBase58();
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Wallet ${key}`} className="press flex items-center gap-2 h-[38px] px-3.5 rounded-xl bg-paper font-bold text-sm whitespace-nowrap hover:bg-chip"><span className="w-2 h-2 rounded-full" style={{ background: "var(--up)" }} aria-hidden />{shortKey(key)}</button>
+      {open && <div className="absolute right-0 top-11 z-40 w-[200px] bg-paper rounded-2xl p-2 flex flex-col shadow-2xl border border-track">
+        <button className="menu-item" onClick={() => { navigator.clipboard?.writeText(key).then(() => toast({ text: "Address copied" })).catch(() => {}); setOpen(false); }}>Copy address</button>
+        <button className="menu-item" onClick={() => { setOpen(false); modal.setVisible(true); }}>Change wallet</button>
+        <button className="menu-item" onClick={() => { setOpen(false); wallet.disconnect(); }}>Disconnect</button></div>}
+    </div>
+  );
+}
+
 function Nav() {
   const path = usePathname();
   const tab = (href: string, label: string, on: boolean) => (
-    <Link href={href} aria-current={on ? "page" : undefined} className={`px-3 sm:px-4 py-2 rounded-xl text-[15px] font-semibold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
+    <Link href={href} aria-current={on ? "page" : undefined} className={`relative px-1 py-3 text-[15px] font-bold transition-colors ${on ? "text-ink" : "text-slate hover:text-ink"}`}>{label}{on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-ink rounded" aria-hidden />}</Link>
   );
-  return <nav className="flex gap-1 flex-1 justify-center">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
+  return <nav aria-label="Main" className="flex gap-6 px-4 sm:px-8 border-b border-ink/10">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
-      <header className="flex items-center gap-2 sm:gap-4 px-3 sm:px-10 py-4 sm:py-5">
-        <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight sm:w-[190px]" aria-label="Wickless home">
-          <img src="/mark-dark.svg" alt="" className="h-7 dark-only" /><img src="/mark.svg" alt="" className="h-7 light-only" /><span className="hidden sm:inline">wickless</span>
+      <a href="#main" className="skip">Skip to content</a>
+      <header className="flex items-center justify-between gap-2 sm:gap-4 px-4 sm:px-10 py-4 sm:py-5">
+        <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight" aria-label="Wickless home">
+          <img src="/mark-dark.svg" alt="" width={16} height={28} className="h-7 w-auto dark-only" /><img src="/mark.svg" alt="" width={16} height={28} className="h-7 w-auto light-only" /><span translate="no">wickless</span>
         </Link>
-        <Suspense fallback={<nav className="flex-1" />}><Nav /></Suspense>
-        <div className="flex items-center gap-2"><Balance /><WalletMultiButton /><ThemeToggle /></div>
+        <div className="flex items-center gap-2"><Balance /><WalletPill /><ThemeToggle /></div>
       </header>
-      <main className="flex-1 px-4 sm:px-8 pb-16">{children}</main>
+      <Suspense fallback={<nav className="h-12 border-b border-ink/10" />}><Nav /></Suspense>
+      <main id="main" className="flex-1 px-4 sm:px-8 pt-6 pb-16">{children}</main>
     </ToastProvider>
   );
 }

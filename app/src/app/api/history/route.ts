@@ -20,6 +20,6 @@ export async function GET(req: Request) {
   const end = Math.floor(Date.now() / 1000 / r.gran) * r.gran; const start = end - r.secs;
   try {
     const rows = a.legs ? await pairCandles(a.legs[0], a.legs[1], r.gran, start, end) : await candles(a.product!, r.gran, start, end);
-    return Response.json({ symbol, range, granularity: r.gran, t: rows.map((x) => x[0]), p: rows.map((x) => x[4]), source: "Coinbase spot" }, { headers: { "Cache-Control": `public, s-maxage=${r.cache}, stale-while-revalidate=${r.cache * 4}` } });
+    return Response.json({ symbol, range, granularity: r.gran, t: rows.map((x) => x[0]), p: rows.map((x) => x[4]), l: rows.map((x) => x[1]), h: rows.map((x) => x[2]), source: "Coinbase spot" }, { headers: { "Cache-Control": `public, s-maxage=${r.cache}, stale-while-revalidate=${r.cache * 4}` } });
   } catch (e) { return Response.json({ error: String(e).slice(0, 200) }, { status: 502 }); }
 }

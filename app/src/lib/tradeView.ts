@@ -82,3 +82,15 @@ export function positionValue(live: Live, r: PositionRow, m: LiveMarket | undefi
   const closable = live.config.exitEnabled && ex.ok;
   return { phase, worth: ex.ok ? ex.payout : null, paid, change: ex.ok ? Number(ex.payout - paid) / Number(paid) : null, canClose: closable, closeReason: closable ? null : !live.config.exitEnabled ? "ExitOff" : ex.reason ?? null };
 }
+
+/** For a Higher/Lower position: for each grid node, whether a position with its first handle there is offered at this amount (false where the program would refuse it). The chart hatches the others. */
+export function offeredNodes(live: Live, m: LiveMarket, table: bigint[], short: boolean, stakeMicro: bigint, now: number, widthSteps = 8, step = 2): boolean[] {
+  const spot = spotOf(m, live.prices); const out: boolean[] = Array(65).fill(false); if (spot === null || !isOpenForEntry(m, now)) return out;
+  const ms = toMarketState(m, table), cfg = feeOf(live.config, m), vault = BigInt(m.vault), n = BigInt(now);
+  for (let k = 0; k < 65; k += step) {
+    const lo = short ? k - widthSteps : k; if (lo < 0 || lo + widthSteps > 64) continue;
+    const spec: Spec = { kind: "range", ia: lo, ib: lo + widthSteps }, units = unitsForStakeSpec(ms, cfg, spot, n, vault, spec, short, stakeMicro);
+    const ok = units > 0n && admission(ms, cfg, spot, n, vault, spec, units, short).ok; for (let j = k; j < Math.min(65, k + step); j++) out[j] = ok;
+  }
+  return out;
+}

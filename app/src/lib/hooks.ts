@@ -49,7 +49,7 @@ export const useMarkets = () => usePoll<MarketsAnswer>("/api/markets", 10_000);
 
 // ---- the chart: history for a range, with the live price as its last point
 export type RangeKey = "1D" | "5D" | "1M" | "3M" | "1Y";
-interface HistoryAnswer { symbol: string; range: RangeKey; granularity: number; t: number[]; p: number[]; source: string }
+interface HistoryAnswer { symbol: string; range: RangeKey; granularity: number; t: number[]; p: number[]; l?: number[]; h?: number[]; source: string }
 const TTL: Record<RangeKey, number> = { "1D": 60_000, "5D": 300_000, "1M": 900_000, "3M": 3_600_000, "1Y": 3_600_000 };
 const historyCache = new Map<string, { at: number; v: HistoryAnswer }>();
 export function useHistory(symbol: string | null, range: RangeKey, livePrice: number | null) {
@@ -63,7 +63,13 @@ export function useHistory(symbol: string | null, range: RangeKey, livePrice: nu
       .catch((e) => { if (alive) setError(String(e?.message ?? e)); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [key, symbol, range]);
-  const series = useMemo(() => answer ? (livePrice ? withLivePrice(answer.t, answer.p, now, livePrice, answer.granularity) : { t: answer.t, p: answer.p }) : null, [answer, livePrice, now]);
+  const series = useMemo(() => {
+    if (!answer) return null;
+    const base = livePrice && now > 0 ? withLivePrice(answer.t, answer.p, now, livePrice, answer.granularity) : { t: answer.t, p: answer.p };
+    // lows and highs line up with the closes except where the live price replaced or extended the last candle
+    const fit = (a?: number[], fallback?: number[]) => a ? (base.t.length === a.length ? a : [...a.slice(0, base.t.length - 1), (fallback ?? base.p)[base.t.length - 1]]) : undefined;
+    return { ...base, l: fit(answer.l), h: fit(answer.h) };
+  }, [answer, livePrice, now]);
   return { series, granularity: answer?.granularity ?? null, source: answer?.source ?? null, loading, error, stale: error !== null && answer !== null };
 }
 

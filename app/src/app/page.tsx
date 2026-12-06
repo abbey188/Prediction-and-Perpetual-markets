@@ -2,8 +2,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import TokenMark from "@/components/TokenMark";
-import { MarketsAsset, MarketsEpoch, useMarkets, useNow } from "@/lib/hooks";
-import { countdown, pct, priceText } from "@/lib/format";
+import { MarketsAsset, MarketsEpoch, MarketsAnswer, useMarkets, useNow } from "@/lib/hooks";
+import { Live, PositionRow, useKernel, useLive, usePositions } from "@/lib/live";
+import { metaOf } from "@/lib/useMeta";
+import { useOwner } from "@/lib/useOwner";
+import { describe } from "@/lib/trade";
+import { positionValue, specOf } from "@/lib/tradeView";
+import { payoutOf } from "@/lib/payout";
+import { countdown, money, pct, priceText } from "@/lib/format";
 
 const SHAPES = [
   { key: "higher", label: "Higher than", path: (t: number) => 1 / (1 + Math.exp(-(t - 0.5) * 10)) },
@@ -20,7 +26,20 @@ function Spark({ v, up }: { v: number[]; up: boolean }) {
   return <svg width="72" height="24" viewBox="0 0 72 24" aria-hidden><path d={d} fill="none" stroke={up ? "var(--up)" : "var(--down)"} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }
 
-function Row({ a, open, toggle, now }: { a: MarketsAsset; open: boolean; toggle: () => void; now: number }) {
+
+function Mini({ r, live, markets, now, pair }: { r: PositionRow; live: Live; markets: MarketsAnswer | null; now: number; pair: boolean }) {
+  const m = live.markets.find((x) => x.key === r.market); const table = useKernel(m?.kernel ?? null); const meta = metaOf(m, live, markets);
+  const val = positionValue(live, r, m, table, now, r.marketState === 1 ? payoutOf(r, BigInt(r.settlementPrice)) : undefined); const fmt = (x: number) => priceText(x, pair);
+  return (
+    <Link href={`/positions/${r.key}`} className="flex gap-3 items-center justify-between py-2.5 px-1 border-t border-ink/10 text-sm hover:bg-ink/[0.03] transition-colors rounded">
+      <span className="font-semibold min-w-0 truncate">{m ? describe(specOf(r), r.short, m, fmt) : "…"} <span className="sub">{meta?.epoch}</span></span>
+      <span className="sub whitespace-nowrap">paid {money(BigInt(r.premium))}</span>
+      <span className="font-bold whitespace-nowrap">worth {val.worth !== null ? money(val.worth) : "—"} {val.change !== null && <span style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</span>}</span>
+    </Link>
+  );
+}
+
+function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; open: boolean; toggle: () => void; now: number; mine: PositionRow[]; live: Live | null; markets: MarketsAnswer | null }) {
   const eps = a.epochs; const firstOpen = eps.findIndex((e) => e.open);
   const [pick, setPick] = useState<string | null>(null);
   const ep: MarketsEpoch | undefined = eps.find((e) => e.label === pick) ?? eps[firstOpen >= 0 ? firstOpen : 0];
@@ -30,7 +49,7 @@ function Row({ a, open, toggle, now }: { a: MarketsAsset; open: boolean; toggle:
       <button onClick={toggle} aria-expanded={open} className="w-full flex items-center justify-between gap-5 h-16 text-left">
         <span className="flex items-center gap-3"><TokenMark token={a.token} size={32} /><span><span className="block text-xl font-bold tracking-tight">{a.symbol}</span><span className="block sub">{a.name}</span></span></span>
         <span className="flex items-center gap-4">
-          {openCount > 0 ? <span className="tag">{openCount} open</span> : <span className="tag">closed</span>}
+          {mine.length > 0 && <span className="tag" style={{ background: "var(--ink)", color: "var(--on)" }}>{mine.length} {mine.length === 1 ? "position" : "positions"}</span>}{openCount > 0 ? <span className="tag">{openCount} open</span> : <span className="tag">closed</span>}
           <span className="hidden sm:block"><Spark v={a.spark} up={up} /></span>
           <span className="text-right w-[96px]"><span className="block text-[17px] font-bold">{priceText(a.price, a.pair)}</span>{a.change24h !== null && <span className="block text-xs font-bold" style={{ color: up ? "var(--up)" : "var(--down)" }}>{pct(a.change24h / 100)}</span>}</span>
         </span>
@@ -49,6 +68,7 @@ function Row({ a, open, toggle, now }: { a: MarketsAsset; open: boolean; toggle:
               : <span key={s.key} className="flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold opacity-40">{s.label} {priceText(a.price, a.pair)}</span>)}
           </div>
           {ep && !ep.open && ep.reason && <p className="sub pt-3">{ep.reason}</p>}
+          {mine.length > 0 && live && <div className="pt-4"><div className="sub pb-1">Your open positions</div>{mine.map((r) => <Mini key={r.key} r={r} live={live} markets={markets} now={now} pair={a.pair} />)}</div>}
         </div></div>
       </div>
     </div>
@@ -57,13 +77,14 @@ function Row({ a, open, toggle, now }: { a: MarketsAsset; open: boolean; toggle:
 
 export default function Markets() {
   const m = useMarkets(); const now = useNow(1000); const [openSym, setOpenSym] = useState<string | null>("SOL");
-  const assets = m.data?.assets ?? [];
+  const assets = m.data?.assets ?? []; const { owner } = useOwner(); const { live } = useLive(); const rows = usePositions(owner, 0);
+  const bySymbol = (sym: string) => rows.filter((r) => r.marketState === 0 && metaOf(live?.markets.find((x) => x.key === r.market), live, m.data)?.symbol === sym);
   return (
     <div className="max-w-[760px] mx-auto mt-2 flex flex-col gap-1">
       <h1 className="sr-only">Markets</h1>
       {m.loading && !m.data && [0, 1, 2, 3].map((i) => <div key={i} className="skel h-16" />)}
       {m.error && !m.data && <div className="panel p-5"><div className="font-bold">Markets are not loading</div><div className="sub pt-1">{m.error}</div><button className="cta mt-3" onClick={m.refresh}>Try again</button></div>}
-      {assets.map((a) => <Row key={a.symbol} a={a} now={now} open={openSym === a.symbol} toggle={() => setOpenSym(openSym === a.symbol ? null : a.symbol)} />)}
+      {assets.map((a) => <Row key={a.symbol} a={a} now={now} mine={bySymbol(a.symbol)} live={live} markets={m.data} open={openSym === a.symbol} toggle={() => setOpenSym(openSym === a.symbol ? null : a.symbol)} />)}
       {m.stale && <p className="sub text-center pt-3">Showing the last numbers we had. Refreshing…</p>}
     </div>
   );
