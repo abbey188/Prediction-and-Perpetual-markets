@@ -34,8 +34,9 @@ export function usePoll<T>(url: string | null, everyMs: number): Polled<T> {
 
 /** The current time in seconds, ticking every `ms`. For countdowns; pass a longer interval where seconds do not matter. */
 export function useNow(ms = 1000): number {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => { const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), ms); return () => clearInterval(id); }, [ms]);
+  // 0 until the page is in the browser: reading the clock while the server renders would freeze that time into the page.
+  const [now, setNow] = useState(0);
+  useEffect(() => { const tick = () => setNow(Math.floor(Date.now() / 1000)); tick(); const id = setInterval(tick, ms); return () => clearInterval(id); }, [ms]);
   return now;
 }
 
