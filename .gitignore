@@ -12,3 +12,7 @@ target/
 .agents/
 skills-lock.json
 !.env.example
+
+# local agent settings and hooks (machine-specific, never committed)
+.claude/settings.local.json
+.codex/
