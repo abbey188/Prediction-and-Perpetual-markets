@@ -34,8 +34,8 @@ function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; o
     <div className={`rounded-2xl px-6 transition-colors ${open ? "bg-paper" : "hover:bg-paper/50"}`}>
       <div className="flex items-center gap-4 h-[72px]">
         <button onClick={toggle} aria-expanded={open} aria-label={`${a.symbol} ${a.name}`} className="flex items-center gap-3 flex-1 min-w-0 h-full text-left"><TokenMark token={a.token} size={34} /><span><span className="block text-xl font-bold tracking-tight">{a.symbol}</span><span className="block sub">{a.name}</span></span></button>
-        <div className="flex gap-1.5">{eps.map((e) => e.open
-          ? <Link key={e.label} href={`/trade/${a.symbol}?e=${e.label}`} className="press rounded-lg bg-chip px-3 py-1.5 text-[13px] font-bold hover:bg-ink hover:text-on" title={`Opens ${e.label} market`}>{e.label}<span className="font-medium text-slate ml-1.5 chip-sub">{e.entryCloseTs && now > 0 ? countdown(e.entryCloseTs - now) : ""}</span></Link>
+        <div className="flex gap-1.5" role="group" aria-label="Settles in">{eps.map((e) => e.open
+          ? <button key={e.label} aria-pressed={open && e.label === ep?.label} onClick={() => { setPick(e.label); if (!open) toggle(); }} className="press rounded-lg px-3 py-1.5 text-[13px] font-bold border-2 transition-colors" style={{ background: open && e.label === ep?.label ? "var(--ink)" : "var(--chip)", color: open && e.label === ep?.label ? "var(--on)" : "var(--ink)", borderColor: "transparent" }}>{e.label}<span className="font-medium ml-1.5 opacity-70">{e.entryCloseTs && now > 0 ? countdown(e.entryCloseTs - now) : ""}</span></button>
           : <span key={e.label} className="rounded-lg px-3 py-1.5 text-[13px] font-bold text-slate opacity-50 border border-track" title={e.reason}>{e.label}</span>)}</div>
         <button onClick={toggle} aria-expanded={open} tabIndex={-1} aria-hidden className="flex items-center gap-5 h-full">
           {mine.length > 0 && <span className="tag" style={{ background: "var(--ink)", color: "var(--on)" }}>{mine.length} {mine.length === 1 ? "position" : "positions"}</span>}
@@ -45,10 +45,7 @@ function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; o
       </div>
       <div className="grid transition-[grid-template-rows] duration-300 ease-out" style={{ gridTemplateRows: open ? "1fr" : "0fr" }}>
         <div className="overflow-hidden"><div className="pb-5">
-          <div className="flex justify-between items-center pb-3 gap-3 flex-wrap">
-            <div className="seg" role="group" aria-label="Settles in">{eps.map((e) => <button key={e.label} aria-pressed={e.label === ep?.label} onClick={() => setPick(e.label)}>{e.label}</button>)}</div>
-            <span className="sub">{now === 0 ? "" : ep?.open && ep.entryCloseTs ? `Entry closes in ${countdown(ep.entryCloseTs - now)}` : ep?.opensAt ? `Opens in ${countdown(ep.opensAt - now)}` : "Closed"}</span>
-          </div>
+          <div className="flex justify-end pb-3"><span className="sub">{now === 0 ? "" : ep?.open && ep.entryCloseTs ? `Entry closes in ${countdown(ep.entryCloseTs - now)}` : "Closed"}</span></div>
           <div className="grid grid-cols-4 gap-2">
             {SHAPES.map((s) => ep?.open
               ? <Link key={s.key} href={`/trade/${a.symbol}?e=${ep.label}&shape=${s.key}`} className="press flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-ink hover:text-on">
