@@ -16,3 +16,4 @@ skills-lock.json
 # local agent settings and hooks (machine-specific, never committed)
 .claude/settings.local.json
 .codex/
+.impeccable/
