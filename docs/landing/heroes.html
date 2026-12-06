@@ -49,8 +49,8 @@ h1, h2, p { margin: 0; } a { color: inherit; }
 #b .scrim { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, var(--paper) 0%, color-mix(in srgb, var(--paper) 75%, transparent) 42%, transparent 66%); pointer-events: none; }
 #b .copy { justify-content: flex-start; padding-top: clamp(48px, 9vh, 96px); }
 /* D: soft light, hairlines and grain */
-#d { background: radial-gradient(ellipse 70% 90% at 22% 28%, #0a2f8f 0%, transparent 60%), radial-gradient(ellipse 60% 80% at 82% 70%, #2f73ea 0%, transparent 62%), radial-gradient(ellipse 50% 60% at 60% 20%, #8fb3ff 0%, transparent 60%), #050B1E; }
-:root[data-theme="light"] #d { background: radial-gradient(ellipse 70% 90% at 22% 28%, #7fa2f5 0%, transparent 60%), radial-gradient(ellipse 60% 80% at 82% 70%, #3f76e0 0%, transparent 62%), radial-gradient(ellipse 50% 60% at 60% 20%, #ffffff 0%, transparent 60%), #dfe8f8; }
+#d .hero { background: radial-gradient(ellipse 70% 90% at 22% 28%, #0a2f8f 0%, transparent 60%), radial-gradient(ellipse 60% 80% at 82% 70%, #2f73ea 0%, transparent 62%), radial-gradient(ellipse 50% 60% at 60% 20%, #8fb3ff 0%, transparent 60%), #050B1E; }
+:root[data-theme="light"] #d .hero { background: radial-gradient(ellipse 70% 90% at 22% 28%, #7fa2f5 0%, transparent 60%), radial-gradient(ellipse 60% 80% at 82% 70%, #3f76e0 0%, transparent 62%), radial-gradient(ellipse 50% 60% at 60% 20%, #ffffff 0%, transparent 60%), #dfe8f8; }
 #d .grain { position: absolute; inset: 0; z-index: 1; opacity: .22; mix-blend-mode: overlay; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>"); pointer-events: none; }
 #d .hl { position: absolute; z-index: 1; background: rgba(233,238,246,.5); pointer-events: none; } #d .hl.h { left: 0; right: 0; top: 46%; height: 1px; transform-origin: left; } #d .hl.v { top: 0; bottom: 0; left: 62%; width: 1px; transform-origin: top; }
 :root[data-theme="light"] #d .hl { background: rgba(16,27,51,.4); }
@@ -88,7 +88,7 @@ h1, h2, p { margin: 0; } a { color: inherit; }
 
   <section class="v" id="d">
     <div class="label"><span><b>D</b> · Soft light and hairlines</span><span>Numinous's blur, grain and crosshair. Quietest, least pixel</span></div>
-    <div class="hero" style="background:inherit"><div class="grain"></div><span class="hl h"></span><span class="hl v"></span><span class="plus"></span><canvas></canvas>
+    <div class="hero"><div class="grain"></div><span class="hl h"></span><span class="hl v"></span><span class="plus"></span><canvas></canvas>
       <span class="mono tl">Wickless</span><span class="mono tr">Solana</span><span class="mono br">Pick where it ends</span>
       <div class="copy"><h1>Get paid for where a token's price <em>ends</em>, with no liquidation.</h1><p>Pick a range or a shape. Pay a stake. <b>The most you can lose is what you paid.</b></p><a class="btn" href="#">Open the app</a></div></div>
   </section>
