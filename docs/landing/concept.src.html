@@ -7,7 +7,7 @@
    Three things carry the identity: the stepped corner, the logo's blue ramp, and a pixel dot field behind every figure. */
 :root {
   --bg: #060A17; --paper: #0E1528; --chip: #182036; --ink: #E9EEF6; --slate: #8C98AE; --line: #222D47; --on: #060A17;
-  --ghost: #1B2742; --ghost-h: #26365C; --glow: rgba(47,115,234,.20); --hov-t: #060A17;
+  --ghost: #1D2738; --ghost-h: #2A3650; --glow: rgba(47,115,234,.20); --hov-t: #060A17;
   --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
   --up: #19A974; --amber: #F2A900; --down: #E5486B; --wash: rgba(47,115,234,.10);
   --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15,7 +15,7 @@
 }
 :root[data-theme="light"] {
   --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --line: #D5DCE6; --on: #FFFFFF;
-  --ghost: #C3D5F6; --ghost-h: #A9C4F2; --glow: rgba(42,102,240,.10); --hov-t: #FFFFFF;
+  --ghost: #FFFFFF; --ghost-h: #F1F5FA; --glow: rgba(42,102,240,.10); --hov-t: #FFFFFF;
   --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
   --up: #0F8A5F; --amber: #B27A00; --down: #D1352B; --wash: rgba(42,102,240,.07);
   color-scheme: light;
@@ -63,9 +63,9 @@ h1 em { font-style: normal; color: var(--b4); }
 
 /* sections */
 section { padding-block: clamp(64px, 9vw, 120px) 0; }
-.eyebrow { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--b4); }
+.eyebrow { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--slate); }
 .eyebrow i { display: inline-grid; grid-template-columns: repeat(3, 6px); gap: 1px; } .eyebrow i b { width: 6px; height: 6px; background: var(--b3); } .eyebrow i b:nth-child(2) { background: var(--b4); } .eyebrow i b:nth-child(3) { background: var(--b5); }
-h2 { font-size: clamp(30px, 4.2vw, 56px); line-height: 1.02; font-weight: 800; letter-spacing: -.045em; text-wrap: balance; max-width: 18ch; margin-top: 14px; }
+h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; letter-spacing: -.04em; text-wrap: balance; max-width: 20ch; margin-top: 14px; }
 .sub { color: var(--slate); max-width: 46ch; margin-top: 18px; text-wrap: pretty; }
 .pxdiv { display: grid; grid-template-columns: repeat(72, 1fr); gap: 2px; margin-top: clamp(56px, 8vw, 96px); }
 .pxdiv i { aspect-ratio: 1; background: var(--b3); opacity: var(--o, .2); transition: opacity .6s ease-out; transition-delay: var(--d, 0ms); }
@@ -74,9 +74,8 @@ h2 { font-size: clamp(30px, 4.2vw, 56px); line-height: 1.02; font-weight: 800; l
 /* one price, three products */
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 44px; align-items: stretch; }
 .panel { background: var(--paper); position: relative; min-width: 0; display: flex; flex-direction: column; }
-.panel.us::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--b3); pointer-events: none; }
 .panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 20px 0; min-height: 52px; }
-.panel h3 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; } .panel h3 svg { height: 20px; width: auto; display: block; }
+.panel h3 { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .panel header span { font-size: 13px; color: var(--slate); font-weight: 600; }
 .panel canvas { display: block; width: 100%; height: clamp(220px, 21vw, 270px); }
 .panel .out { padding: 0 20px 22px; min-height: 96px; }
@@ -84,51 +83,45 @@ h2 { font-size: clamp(30px, 4.2vw, 56px); line-height: 1.02; font-weight: 800; l
 .out p { color: var(--slate); font-size: 15px; margin-top: 4px; text-wrap: pretty; }
 .out.bad b { color: var(--down); } .out.good b { color: var(--up); } .out.mid b { color: var(--b4); }
 
-/* what you can say: a payout curve on a pixel field, in four equal cards */
-.says { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 44px; }
-.say { background: var(--paper); padding: 20px 20px 24px; display: grid; grid-template-rows: auto auto auto 1fr; gap: 6px; min-width: 0; }
-.curve { width: 100%; aspect-ratio: 5 / 3; display: block; margin-bottom: 10px; }
-.curve .ln { fill: none; stroke: var(--b4); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.curve .ar { fill: var(--b3); opacity: .12; } .curve .dots { fill: var(--slate); opacity: .35; } .curve .base { stroke: var(--slate); stroke-opacity: .45; stroke-width: 1; stroke-dasharray: 3 4; } .curve .hd { fill: var(--paper); stroke: var(--amber); stroke-width: 2.5; }
-@media (prefers-reduced-motion: no-preference) { .say:not(.rv-pre) .curve .ln { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s ease-out .15s forwards; } .say:not(.rv-pre) .curve .ar { animation: fade .6s ease-out .6s both; } }
-@keyframes draw { to { stroke-dashoffset: 0; } } @keyframes fade { from { opacity: 0; } }
-@media (hover: hover) { .say:hover .curve .ln { stroke: var(--b5); } }
-.say h3 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
-.say p { color: var(--slate); font-size: 16px; text-wrap: pretty; } .say .q { color: var(--ink); font-weight: 600; }
+/* what you can say: open columns on a hairline, a pixel-square payout curve above each */
+.says { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin-top: 48px; }
+.say { border-top: 1px solid var(--line); padding-top: 24px; display: grid; grid-template-rows: auto auto auto 1fr; gap: 6px; min-width: 0; }
+.glyph { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; width: 100%; max-width: 176px; margin-bottom: 14px; }
+.glyph i { aspect-ratio: 1; background: var(--chip); transition: background-color .25s ease-out; transition-delay: calc(var(--x) * 22ms); }
+.glyph i.on { background: var(--b3); } @media (hover: hover) { .say:hover .glyph i.on { background: var(--b5); } }
+.say h3 { font-size: 22px; font-weight: 700; letter-spacing: -.03em; }
+.say p { color: var(--slate); font-size: 16px; text-wrap: pretty; } .say .q { color: var(--ink); font-weight: 500; }
 
 /* comparison: Wickless in the middle, inside its own outlined plate */
 .cmp { display: grid; grid-template-columns: 1.05fr 1fr 1.2fr 1fr; margin-top: 44px; min-width: 840px; position: relative; }
 .cmpbox { overflow-x: auto; }
 .cmp > div { padding: 20px 24px; border-bottom: 1px solid var(--line); position: relative; z-index: 1; display: flex; gap: 14px; align-items: flex-start; color: var(--slate); min-width: 0; }
 .cmp .h { font-size: 14px; font-weight: 700; border-bottom: 0; padding-bottom: 14px; }
-.cmp .h.us { color: var(--ink); font-size: 18px; font-weight: 800; letter-spacing: -.02em; align-items: center; gap: 9px; } .cmp .h.us svg { height: 20px; width: auto; }
+.cmp .h.us { color: var(--ink); font-size: 14px; font-weight: 700; }
 .cmp .rl { color: var(--ink); font-weight: 700; font-size: 15px; align-items: center; }
-.cmp .us { color: var(--ink); font-weight: 600; border-bottom-color: color-mix(in srgb, var(--b3) 35%, transparent); }
+.cmp .us { color: var(--ink); font-weight: 600; }
 .cmp .last { border-bottom: 0; }
-.plate { grid-column: 3; grid-row: 1 / span 8; background: var(--wash); border: 2px solid var(--b3); z-index: 0; --n: 10px; }
 .bmp { display: inline-grid; gap: 1px; flex: none; } .bmp i { width: var(--s, 4px); height: var(--s, 4px); display: block; }
 .bmp .c1 { background: var(--b3); } .bmp .c2 { background: var(--b4); } .bmp .c3 { background: var(--b5); } .bmp .e { background: transparent; } .bmp .w { background: var(--ink); } .bmp .s { background: var(--slate); }
 .tone-blue .w { background: var(--b4); } .tone-red .w { background: var(--down); } .tone-green .w { background: var(--up); } .tone-amber .w { background: var(--amber); }
 
-/* proof: four equal tiles, each with its own picture */
-.bento { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 44px; }
-.tile { background: var(--paper); padding: 26px 26px 28px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; min-width: 0; min-height: 200px; }
-.tile h3 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
-.tile p { color: var(--slate); font-size: 16px; margin-top: 10px; max-width: 40ch; text-wrap: pretty; }
-.art { display: flex; align-items: center; justify-content: center; min-width: 96px; }
+/* proof: four open columns, each with its own small picture */
+.bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin-top: 48px; }
+.tile { border-top: 1px solid var(--line); padding-top: 24px; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.tile .art { justify-content: flex-start; min-height: 104px; align-items: flex-end; margin-bottom: 22px; }
+.tile h3 { font-size: 20px; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; }
+.tile p { color: var(--slate); font-size: 15px; margin-top: 10px; text-wrap: pretty; }
+.art { display: flex; }
 .bars5 { display: flex; align-items: flex-end; gap: 6px; height: 96px; } .bars5 .col { width: 18px; display: flex; flex-direction: column-reverse; gap: 1px; position: relative; } .bars5 .col i { height: 5px; background: var(--b3); display: block; } .bars5 .col.med i { background: var(--b5); }
 .bars5 .col.med::after { content: "median"; position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--slate); letter-spacing: .04em; text-transform: uppercase; }
 
-/* close */
-.close { display: flex; flex-direction: column; align-items: center; text-align: center; padding-block: clamp(72px, 10vw, 140px) 48px; }
-.close h2 { max-width: 14ch; margin-top: 0; }
-.close .cta { justify-content: center; }
-.solana { display: inline-flex; align-items: center; gap: 10px; margin-top: 40px; font-size: 14px; font-weight: 700; color: var(--slate); letter-spacing: .06em; text-transform: uppercase; }
+/* close: the line and the button on the left, the mark on the right, Solana at the foot */
+.close { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; padding-block: clamp(72px, 10vw, 140px) 0; }
+.close h2 { font-size: clamp(40px, 6vw, 84px); font-weight: 800; letter-spacing: -.05em; max-width: 10ch; margin-top: 0; }
+.close canvas { display: block; }
+.wordmark { font-weight: 800; font-size: 26px; letter-spacing: -.04em; margin-top: 14px; text-align: center; }
+.solana { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 56px; padding-bottom: 40px; font-size: 13px; font-weight: 700; color: var(--slate); letter-spacing: .08em; text-transform: uppercase; }
 .solana i { display: inline-grid; grid-template-columns: repeat(3, 8px); gap: 2px; } .solana i b { width: 8px; height: 8px; background: var(--b3); } .solana i b:nth-child(2) { background: var(--b4); } .solana i b:nth-child(3) { background: var(--b5); }
-.close canvas { display: block; margin-top: 28px; }
-.wordmark { font-weight: 800; font-size: 28px; letter-spacing: -.04em; margin-top: 14px; }
-footer { padding-block: 0 40px; color: var(--slate); font-size: 14px; display: flex; justify-content: center; gap: 20px; }
-footer a { text-decoration: none; transition: color .15s ease-out; } @media (hover: hover) { footer a:hover { color: var(--ink); } }
 
 /* page-load sequence, then reveal on scroll. Everything is visible without scripting; only what is below the fold is hidden first. */
 @media (prefers-reduced-motion: no-preference) { .hero > * { animation: enter .3s ease-out both; } .hero > :nth-child(2) { animation-delay: 100ms; } .hero > :nth-child(3) { animation-delay: 200ms; } .hero > :nth-child(4) { animation-delay: 300ms; } }
@@ -137,8 +130,8 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
 .rv { transition: opacity .3s ease-out, transform .3s ease-out, filter .3s ease-out; transition-delay: var(--rd, 0ms); }
 @media (prefers-reduced-motion: reduce) { .rv-pre { opacity: 1; transform: none; filter: none; } * { transition-duration: .01ms !important; } }
 
-@media (max-width: 960px) { .says { grid-template-columns: 1fr 1fr; } .trio { grid-template-columns: 1fr; } .bento { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .says { grid-template-columns: 1fr; } .read { min-width: 0; padding: 8px 12px; } .read .big { font-size: 24px; } .btn { padding: 14px 20px; } .tile { grid-template-columns: 1fr; } .top nav .hide-s { display: none; } }
+@media (max-width: 960px) { .says, .bento { grid-template-columns: 1fr 1fr; } .trio { grid-template-columns: 1fr; } .close { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .says, .bento { grid-template-columns: 1fr; } .read { min-width: 0; padding: 8px 12px; } .read .big { font-size: 24px; } .btn { padding: 14px 20px; } .top nav .hide-s { display: none; } }
 </style>
 
 <div class="wrap">
@@ -176,8 +169,8 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
         <canvas id="cv-perp" role="img" aria-label="The price dips to the liquidation line, the position shatters and closes, and the price then recovers without it."></canvas>
         <div class="out" id="out-perp"><b>&nbsp;</b><p>&nbsp;</p></div>
       </div>
-      <div class="panel us nx rv" style="--rd:100ms">
-        <header><h3><span class="mk"><span class="mark-dark">%%MARK_DARK%%</span><span class="mark-light">%%MARK_LIGHT%%</span></span>Wickless</h3><span>Higher · $25&nbsp;stake</span></header>
+      <div class="panel nx rv" style="--rd:100ms">
+        <header><h3>Wickless</h3><span>Higher · $25&nbsp;stake</span></header>
         <canvas id="cv-wl" role="img" aria-label="The same price. The position pays according to where the price ends."></canvas>
         <div class="out" id="out-wl"><b>&nbsp;</b><p>&nbsp;</p></div>
       </div>
@@ -193,12 +186,12 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
 
   <section id="say">
     <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>What you can say</div>
-    <h2 class="rv">A view on where it ends, in your words.</h2>
+    <h2 class="rv">Four ways to take a view.</h2>
     <div class="says" id="says">
-      <div class="say nx rv"><svg class="curve" data-shape="up" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Higher</h3><p class="q">“I think it ends above here.”</p><p>Starts paying above the level you choose.</p></div>
-      <div class="say nx rv" style="--rd:100ms"><svg class="curve" data-shape="down" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Lower</h3><p class="q">“I think it slips.”</p><p>Pays more the further it ends below.</p></div>
-      <div class="say nx rv" style="--rd:200ms"><svg class="curve" data-shape="near" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Near here</h3><p class="q">“I think it goes nowhere.”</p><p>Pays most if it ends close to a price.</p></div>
-      <div class="say nx rv" style="--rd:300ms"><svg class="curve" data-shape="far" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Far from here</h3><p class="q">“I think it moves, either way.”</p><p>Pays more the further it ends from a price.</p></div>
+      <div class="say rv"><div class="glyph" data-shape="up" aria-hidden="true"></div><h3>Higher</h3><p class="q">“I think it ends above here.”</p><p>Starts paying above the level you choose.</p></div>
+      <div class="say rv" style="--rd:100ms"><div class="glyph" data-shape="down" aria-hidden="true"></div><h3>Lower</h3><p class="q">“I think it slips.”</p><p>Pays more the further it ends below.</p></div>
+      <div class="say rv" style="--rd:200ms"><div class="glyph" data-shape="near" aria-hidden="true"></div><h3>Near here</h3><p class="q">“I think it goes nowhere.”</p><p>Pays most if it ends close to a price.</p></div>
+      <div class="say rv" style="--rd:300ms"><div class="glyph" data-shape="far" aria-hidden="true"></div><h3>Far from here</h3><p class="q">“I think it moves, either way.”</p><p>Pays more the further it ends from a price.</p></div>
     </div>
     <div class="cta cta-row rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a></div>
   </section>
@@ -210,8 +203,7 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
     <h2 class="rv">Between a perp and a prediction market.</h2>
     <div class="cmpbox rv">
       <div class="cmp" role="table" aria-label="Wickless between a typical perp and a typical prediction market">
-        <div class="plate nx" aria-hidden="true"></div>
-        <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3"><span class="mk"><span class="mark-dark">%%MARK_DARK%%</span><span class="mark-light">%%MARK_LIGHT%%</span></span>Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
+        <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3">Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
       </div>
     </div>
     <p class="sub rv" style="font-size:13px;margin-top:14px">Typical designs described in general terms.</p>
@@ -225,22 +217,20 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
     <h2 class="rv">Every rule is in the program.</h2>
     <p class="sub rv">Open the code, or run the audit, and check each one yourself.</p>
     <div class="bento">
-      <div class="tile nx rv"><div><h3>Your loss is capped</h3><p>The most you can lose is the amount you paid. There is no margin, no funding and nothing to liquidate.</p></div><div class="art"><div data-bmp="shield" data-s="7" data-tone="red"></div></div></div>
-      <div class="tile nx rv" style="--rd:100ms"><div><h3>The program sets the price</h3><p>Every cost is worked out on chain from fixed tables and a volatility forecast held inside on-chain limits. No order book, no one quoting you.</p></div><div class="art"><div data-bmp="chain" data-s="6"></div></div></div>
-      <div class="tile nx rv" style="--rd:200ms"><div><h3>It settles on five prices</h3><p>At expiry the program records five Pyth prices and uses the median. Nobody chooses between two.</p></div><div class="art"><div class="bars5" id="bars5" aria-hidden="true"></div></div></div>
-      <div class="tile nx rv" style="--rd:300ms"><div><h3>Every position is covered</h3><p>The vault has to hold the most the market could owe at any final price. The program refuses a position that would break that.</p></div><div class="art"><div data-bmp="vault" data-s="6"></div></div></div>
+      <div class="tile rv"><div class="art"><div data-bmp="shield" data-s="7" data-tone="red"></div></div><h3>Your loss is capped</h3><p>The most you can lose is the amount you paid. There is no margin, no funding and nothing to liquidate.</p></div>
+      <div class="tile rv" style="--rd:100ms"><div class="art"><div data-bmp="chain" data-s="6"></div></div><h3>The program sets the price</h3><p>Every cost is worked out on chain from fixed tables and a volatility forecast held inside on-chain limits. No order book, no one quoting you.</p></div>
+      <div class="tile rv" style="--rd:200ms"><div class="art"><div class="bars5" id="bars5" aria-hidden="true"></div></div><h3>It settles on five prices</h3><p>At expiry the program records five Pyth prices and uses the median. Nobody chooses between two.</p></div>
+      <div class="tile rv" style="--rd:300ms"><div class="art"><div data-bmp="vault" data-s="6"></div></div><h3>Every position is covered</h3><p>The vault has to hold the most the market could owe at any final price. The program refuses a position that would break that.</p></div>
     </div>
     <div class="cta cta-row rv"><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets">See the code</a></div>
   </section>
 
   <div class="close" id="end">
-    <h2 class="rv">Pick where it ends.</h2>
-    <div class="cta rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
-    <div class="solana rv"><i aria-hidden="true"><b></b><b></b><b></b></i>Built on Solana<i aria-hidden="true"><b></b><b></b><b></b></i></div>
-    <canvas id="finale" role="img" aria-label="The Wickless mark, built from falling pixels."></canvas>
-    <div class="wordmark" translate="no">wickless</div>
+    <div><h2 class="rv">Pick where it ends.</h2>
+      <div class="cta rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a></div></div>
+    <div><canvas id="finale" role="img" aria-label="The Wickless mark, built from falling pixels."></canvas><div class="wordmark" translate="no">wickless</div></div>
   </div>
-  <footer><a href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Docs</a><a href="https://github.com/abbey188/Prediction-and-Perpetual-markets">Code</a></footer>
+  <div class="solana"><i aria-hidden="true"><b></b><b></b><b></b></i>Built on Solana<i aria-hidden="true"><b></b><b></b><b></b></i></div>
 </div>
 
 <script>
@@ -311,9 +301,9 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
 
   // ---- one price path through a perp, Wickless and a prediction market
   (function trio() {
-    var K = ["perp", "wl", "pm"], cv = {}, out = {}, S = {}, start = performance.now();
+    var K = ["perp", "wl", "pm"], cv = {}, out = {}, S = {}, start = null, END = 7200, raf = 0;
     K.forEach(function (k) { cv[k] = document.getElementById("cv-" + k); out[k] = document.getElementById("out-" + k); });
-    var pts = [[0, .6], [.1, .55], [.2, .5], [.3, .52], [.36, .57], [.39, .93], [.42, .6], [.47, .5], [.6, .44], [.8, .36], [1, .26]], LIQ = .82, ENTRY = .1, STRIKE = .4, DRAW = 5200, LOOP = 10800, hitU = 0;
+    var pts = [[0, .6], [.1, .55], [.2, .5], [.3, .52], [.36, .57], [.39, .93], [.42, .6], [.47, .5], [.6, .44], [.8, .36], [1, .26]], LIQ = .82, ENTRY = .1, STRIKE = .4, DRAW = 5200, hitU = 0;
     function yAt(u) { for (var i = 1; i < pts.length; i++) if (u <= pts[i][0]) { var a = pts[i - 1], b = pts[i], k = (u - a[0]) / (b[0] - a[0] || 1); return a[1] + (b[1] - a[1]) * k; } return pts[pts.length - 1][1]; }
     for (var uu = 0; uu < 1; uu += .001) if (yAt(uu) >= LIQ) { hitU = uu; break; }
     var run = { id: -1, parts: [], shards: [], last: 0, shake: 0, flash: 0, fired: false };
@@ -325,20 +315,20 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
     function bars(s, xs, fn, maxLen, a) { var c = 6; for (var y = s.top; y < s.h - s.bot; y += c + 1) { var sh = fn(y), len = Math.round(sh * maxLen * a); for (var b = 1; b <= len; b++) sq(s, xs - b * (c + 1), y, c, C.b[b > maxLen * .66 ? 5 : b > maxLen * .33 ? 4 : 3], .5 + .5 * sh); } }
     function set(o, cls, html, key) { if (o._k !== key) { o._k = key; o.className = "out" + cls; o.innerHTML = html; } }
     function draw(t, force) {
-      if (!S.perp || (!force && !visible.trio)) return; var T = reduce ? 6900 : (t - start) % LOOP, id = reduce ? 0 : Math.floor((t - start) / LOOP), dt = Math.min(.05, (t - run.last) / 1000 || .03); run.last = t;
-      if (id !== run.id) { run.id = id; run.parts = []; run.shards = []; run.shake = 0; run.flash = 0; run.fired = false; }
+      if (!S.perp || (!force && !visible.trio)) return; var T = reduce ? 6900 : start === null ? 0 : Math.min(END + 1800, t - start), dt = Math.min(.05, (t - run.last) / 1000 || .03); run.last = t;
       var prog = clamp(T / DRAW, 0, 1), liquid = T >= hitU * DRAW && hitU > 0, done = T >= DRAW, a = reduce ? 1 : ease((T - DRAW) / 800);
-      var s = S.perp, ctx = s.ctx; ctx.save(); ctx.setTransform(s.d, 0, 0, s.d, 0, 0); if (run.shake > 0) ctx.translate((Math.random() - .5) * 7 * run.shake, (Math.random() - .5) * 7 * run.shake);
+      var s = S.perp, ctx = s.ctx; ctx.save(); ctx.setTransform(s.d, 0, 0, s.d, 0, 0); if (run.shake > 0) ctx.translate((Math.random() - .5) * 5 * run.shake, (Math.random() - .5) * 5 * run.shake);
       field(s, T, 8); var ly = Y(s, LIQ); for (var lx = 0; lx < s.pw + 26; lx += 14) sq(s, lx, ly - 3, 6, C.down, .9); label(s, "liquidation", 8, ly - 8, C.down); entry(s);
       trace(s, 0, Math.min(prog, hitU || 1), C.b[4], 3.4);
-      if (liquid) { if (!run.fired) { run.fired = true; var hx = X(s, hitU); run.shake = reduce ? 0 : 1; run.flash = reduce ? 0 : .14;
-          for (var q = 0; q < 90; q++) run.parts.push({ x: hx, y: ly, vx: (Math.random() - .5) * 360, vy: -Math.random() * 300 - 40, l: 1, col: q % 3 ? C.down : q % 5 ? "#fff" : C.amber });
-          for (var u3 = Math.max(0, hitU - .16); u3 < hitU; u3 += .006) run.shards.push({ x: X(s, u3), y: Y(s, yAt(u3)), vx: (Math.random() - .5) * 90, vy: -Math.random() * 60, l: 1 }); }
+      if (liquid) { if (!run.fired) { run.fired = true; var hx = X(s, hitU); run.shake = reduce ? 0 : 1; run.flash = 0; run.ringT = T;
+          for (var q = 0; q < 26; q++) run.parts.push({ x: hx, y: ly - 3, vx: (Math.random() - .5) * 230, vy: -Math.random() * 230 - 70, l: 1, col: q % 4 ? C.down : "#fff" });
+          for (var u3 = Math.max(0, hitU - .14); u3 < hitU; u3 += .011) run.shards.push({ x: X(s, u3), y: Y(s, yAt(u3)), vx: (Math.random() - .5) * 60, vy: -Math.random() * 40, l: 1 }); }
         trace(s, hitU, prog, C.slate, 2, [2, 7], .45);
-        run.parts.forEach(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 800 * dt; p.l -= dt * .9; if (p.l > 0) sq(s, p.x, p.y, 6, p.col, clamp(p.l, 0, 1)); });
+        run.parts.forEach(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.l -= dt * 1.1; if (p.l > 0) sq(s, p.x, p.y, 6, p.col, clamp(p.l, 0, 1)); });
         run.shards.forEach(function (h) { h.x += h.vx * dt; h.y += h.vy * dt; h.vy += 900 * dt; h.l -= dt * .5; if (h.l > 0) sq(s, h.x, h.y, 6, C.b[4], clamp(h.l, 0, 1)); });
         if (reduce) for (var rx = -3; rx <= 3; rx++) sq(s, X(s, hitU) + rx * 7, ly - 3 - Math.abs(rx) * 7, 6, C.down, 1);
-        run.shake = Math.max(0, run.shake - dt * 2.8); if (run.flash > 0) { ctx.globalAlpha = run.flash; ctx.fillStyle = C.down; ctx.fillRect(0, 0, s.w, s.h); ctx.globalAlpha = 1; run.flash = Math.max(0, run.flash - dt * .5); } }
+        var rt = (T - (run.ringT || 0)) / 520; if (!reduce && rt >= 0 && rt < 1) for (var ra = 0; ra < 16; ra++) { var ang = ra / 16 * 6.2832, rad = 8 + 46 * ease(rt); sq(s, X(s, hitU) + Math.cos(ang) * rad, ly - 3 + Math.sin(ang) * rad, 6, C.down, 1 - rt); }
+        run.shake = Math.max(0, run.shake - dt * 6); }
       ctx.restore(); set(out.perp, liquid ? " bad" : "", liquid ? "<b>Liquidated</b><p>The price touched your liquidation line, so the position closed. It then ended higher without you.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", liquid);
       s = S.wl; ctx = s.ctx; field(s, T, 9); trace(s, 0, 1, C.b[2], 2, [2, 7], .5); trace(s, 0, prog, C.b[4], 3.4); entry(s); var sx = s.pw + 38; ctx.globalAlpha = .5; ctx.strokeStyle = C.slate; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(sx, s.top); ctx.lineTo(sx, s.h - s.bot); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
       if (done) { var mid = s.top + s.plotH * .5; bars(s, sx - 3, function (y) { return clamp((mid - y) / 80, 0, 1); }, 11, a); var ey = Y(s, yAt(1)); sq(s, sx - 3, ey - 3, 7, C.up, 1); }
@@ -349,7 +339,10 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
       set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. It paid in full because the price ended above it.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", done);
       K.forEach(function (k) { S[k].ctx.globalAlpha = 1; });
     }
-    layout(); watch(cv.perp, "trio"); addEventListener("resize", function () { layout(); draw(performance.now(), true); }); loop(draw); redraws.push(draw);
+    function tick(t) { raf = 0; draw(t, true); if (start !== null && t - start < END + 1800 && !reduce) raf = requestAnimationFrame(tick); }
+    layout(); draw(performance.now(), true); if (reduce) draw(performance.now(), true);
+    new IntersectionObserver(function (es) { if (es[0].isIntersecting && start === null && !reduce) { start = performance.now(); run.last = start; if (!raf) raf = requestAnimationFrame(tick); } }, { threshold: .5 }).observe(cv.wl.parentNode.parentNode);
+    addEventListener("resize", function () { layout(); draw(performance.now(), true); }); redraws.push(draw);
   })();
 
   // ---- pixel pictures and curves
@@ -364,12 +357,8 @@ footer a { text-decoration: none; transition: color .15s ease-out; } @media (hov
   var CLS = { "1": "c1", "2": "c2", "3": "c3", w: "w", s: "s", ".": "e" };
   function bmp(rows, size, tone) { var w = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0), el = document.createElement("span"); el.className = "bmp" + (tone ? " tone-" + tone : ""); el.style.setProperty("--s", size + "px"); el.style.gridTemplateColumns = "repeat(" + w + ",var(--s))"; rows.forEach(function (r) { for (var i = 0; i < w; i++) { var c = document.createElement("i"); c.className = CLS[r[i] || "."] || "e"; el.appendChild(c); } }); return el; }
   document.querySelectorAll("[data-bmp]").forEach(function (h) { h.appendChild(bmp(MAPS[h.dataset.bmp], +h.dataset.s || 5, h.dataset.tone)); });
-  (function curves() { var f = { up: function (u) { return 1 / (1 + Math.exp(-(u - .5) * 11)); }, down: function (u) { return 1 - 1 / (1 + Math.exp(-(u - .5) * 11)); }, near: function (u) { return Math.exp(-.5 * Math.pow((u - .5) / .16, 2)); }, far: function (u) { return 1 - Math.exp(-.5 * Math.pow((u - .5) / .18, 2)); } };
-    document.querySelectorAll(".curve").forEach(function (sv) { var fn = f[sv.dataset.shape], pts = [], x0 = 14, x1 = 186, yb = 100, yt = 18, dots = "", i, j;
-      for (i = 0; i <= 60; i++) { var u = i / 60; pts.push([x0 + u * (x1 - x0), yb - fn(u) * (yb - yt)]); }
-      for (i = 0; i < 17; i++) for (j = 0; j < 10; j++) dots += '<rect x="' + (8 + i * 11) + '" y="' + (8 + j * 11) + '" width="2" height="2"/>';
-      var line = "M" + pts.map(function (p) { return p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" L"), area = line + " L" + x1 + " " + yb + " L" + x0 + " " + yb + " Z", hx = pts[sv.dataset.shape === "up" ? 24 : sv.dataset.shape === "down" ? 36 : 22];
-      sv.innerHTML = '<g class="dots">' + dots + '</g><line class="base" x1="' + x0 + '" y1="' + yb + '" x2="' + x1 + '" y2="' + yb + '"/><path class="ar" d="' + area + '"/><path class="ln" pathLength="1" d="' + line + '"/><rect class="hd" x="' + (hx[0] - 5) + '" y="' + (hx[1] - 5) + '" width="10" height="10"/>'; }); })();
+  (function glyphs() { var N = 16, f = { up: function (u) { return 1 / (1 + Math.exp(-(u - .5) * 11)); }, down: function (u) { return 1 - 1 / (1 + Math.exp(-(u - .5) * 11)); }, near: function (u) { return Math.exp(-.5 * Math.pow((u - .5) / .17, 2)); }, far: function (u) { return 1 - Math.exp(-.5 * Math.pow((u - .5) / .2, 2)); } };
+    document.querySelectorAll(".glyph").forEach(function (g) { var fn = f[g.dataset.shape]; for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) { var i = document.createElement("i"); i.style.setProperty("--x", x); if (Math.abs((N - 1 - y) - Math.round(fn(x / (N - 1)) * (N - 1))) <= 0) i.className = "on"; g.appendChild(i); } }); })();
   (function bars5() { var el = document.getElementById("bars5"), hs = [7, 9, 11, 13, 17], order = [2, 0, 4, 1, 3]; order.forEach(function (k) { var col = document.createElement("div"); col.className = "col" + (hs[k] === 11 ? " med" : ""); for (var j = 0; j < hs[k]; j++) col.appendChild(document.createElement("i")); el.appendChild(col); }); })();
   (function table() { var rows = [
       ["pointer", "blue", "You choose", "A direction and a leverage", "Any range or shape, up or down", "One strike, yes or no"],

@@ -1,0 +1,410 @@
+<title>Wickless</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+/* Layout concept: a column of notched pixel plates on a deep blue-black ground. The hero is the app's own chart, drawn on a pixel field; the rest explains it.
+   Three things carry the identity: the stepped corner, the logo's blue ramp, and a pixel dot field behind every figure. */
+:root {
+  --bg: #060A17; --paper: #0E1528; --chip: #182036; --ink: #E9EEF6; --slate: #8C98AE; --line: #222D47; --on: #060A17;
+  --ghost: #1B2742; --ghost-h: #26365C; --glow: rgba(47,115,234,.20); --hov-t: #060A17;
+  --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
+  --up: #19A974; --amber: #F2A900; --down: #E5486B; --wash: rgba(47,115,234,.10);
+  --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --line: #D5DCE6; --on: #FFFFFF;
+  --ghost: #C3D5F6; --ghost-h: #A9C4F2; --glow: rgba(42,102,240,.10); --hov-t: #FFFFFF;
+  --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
+  --up: #0F8A5F; --amber: #B27A00; --down: #D1352B; --wash: rgba(42,102,240,.07);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+a, button { touch-action: manipulation; }
+.no-transition, .no-transition * { transition: none !important; }
+body { margin: 0; background: var(--bg); background-image: radial-gradient(1100px 480px at 50% -120px, var(--glow), transparent 70%); background-repeat: no-repeat; color: var(--ink); font-family: var(--font); font-size: 17px; line-height: 1.5; -webkit-font-smoothing: antialiased; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+:focus-visible { outline: 2px solid var(--b4); outline-offset: 3px; }
+.nx { --n: 8px; clip-path: polygon(0 var(--n), var(--n) var(--n), var(--n) 0, calc(100% - var(--n)) 0, calc(100% - var(--n)) var(--n), 100% var(--n), 100% calc(100% - var(--n)), calc(100% - var(--n)) calc(100% - var(--n)), calc(100% - var(--n)) 100%, var(--n) 100%, var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n))); }
+
+/* header */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 22px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 22px; letter-spacing: -.03em; text-decoration: none; }
+.brand svg, .mk svg { height: 28px; width: auto; display: block; }
+.mark-light { display: none; } :root[data-theme="light"] .mark-light { display: block; } :root[data-theme="light"] .mark-dark { display: none; }
+.top nav { display: flex; align-items: center; gap: 8px; }
+.theme { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--ghost); color: var(--ink); cursor: pointer; display: grid; place-items: center; transition: background-color .15s ease-out; }
+@media (hover: hover) { .theme:hover { background: var(--ghost-h); } }
+.theme .sun { display: block; } .theme .moon { display: none; } :root[data-theme="light"] .theme .sun { display: none; } :root[data-theme="light"] .theme .moon { display: block; }
+
+.btn { --n: 6px; display: inline-flex; align-items: center; gap: 10px; padding: 15px 26px; font: 700 16px/1 var(--font); color: var(--on); background: var(--ink); text-decoration: none; border: 0; cursor: pointer; white-space: nowrap;
+  clip-path: polygon(0 var(--n), var(--n) var(--n), var(--n) 0, calc(100% - var(--n)) 0, calc(100% - var(--n)) var(--n), 100% var(--n), 100% calc(100% - var(--n)), calc(100% - var(--n)) calc(100% - var(--n)), calc(100% - var(--n)) 100%, var(--n) 100%, var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n)));
+  transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
+@media (hover: hover) { .btn:hover { background: var(--b4); color: var(--hov-t); } } .btn:focus-visible { background: var(--b4); color: var(--hov-t); outline: none; text-decoration: underline; } .btn:active { scale: .96; }
+.btn.ghost { background: var(--ghost); color: var(--ink); } @media (hover: hover) { .btn.ghost:hover { background: var(--ghost-h); color: var(--ink); } } .btn.ghost:focus-visible { background: var(--ghost-h); color: var(--ink); }
+.btn.sm { padding: 12px 18px; font-size: 15px; }
+.btn svg { width: 14px; height: 14px; flex: none; }
+
+/* hero */
+.hero { padding-block: 24px 0; }
+h1 { font-size: clamp(40px, 5.4vw, 78px); line-height: 1; font-weight: 800; letter-spacing: -.05em; text-wrap: balance; max-width: 16ch; }
+h1 em { font-style: normal; color: var(--b4); }
+.lede { font-size: clamp(18px, 1.6vw, 21px); color: var(--slate); max-width: 44ch; margin-top: 20px; text-wrap: pretty; }
+.lede b { color: var(--ink); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 26px; }
+.field { position: relative; margin-top: 32px; background: var(--paper); height: clamp(340px, 46vw, 540px); }
+.field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: ns-resize; }
+.read { position: absolute; top: 14px; left: 14px; background: var(--bg); padding: 12px 18px 12px 14px; min-width: 200px; pointer-events: none; font-variant-numeric: tabular-nums; --n: 6px; }
+.read .big { font-size: 32px; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+.read .small { font-size: 13px; color: var(--slate); font-weight: 600; margin-top: 6px; transition: color .2s ease-out; }
+
+/* sections */
+section { padding-block: clamp(64px, 9vw, 120px) 0; }
+.eyebrow { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--b4); }
+.eyebrow i { display: inline-grid; grid-template-columns: repeat(3, 6px); gap: 1px; } .eyebrow i b { width: 6px; height: 6px; background: var(--b3); } .eyebrow i b:nth-child(2) { background: var(--b4); } .eyebrow i b:nth-child(3) { background: var(--b5); }
+h2 { font-size: clamp(30px, 4.2vw, 56px); line-height: 1.02; font-weight: 800; letter-spacing: -.045em; text-wrap: balance; max-width: 18ch; margin-top: 14px; }
+.sub { color: var(--slate); max-width: 46ch; margin-top: 18px; text-wrap: pretty; }
+.pxdiv { display: grid; grid-template-columns: repeat(72, 1fr); gap: 2px; margin-top: clamp(56px, 8vw, 96px); }
+.pxdiv i { aspect-ratio: 1; background: var(--b3); opacity: var(--o, .2); transition: opacity .6s ease-out; transition-delay: var(--d, 0ms); }
+.cta-row { margin-top: 36px; }
+
+/* one price, three products */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 44px; align-items: stretch; }
+.panel { background: var(--paper); position: relative; min-width: 0; display: flex; flex-direction: column; }
+.panel.us::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--b3); pointer-events: none; }
+.panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 20px 0; min-height: 52px; }
+.panel h3 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; } .panel h3 svg { height: 20px; width: auto; display: block; }
+.panel header span { font-size: 13px; color: var(--slate); font-weight: 600; }
+.panel canvas { display: block; width: 100%; height: clamp(220px, 21vw, 270px); }
+.panel .out { padding: 0 20px 22px; min-height: 96px; }
+.out b { display: block; font-size: 21px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.out p { color: var(--slate); font-size: 15px; margin-top: 4px; text-wrap: pretty; }
+.out.bad b { color: var(--down); } .out.good b { color: var(--up); } .out.mid b { color: var(--b4); }
+
+/* what you can say: a payout curve on a pixel field, in four equal cards */
+.says { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 44px; }
+.say { background: var(--paper); padding: 20px 20px 24px; display: grid; grid-template-rows: auto auto auto 1fr; gap: 6px; min-width: 0; }
+.curve { width: 100%; aspect-ratio: 5 / 3; display: block; margin-bottom: 10px; }
+.curve .ln { fill: none; stroke: var(--b4); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.curve .ar { fill: var(--b3); opacity: .12; } .curve .dots { fill: var(--slate); opacity: .35; } .curve .base { stroke: var(--slate); stroke-opacity: .45; stroke-width: 1; stroke-dasharray: 3 4; } .curve .hd { fill: var(--paper); stroke: var(--amber); stroke-width: 2.5; }
+@media (prefers-reduced-motion: no-preference) { .say:not(.rv-pre) .curve .ln { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s ease-out .15s forwards; } .say:not(.rv-pre) .curve .ar { animation: fade .6s ease-out .6s both; } }
+@keyframes draw { to { stroke-dashoffset: 0; } } @keyframes fade { from { opacity: 0; } }
+@media (hover: hover) { .say:hover .curve .ln { stroke: var(--b5); } }
+.say h3 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
+.say p { color: var(--slate); font-size: 16px; text-wrap: pretty; } .say .q { color: var(--ink); font-weight: 600; }
+
+/* comparison: Wickless in the middle, inside its own outlined plate */
+.cmp { display: grid; grid-template-columns: 1.05fr 1fr 1.2fr 1fr; margin-top: 44px; min-width: 840px; position: relative; }
+.cmpbox { overflow-x: auto; }
+.cmp > div { padding: 20px 24px; border-bottom: 1px solid var(--line); position: relative; z-index: 1; display: flex; gap: 14px; align-items: flex-start; color: var(--slate); min-width: 0; }
+.cmp .h { font-size: 14px; font-weight: 700; border-bottom: 0; padding-bottom: 14px; }
+.cmp .h.us { color: var(--ink); font-size: 18px; font-weight: 800; letter-spacing: -.02em; align-items: center; gap: 9px; } .cmp .h.us svg { height: 20px; width: auto; }
+.cmp .rl { color: var(--ink); font-weight: 700; font-size: 15px; align-items: center; }
+.cmp .us { color: var(--ink); font-weight: 600; border-bottom-color: color-mix(in srgb, var(--b3) 35%, transparent); }
+.cmp .last { border-bottom: 0; }
+.plate { grid-column: 3; grid-row: 1 / span 8; background: var(--wash); border: 2px solid var(--b3); z-index: 0; --n: 10px; }
+.bmp { display: inline-grid; gap: 1px; flex: none; } .bmp i { width: var(--s, 4px); height: var(--s, 4px); display: block; }
+.bmp .c1 { background: var(--b3); } .bmp .c2 { background: var(--b4); } .bmp .c3 { background: var(--b5); } .bmp .e { background: transparent; } .bmp .w { background: var(--ink); } .bmp .s { background: var(--slate); }
+.tone-blue .w { background: var(--b4); } .tone-red .w { background: var(--down); } .tone-green .w { background: var(--up); } .tone-amber .w { background: var(--amber); }
+
+/* proof: four equal tiles, each with its own picture */
+.bento { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 44px; }
+.tile { background: var(--paper); padding: 26px 26px 28px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; min-width: 0; min-height: 200px; }
+.tile h3 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+.tile p { color: var(--slate); font-size: 16px; margin-top: 10px; max-width: 40ch; text-wrap: pretty; }
+.art { display: flex; align-items: center; justify-content: center; min-width: 96px; }
+.bars5 { display: flex; align-items: flex-end; gap: 6px; height: 96px; } .bars5 .col { width: 18px; display: flex; flex-direction: column-reverse; gap: 1px; position: relative; } .bars5 .col i { height: 5px; background: var(--b3); display: block; } .bars5 .col.med i { background: var(--b5); }
+.bars5 .col.med::after { content: "median"; position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--slate); letter-spacing: .04em; text-transform: uppercase; }
+
+/* close */
+.close { display: flex; flex-direction: column; align-items: center; text-align: center; padding-block: clamp(72px, 10vw, 140px) 48px; }
+.close h2 { max-width: 14ch; margin-top: 0; }
+.close .cta { justify-content: center; }
+.solana { display: inline-flex; align-items: center; gap: 10px; margin-top: 40px; font-size: 14px; font-weight: 700; color: var(--slate); letter-spacing: .06em; text-transform: uppercase; }
+.solana i { display: inline-grid; grid-template-columns: repeat(3, 8px); gap: 2px; } .solana i b { width: 8px; height: 8px; background: var(--b3); } .solana i b:nth-child(2) { background: var(--b4); } .solana i b:nth-child(3) { background: var(--b5); }
+.close canvas { display: block; margin-top: 28px; }
+.wordmark { font-weight: 800; font-size: 28px; letter-spacing: -.04em; margin-top: 14px; }
+footer { padding-block: 0 40px; color: var(--slate); font-size: 14px; display: flex; justify-content: center; gap: 20px; }
+footer a { text-decoration: none; transition: color .15s ease-out; } @media (hover: hover) { footer a:hover { color: var(--ink); } }
+
+/* page-load sequence, then reveal on scroll. Everything is visible without scripting; only what is below the fold is hidden first. */
+@media (prefers-reduced-motion: no-preference) { .hero > * { animation: enter .3s ease-out both; } .hero > :nth-child(2) { animation-delay: 100ms; } .hero > :nth-child(3) { animation-delay: 200ms; } .hero > :nth-child(4) { animation-delay: 300ms; } }
+@keyframes enter { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.rv-pre { opacity: 0; transform: translateY(12px); filter: blur(4px); }
+.rv { transition: opacity .3s ease-out, transform .3s ease-out, filter .3s ease-out; transition-delay: var(--rd, 0ms); }
+@media (prefers-reduced-motion: reduce) { .rv-pre { opacity: 1; transform: none; filter: none; } * { transition-duration: .01ms !important; } }
+
+@media (max-width: 960px) { .says { grid-template-columns: 1fr 1fr; } .trio { grid-template-columns: 1fr; } .bento { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .says { grid-template-columns: 1fr; } .read { min-width: 0; padding: 8px 12px; } .read .big { font-size: 24px; } .btn { padding: 14px 20px; } .tile { grid-template-columns: 1fr; } .top nav .hide-s { display: none; } }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="#top" aria-label="Wickless"><span class="mark-dark">%%MARK_DARK%%</span><span class="mark-light">%%MARK_LIGHT%%</span><span translate="no">wickless</span></a>
+    <nav>
+      <a class="btn ghost sm hide-s" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Docs</a>
+      <a class="btn ghost sm hide-s" href="https://github.com/abbey188/Prediction-and-Perpetual-markets">Code</a>
+      <a class="btn sm" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a>
+      <button class="theme" id="theme" type="button" aria-label="Switch theme">
+        <svg class="sun" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg>
+        <svg class="moon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 11.6A6.8 6.8 0 0 1 8.4 3.5a6.8 6.8 0 1 0 8.1 8.1z"/></svg>
+      </button></nav>
+  </div>
+
+  <header class="hero" id="top">
+    <h1>Get paid for where a token's price <em>ends</em>, with no liquidation.</h1>
+    <p class="lede">Pick a range or a shape on SOL, BTC, ETH or a pair. Pay a stake. <b>The most you can lose is what you paid.</b></p>
+    <div class="cta"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
+    <div class="field nx" id="field">
+      <canvas id="hero-cv" tabindex="0" role="slider" aria-orientation="vertical" aria-label="Level where a position starts paying" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></canvas>
+      <div class="read nx" id="read"><div class="big" id="read-big">2.5×</div><div class="small" id="read-sm">Drag to choose a level</div></div>
+    </div>
+  </header>
+
+  <div class="pxdiv" aria-hidden="true" data-px></div>
+
+  <section id="same">
+    <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>One price, three products</div>
+    <h2 class="rv">The same price, played three ways.</h2>
+    <p class="sub rv">You think it ends higher, and it does. Here is what each product does with the same move.</p>
+    <div class="trio">
+      <div class="panel nx rv">
+        <header><h3>Typical perp</h3><span>Long with leverage</span></header>
+        <canvas id="cv-perp" role="img" aria-label="The price dips to the liquidation line, the position shatters and closes, and the price then recovers without it."></canvas>
+        <div class="out" id="out-perp"><b>&nbsp;</b><p>&nbsp;</p></div>
+      </div>
+      <div class="panel us nx rv" style="--rd:100ms">
+        <header><h3><span class="mk"><span class="mark-dark">%%MARK_DARK%%</span><span class="mark-light">%%MARK_LIGHT%%</span></span>Wickless</h3><span>Higher · $25&nbsp;stake</span></header>
+        <canvas id="cv-wl" role="img" aria-label="The same price. The position pays according to where the price ends."></canvas>
+        <div class="out" id="out-wl"><b>&nbsp;</b><p>&nbsp;</p></div>
+      </div>
+      <div class="panel nx rv" style="--rd:200ms">
+        <header><h3>Typical prediction market</h3><span>One strike</span></header>
+        <canvas id="cv-pm" role="img" aria-label="The same price against one strike. The payout is all or nothing."></canvas>
+        <div class="out" id="out-pm"><b>&nbsp;</b><p>&nbsp;</p></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="pxdiv" aria-hidden="true" data-px></div>
+
+  <section id="say">
+    <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>What you can say</div>
+    <h2 class="rv">A view on where it ends, in your words.</h2>
+    <div class="says" id="says">
+      <div class="say nx rv"><svg class="curve" data-shape="up" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Higher</h3><p class="q">“I think it ends above here.”</p><p>Starts paying above the level you choose.</p></div>
+      <div class="say nx rv" style="--rd:100ms"><svg class="curve" data-shape="down" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Lower</h3><p class="q">“I think it slips.”</p><p>Pays more the further it ends below.</p></div>
+      <div class="say nx rv" style="--rd:200ms"><svg class="curve" data-shape="near" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Near here</h3><p class="q">“I think it goes nowhere.”</p><p>Pays most if it ends close to a price.</p></div>
+      <div class="say nx rv" style="--rd:300ms"><svg class="curve" data-shape="far" viewBox="0 0 200 120" aria-hidden="true"></svg><h3>Far from here</h3><p class="q">“I think it moves, either way.”</p><p>Pays more the further it ends from a price.</p></div>
+    </div>
+    <div class="cta cta-row rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a></div>
+  </section>
+
+  <div class="pxdiv" aria-hidden="true" data-px></div>
+
+  <section id="compare">
+    <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>Next to what you know</div>
+    <h2 class="rv">Between a perp and a prediction market.</h2>
+    <div class="cmpbox rv">
+      <div class="cmp" role="table" aria-label="Wickless between a typical perp and a typical prediction market">
+        <div class="plate nx" aria-hidden="true"></div>
+        <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3"><span class="mk"><span class="mark-dark">%%MARK_DARK%%</span><span class="mark-light">%%MARK_LIGHT%%</span></span>Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
+      </div>
+    </div>
+    <p class="sub rv" style="font-size:13px;margin-top:14px">Typical designs described in general terms.</p>
+    <div class="cta cta-row rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
+  </section>
+
+  <div class="pxdiv" aria-hidden="true" data-px></div>
+
+  <section id="proof">
+    <div class="eyebrow rv"><i aria-hidden="true"><b></b><b></b><b></b></i>What the code guarantees</div>
+    <h2 class="rv">Every rule is in the program.</h2>
+    <p class="sub rv">Open the code, or run the audit, and check each one yourself.</p>
+    <div class="bento">
+      <div class="tile nx rv"><div><h3>Your loss is capped</h3><p>The most you can lose is the amount you paid. There is no margin, no funding and nothing to liquidate.</p></div><div class="art"><div data-bmp="shield" data-s="7" data-tone="red"></div></div></div>
+      <div class="tile nx rv" style="--rd:100ms"><div><h3>The program sets the price</h3><p>Every cost is worked out on chain from fixed tables and a volatility forecast held inside on-chain limits. No order book, no one quoting you.</p></div><div class="art"><div data-bmp="chain" data-s="6"></div></div></div>
+      <div class="tile nx rv" style="--rd:200ms"><div><h3>It settles on five prices</h3><p>At expiry the program records five Pyth prices and uses the median. Nobody chooses between two.</p></div><div class="art"><div class="bars5" id="bars5" aria-hidden="true"></div></div></div>
+      <div class="tile nx rv" style="--rd:300ms"><div><h3>Every position is covered</h3><p>The vault has to hold the most the market could owe at any final price. The program refuses a position that would break that.</p></div><div class="art"><div data-bmp="vault" data-s="6"></div></div></div>
+    </div>
+    <div class="cta cta-row rv"><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets">See the code</a></div>
+  </section>
+
+  <div class="close" id="end">
+    <h2 class="rv">Pick where it ends.</h2>
+    <div class="cta rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
+    <div class="solana rv"><i aria-hidden="true"><b></b><b></b><b></b></i>Built on Solana<i aria-hidden="true"><b></b><b></b><b></b></i></div>
+    <canvas id="finale" role="img" aria-label="The Wickless mark, built from falling pixels."></canvas>
+    <div class="wordmark" translate="no">wickless</div>
+  </div>
+  <footer><a href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Docs</a><a href="https://github.com/abbey188/Prediction-and-Perpetual-markets">Code</a></footer>
+</div>
+
+<script>
+(function () {
+  var APP_URL = ""; // set to the deployed app's address; until then the buttons stay on the page
+  var LOGO = %%LOGO%%;
+  var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, root = document.documentElement;
+  try { var saved = localStorage.getItem("wl-landing-theme"); if (saved === "light") root.dataset.theme = "light"; } catch (e) {}
+  if (APP_URL) document.querySelectorAll("[data-app]").forEach(function (a) { a.href = APP_URL; });
+  var C = {}; function colours() { var cs = getComputedStyle(root), g = function (n) { return cs.getPropertyValue(n).trim(); }; C = { bg: g("--bg"), paper: g("--paper"), chip: g("--chip"), ink: g("--ink"), on: g("--on"), slate: g("--slate"), b: [g("--b0"), g("--b1"), g("--b2"), g("--b3"), g("--b4"), g("--b5")], up: g("--up"), amber: g("--amber"), down: g("--down"), dark: root.dataset.theme !== "light", font: g("--font") }; } colours();
+  var redraws = []; function redrawAll() { redraws.forEach(function (f) { f(performance.now(), true); }); }
+  document.getElementById("theme").addEventListener("click", function () { var next = root.dataset.theme === "light" ? "dark" : "light"; root.classList.add("no-transition"); root.dataset.theme = next; void root.offsetHeight; requestAnimationFrame(function () { root.classList.remove("no-transition"); }); try { localStorage.setItem("wl-landing-theme", next); } catch (e) {} });
+  new MutationObserver(function () { colours(); redrawAll(); }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---- helpers
+  function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); }, ease = function (u) { return 1 - Math.pow(1 - clamp(u, 0, 1), 3); };
+  function setup(cv, cell) { var d = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; cv.width = Math.round(w * d); cv.height = Math.round(h * d); var ctx = cv.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return { ctx: ctx, w: w, h: h, cell: cell, d: d }; }
+  function sq(S, x, y, size, col, a) { S.ctx.globalAlpha = a == null ? 1 : a; S.ctx.fillStyle = col; S.ctx.fillRect(Math.round(x), Math.round(y), size, size); }
+  function dot(S, x, y, col, a, s) { S.ctx.globalAlpha = a == null ? 1 : a; S.ctx.fillStyle = col; var z = s || 2; S.ctx.fillRect(Math.round(x) - z / 2, Math.round(y) - z / 2, z, z); }
+  var erf = function (x) { var s = x < 0 ? -1 : 1; x = Math.abs(x); var t = 1 / (1 + .3275911 * x); return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x)); };
+  var Phi = function (z) { return .5 * (1 + erf(z / Math.SQRT2)); };
+  function shade(rgb) { if (C.dark) return rgb; var m = rgb.match(/\d+/g).map(Number); return "rgb(" + m.map(function (v) { return Math.round(v * .68); }).join(",") + ")"; }
+  function heat(c) { var G = [25, 169, 116], A = [242, 169, 0], R = [229, 72, 107], t = clamp((.62 - c) / .4, 0, 1), m = function (p, q, u) { return p.map(function (v, i) { return Math.round(v + (q[i] - v) * u); }); }, k = t < .5 ? m(G, A, t * 2) : m(A, R, (t - .5) * 2); return "rgb(" + k.join(",") + ")"; }
+  var visible = {}; function watch(el, key) { new IntersectionObserver(function (es) { visible[key] = es[0].isIntersecting; }, { threshold: 0.05 }).observe(el); visible[key] = true; }
+  function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function smooth(ctx, pts) { ctx.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length - 1; i++) { var mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } var l = pts[pts.length - 1]; ctx.lineTo(l[0], l[1]); }
+  function loop(fn) { var last = 0; (function f(t) { if (!reduce && t - last > 33) { last = t; fn(t); } if (!reduce) requestAnimationFrame(f); })(performance.now()); if (reduce) fn(performance.now(), true); }
+  function field(S, t, seed) { var ctx = S.ctx; ctx.globalAlpha = 1; ctx.fillStyle = C.paper; ctx.fillRect(0, 0, S.w, S.h); var g = 12; for (var x = g / 2; x < S.w; x += g) for (var y = g / 2; y < S.h; y += g) dot(S, x, y, C.slate, .16, 2);
+    var r = rng(seed); for (var i = 0; i < 40; i++) { var gx = Math.floor(r() * S.w / g) * g + g / 2 - 3, gy = Math.floor(r() * S.h / g) * g + g / 2 - 3, ph = r() * 6; sq(S, gx, gy, 6, C.b[3], reduce ? .1 : .05 + .11 * Math.max(0, Math.sin(t / 900 + ph))); } ctx.globalAlpha = 1; }
+  function hatch(S, x, y, w, h) { var ctx = S.ctx; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.globalAlpha = .2; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); for (var k = -h; k < w; k += 8) { ctx.moveTo(x + k, y + h); ctx.lineTo(x + k + h, y); } ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1; }
+
+  // ---- hero: the app's chart. A price line, the three settlement columns, ash-grey model bars right of the chosen one, the blue payout ladder left of it.
+  (function hero() {
+    var cv = document.getElementById("hero-cv"), big = document.getElementById("read-big"), sm = document.getElementById("read-sm"), S, hk = 31, touched = false, started = performance.now(), N = 64, RAMP = 8, SPOT = 32, SIG = 12;
+    function layout() {
+      S = setup(cv, 6); S.top = 64; S.bot = 46; S.plotH = S.h - S.top - S.bot; S.row = S.plotH / N; S.nowX = S.w * .4; S.col = [S.w * .55, S.w * .7, S.w * .85]; S.spotY = S.h - S.bot - SPOT * S.row; S.axis = S.w - 78;
+      var r = rng(21), n = Math.floor(S.nowX / 3), y = [], p1 = r() * 6, p2 = r() * 6; for (var i = 0; i <= n; i++) { var u = i / n; y.push(.66 - .14 * u + .07 * Math.sin(u * 8 + p1) + .035 * Math.sin(u * 25 + p2) + (r() - .5) * .018); }
+      var shift = .5 - y[n]; S.path = y.map(function (v, i) { return [i * 3, S.top + clamp(v + shift * Math.pow(i / n, 2), .08, .92) * S.plotH]; });
+    }
+    var Y = function (k) { return S.h - S.bot - k * S.row; };
+    function stats() { var n = 0, price = 0; for (var k = 0; k <= N; k++) { var pdf = Math.exp(-.5 * Math.pow((k - SPOT) / SIG, 2)), share = clamp((k - hk) / RAMP, 0, 1); n += pdf; price += pdf * share; } return { chance: clamp(1 - Phi((hk - SPOT) / SIG), 0, 1), mult: clamp(1 / Math.max(.001, price / n * 1.03), 1.2, 4) }; }
+    function draw(t, force) {
+      if (!S || (!force && !visible.hero)) return; var ctx = S.ctx, T = reduce ? 1e9 : t - started, st = stats(), risk = heat(st.chance), xs = S.col[1], sz = Math.max(3, S.row - 1.2);
+      field(S, T, 5); var p1 = clamp(T / 1900, 0, 1), p2 = clamp((T - 1500) / 800, 0, 1), p3 = clamp((T - 2200) / 1100, 0, 1);
+      ctx.lineWidth = 1; ctx.strokeStyle = C.ink; ctx.globalAlpha = .07; ctx.beginPath(); for (var g = 0; g <= N; g += 8) { ctx.moveTo(0, Y(g)); ctx.lineTo(S.axis - 8, Y(g)); } ctx.stroke(); ctx.globalAlpha = 1;
+      if (p2 > 0) { hatch(S, S.nowX, Y(N), xs + 70 - S.nowX, 8 * S.row); hatch(S, S.nowX, Y(7), xs + 70 - S.nowX, 7 * S.row); }
+      var names = ["4h", "24h", "3d"]; ctx.font = "700 13px " + C.font; ctx.textAlign = "center";
+      for (var k = 0; k < 3; k++) { var cx = S.col[k]; ctx.globalAlpha = p2 * (k === 1 ? .75 : .4); ctx.strokeStyle = C.ink; ctx.lineWidth = k === 1 ? 2.4 : 1.8; ctx.setLineDash(k === 1 ? [] : [10, 8]); ctx.beginPath(); ctx.moveTo(cx, S.top); ctx.lineTo(cx, S.h - S.bot); ctx.stroke(); ctx.setLineDash([]);
+        ctx.globalAlpha = p2; rrect(ctx, cx - 21, 16, 42, 28, 14); ctx.fillStyle = k === 1 ? C.ink : C.paper; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = k === 1 ? C.ink : C.slate; ctx.stroke(); ctx.fillStyle = k === 1 ? C.on : C.ink; ctx.fillText(names[k], cx, 35); } ctx.textAlign = "left"; ctx.globalAlpha = 1;
+      var yFloor = Y(hk), yCap = Y(hk + RAMP); if (p3 > 0) { ctx.globalAlpha = .08 * p3; ctx.fillStyle = C.b[3]; ctx.fillRect(0, yCap, xs, yFloor - yCap); ctx.globalAlpha = p3; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeStyle = C.b[4]; ctx.beginPath(); ctx.moveTo(0, yCap); ctx.lineTo(xs, yCap); ctx.stroke(); ctx.strokeStyle = risk; ctx.beginPath(); ctx.moveTo(0, yFloor); ctx.lineTo(xs, yFloor); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = "700 11px " + C.font; ctx.fillStyle = C.b[4]; ctx.fillText("cap · pays most", 8, yCap - 6); ctx.fillStyle = shade(risk); ctx.fillText("floor · pays 0", 8, yFloor + 15); ctx.globalAlpha = 1; }
+      var upto = Math.floor(p1 * (S.path.length - 1)); if (upto > 1) { ctx.lineWidth = 3.4; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.strokeStyle = C.b[4]; ctx.beginPath(); smooth(ctx, S.path.slice(0, upto + 1)); if (C.dark) { ctx.lineWidth = 10; ctx.globalAlpha = .16; ctx.stroke(); ctx.lineWidth = 3.4; ctx.globalAlpha = 1; } ctx.stroke(); }
+      if (p1 >= 1) { ctx.setLineDash([9, 7]); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.globalAlpha = .5; ctx.beginPath(); ctx.moveTo(S.nowX, S.spotY); ctx.lineTo(xs, S.spotY); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; var pulse = reduce ? 0 : (Math.sin(T / 420) + 1) / 2; ctx.beginPath(); ctx.arc(S.nowX, S.spotY, 11 + 3 * pulse, 0, 7); ctx.strokeStyle = C.ink; ctx.globalAlpha = .16 + .2 * pulse; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(S.nowX, S.spotY, 6.5, 0, 7); ctx.fillStyle = C.ink; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.paper; ctx.stroke(); }
+      if (p3 > 0) for (var j = 0; j <= N; j++) { var yy = Y(j) - sz / 2, d = Math.exp(-.5 * Math.pow((j - SPOT) / SIG, 2)), ml = Math.round(d * 10 * p3);
+        for (var m = 1; m <= ml; m++) sq(S, xs + 2 + (m - 1) * (sz + 1), yy, sz, C.ink, .1 + .34 * d * (1 - m / (ml + 4)));
+        var share = clamp((j - hk) / RAMP, 0, 1), bl = Math.round(share * 22 * p3); for (var b = 1; b <= bl; b++) sq(S, xs - 2 - b * (sz + 1), yy, sz, C.b[b > 15 ? 5 : b > 7 ? 4 : 3], .4 + .6 * share); }
+      if (p3 > 0) { ctx.globalAlpha = 1; ctx.strokeStyle = risk; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(xs - 16, yFloor); ctx.lineTo(xs - 9, yFloor); ctx.moveTo(xs + 9, yFloor); ctx.lineTo(xs + 16, yFloor); ctx.moveTo(xs, yFloor - 16); ctx.lineTo(xs, yFloor - 9); ctx.moveTo(xs, yFloor + 9); ctx.lineTo(xs, yFloor + 16); ctx.stroke(); ctx.fillStyle = C.paper; ctx.fillRect(xs - 7, yFloor - 7, 14, 14); ctx.lineWidth = 3; ctx.strokeRect(xs - 7, yFloor - 7, 14, 14);
+        ctx.fillStyle = risk; rrect(ctx, S.axis, yFloor - 12, 62, 24, 5); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 13px " + C.font; ctx.textAlign = "center"; ctx.fillText(st.mult.toFixed(1) + "×", S.axis + 31, yFloor + 4.5); ctx.textAlign = "left"; }
+      ctx.font = "600 13px " + C.font; ctx.fillStyle = C.b[4]; ctx.textAlign = "center"; ctx.globalAlpha = p2; ctx.fillText("Today", S.nowX - 46, S.h - 18); rrect(ctx, xs - 38, S.h - 38, 76, 26, 9); ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.stroke(); ctx.fillStyle = C.ink; ctx.font = "700 13px " + C.font; ctx.fillText("Tomorrow", xs, S.h - 20); ctx.textAlign = "left"; ctx.globalAlpha = 1;
+      cv.setAttribute("aria-valuenow", Math.round(hk / N * 100)); cv.setAttribute("aria-valuetext", st.mult.toFixed(1) + "× if it pays, " + Math.round(st.chance * 100) + "% chance"); big.textContent = st.mult.toFixed(1) + "×"; sm.textContent = touched ? Math.round(st.chance * 100) + "% chance · most you can lose $25" : "Drag to choose a level"; sm.style.color = touched ? shade(risk) : "";
+    }
+    function point(e) { touched = true; var r = cv.getBoundingClientRect(); hk = clamp(Math.round((S.h - S.bot - (e.clientY - r.top)) / S.row), 12, 46); if (reduce) draw(performance.now(), true); }
+    cv.addEventListener("pointermove", point); cv.addEventListener("pointerdown", point);
+    cv.addEventListener("keydown", function (e) { var d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0; if (!d) return; e.preventDefault(); touched = true; hk = clamp(hk + d * (e.shiftKey ? 4 : 1), 12, 46); if (reduce) draw(performance.now(), true); });
+    layout(); watch(document.getElementById("field"), "hero"); addEventListener("resize", function () { layout(); draw(performance.now(), true); }); loop(draw); redraws.push(draw);
+  })();
+
+  // ---- one price path through a perp, Wickless and a prediction market
+  (function trio() {
+    var K = ["perp", "wl", "pm"], cv = {}, out = {}, S = {}, start = performance.now();
+    K.forEach(function (k) { cv[k] = document.getElementById("cv-" + k); out[k] = document.getElementById("out-" + k); });
+    var pts = [[0, .6], [.1, .55], [.2, .5], [.3, .52], [.36, .57], [.39, .93], [.42, .6], [.47, .5], [.6, .44], [.8, .36], [1, .26]], LIQ = .82, ENTRY = .1, STRIKE = .4, DRAW = 5200, LOOP = 10800, hitU = 0;
+    function yAt(u) { for (var i = 1; i < pts.length; i++) if (u <= pts[i][0]) { var a = pts[i - 1], b = pts[i], k = (u - a[0]) / (b[0] - a[0] || 1); return a[1] + (b[1] - a[1]) * k; } return pts[pts.length - 1][1]; }
+    for (var uu = 0; uu < 1; uu += .001) if (yAt(uu) >= LIQ) { hitU = uu; break; }
+    var run = { id: -1, parts: [], shards: [], last: 0, shake: 0, flash: 0, fired: false };
+    function layout() { K.forEach(function (k) { S[k] = setup(cv[k], 7); S[k].top = 26; S[k].bot = 26; S[k].plotH = S[k].h - 52; S[k].pw = S[k].w - 84; }); }
+    var X = function (s, u) { return 12 + u * (s.pw - 12); }, Y = function (s, v) { return s.top + v * s.plotH; };
+    function trace(s, u0, u1, col, w, dash, a) { var ctx = s.ctx, p = []; for (var u = u0; u <= u1; u += 1 / (s.pw / 3)) p.push([X(s, u), Y(s, yAt(u))]); if (p.length < 3) return; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); smooth(ctx, p); if (C.dark && !dash) { ctx.lineWidth = w + 6; ctx.globalAlpha = .15 * (a == null ? 1 : a); ctx.stroke(); ctx.lineWidth = w; } ctx.globalAlpha = a == null ? 1 : a; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+    function label(s, txt, x, y, col, al) { s.ctx.globalAlpha = 1; s.ctx.font = "700 11px " + C.font; s.ctx.fillStyle = col; s.ctx.textAlign = al || "left"; s.ctx.fillText(txt, x, y); s.ctx.textAlign = "left"; }
+    function entry(s) { var ex = X(s, ENTRY), ey = Y(s, yAt(ENTRY)); label(s, "entry", ex - 14, ey - 12, C.slate); s.ctx.globalAlpha = 1; s.ctx.fillStyle = C.ink; s.ctx.beginPath(); s.ctx.arc(ex, ey, 5, 0, 7); s.ctx.fill(); }
+    function bars(s, xs, fn, maxLen, a) { var c = 6; for (var y = s.top; y < s.h - s.bot; y += c + 1) { var sh = fn(y), len = Math.round(sh * maxLen * a); for (var b = 1; b <= len; b++) sq(s, xs - b * (c + 1), y, c, C.b[b > maxLen * .66 ? 5 : b > maxLen * .33 ? 4 : 3], .5 + .5 * sh); } }
+    function set(o, cls, html, key) { if (o._k !== key) { o._k = key; o.className = "out" + cls; o.innerHTML = html; } }
+    function draw(t, force) {
+      if (!S.perp || (!force && !visible.trio)) return; var T = reduce ? 6900 : (t - start) % LOOP, id = reduce ? 0 : Math.floor((t - start) / LOOP), dt = Math.min(.05, (t - run.last) / 1000 || .03); run.last = t;
+      if (id !== run.id) { run.id = id; run.parts = []; run.shards = []; run.shake = 0; run.flash = 0; run.fired = false; }
+      var prog = clamp(T / DRAW, 0, 1), liquid = T >= hitU * DRAW && hitU > 0, done = T >= DRAW, a = reduce ? 1 : ease((T - DRAW) / 800);
+      var s = S.perp, ctx = s.ctx; ctx.save(); ctx.setTransform(s.d, 0, 0, s.d, 0, 0); if (run.shake > 0) ctx.translate((Math.random() - .5) * 7 * run.shake, (Math.random() - .5) * 7 * run.shake);
+      field(s, T, 8); var ly = Y(s, LIQ); for (var lx = 0; lx < s.pw + 26; lx += 14) sq(s, lx, ly - 3, 6, C.down, .9); label(s, "liquidation", 8, ly - 8, C.down); entry(s);
+      trace(s, 0, Math.min(prog, hitU || 1), C.b[4], 3.4);
+      if (liquid) { if (!run.fired) { run.fired = true; var hx = X(s, hitU); run.shake = reduce ? 0 : 1; run.flash = reduce ? 0 : .14;
+          for (var q = 0; q < 90; q++) run.parts.push({ x: hx, y: ly, vx: (Math.random() - .5) * 360, vy: -Math.random() * 300 - 40, l: 1, col: q % 3 ? C.down : q % 5 ? "#fff" : C.amber });
+          for (var u3 = Math.max(0, hitU - .16); u3 < hitU; u3 += .006) run.shards.push({ x: X(s, u3), y: Y(s, yAt(u3)), vx: (Math.random() - .5) * 90, vy: -Math.random() * 60, l: 1 }); }
+        trace(s, hitU, prog, C.slate, 2, [2, 7], .45);
+        run.parts.forEach(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 800 * dt; p.l -= dt * .9; if (p.l > 0) sq(s, p.x, p.y, 6, p.col, clamp(p.l, 0, 1)); });
+        run.shards.forEach(function (h) { h.x += h.vx * dt; h.y += h.vy * dt; h.vy += 900 * dt; h.l -= dt * .5; if (h.l > 0) sq(s, h.x, h.y, 6, C.b[4], clamp(h.l, 0, 1)); });
+        if (reduce) for (var rx = -3; rx <= 3; rx++) sq(s, X(s, hitU) + rx * 7, ly - 3 - Math.abs(rx) * 7, 6, C.down, 1);
+        run.shake = Math.max(0, run.shake - dt * 2.8); if (run.flash > 0) { ctx.globalAlpha = run.flash; ctx.fillStyle = C.down; ctx.fillRect(0, 0, s.w, s.h); ctx.globalAlpha = 1; run.flash = Math.max(0, run.flash - dt * .5); } }
+      ctx.restore(); set(out.perp, liquid ? " bad" : "", liquid ? "<b>Liquidated</b><p>The price touched your liquidation line, so the position closed. It then ended higher without you.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", liquid);
+      s = S.wl; ctx = s.ctx; field(s, T, 9); trace(s, 0, 1, C.b[2], 2, [2, 7], .5); trace(s, 0, prog, C.b[4], 3.4); entry(s); var sx = s.pw + 38; ctx.globalAlpha = .5; ctx.strokeStyle = C.slate; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(sx, s.top); ctx.lineTo(sx, s.h - s.bot); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (done) { var mid = s.top + s.plotH * .5; bars(s, sx - 3, function (y) { return clamp((mid - y) / 80, 0, 1); }, 11, a); var ey = Y(s, yAt(1)); sq(s, sx - 3, ey - 3, 7, C.up, 1); }
+      var val = done ? Math.round(25 + 16 * a) : 0; set(out.wl, done ? " good" : "", done ? "<b>Paid $" + val + " on a $25&nbsp;stake</b><p>It pays by where the price ends, up to 4×&nbsp;what you paid.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", val);
+      s = S.pm; ctx = s.ctx; field(s, T, 10); var sy = Y(s, STRIKE); ctx.setLineDash([10, 7]); ctx.lineWidth = 1.8; ctx.strokeStyle = C.ink; ctx.globalAlpha = .55; ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(s.pw + 38, sy); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; label(s, "strike", 8, sy - 8, C.ink); trace(s, 0, 1, C.b[2], 2, [2, 7], .5); trace(s, 0, prog, C.b[4], 3.4); entry(s);
+      sx = s.pw + 38; ctx.globalAlpha = .5; ctx.strokeStyle = C.slate; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(sx, s.top); ctx.lineTo(sx, s.h - s.bot); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (done) { bars(s, sx - 3, function (y) { return y < sy ? 1 : 0; }, 8, a); label(s, "yes", sx - 8 * 7 - 12, s.top + 12, C.b[4], "right"); label(s, "no", sx - 8 * 7 - 12, s.h - s.bot - 4, C.slate, "right"); }
+      set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. It paid in full because the price ended above it.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", done);
+      K.forEach(function (k) { S[k].ctx.globalAlpha = 1; });
+    }
+    layout(); watch(cv.perp, "trio"); addEventListener("resize", function () { layout(); draw(performance.now(), true); }); loop(draw); redraws.push(draw);
+  })();
+
+  // ---- pixel pictures and curves
+  var MAPS = {
+    chain: ["11111111", "13333331", "13333331", "11111111", "12121211", "11111111", "12121211", "11111111", "12121221", "11111111"],
+    vault: ["111111111111", "122222222221", "12.......221", "12..3333.221", "12.3.22.3221", "12.3.22.3221", "12..3333.221", "12.......221", "122222222221", "111111111111"],
+    shield: ["wwwwwwwww", "wwwwwwwww", "ww.....ww", "ww..w..ww", "ww..w..ww", ".ww...ww.", "..ww.ww..", "...www...", "....w...."],
+    pointer: ["w......", "ww.....", "www....", "wwww...", "wwwww..", "ww.....", ".w....."], target: ["..www..", ".w...w.", "w..w..w", "w.www.w", "w..w..w", ".w...w.", "..www.."],
+    warn: ["wwwwwww", "w.....w", "w..w..w", "w..w..w", ".w...w.", "..w.w..", "...w..."], coin: ["..www..", ".w...w.", "w..w..w", "w.www.w", "w..w..w", ".w...w.", "..www.."],
+    exit: ["wwww...", "w..w.w.", "w..w.ww", "w..wwww", "w..w.ww", "w..w.w.", "wwww..."], stack: ["wwwwwww", "w.....w", "wwwwwww", "w.....w", "wwwwwww", "w.....w", "wwwwwww"], wallet: ["wwwwww.", "w....w.", "w..wwww", "w..w..w", "w..wwww", "w....w.", "wwwwww."]
+  };
+  var CLS = { "1": "c1", "2": "c2", "3": "c3", w: "w", s: "s", ".": "e" };
+  function bmp(rows, size, tone) { var w = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0), el = document.createElement("span"); el.className = "bmp" + (tone ? " tone-" + tone : ""); el.style.setProperty("--s", size + "px"); el.style.gridTemplateColumns = "repeat(" + w + ",var(--s))"; rows.forEach(function (r) { for (var i = 0; i < w; i++) { var c = document.createElement("i"); c.className = CLS[r[i] || "."] || "e"; el.appendChild(c); } }); return el; }
+  document.querySelectorAll("[data-bmp]").forEach(function (h) { h.appendChild(bmp(MAPS[h.dataset.bmp], +h.dataset.s || 5, h.dataset.tone)); });
+  (function curves() { var f = { up: function (u) { return 1 / (1 + Math.exp(-(u - .5) * 11)); }, down: function (u) { return 1 - 1 / (1 + Math.exp(-(u - .5) * 11)); }, near: function (u) { return Math.exp(-.5 * Math.pow((u - .5) / .16, 2)); }, far: function (u) { return 1 - Math.exp(-.5 * Math.pow((u - .5) / .18, 2)); } };
+    document.querySelectorAll(".curve").forEach(function (sv) { var fn = f[sv.dataset.shape], pts = [], x0 = 14, x1 = 186, yb = 100, yt = 18, dots = "", i, j;
+      for (i = 0; i <= 60; i++) { var u = i / 60; pts.push([x0 + u * (x1 - x0), yb - fn(u) * (yb - yt)]); }
+      for (i = 0; i < 17; i++) for (j = 0; j < 10; j++) dots += '<rect x="' + (8 + i * 11) + '" y="' + (8 + j * 11) + '" width="2" height="2"/>';
+      var line = "M" + pts.map(function (p) { return p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" L"), area = line + " L" + x1 + " " + yb + " L" + x0 + " " + yb + " Z", hx = pts[sv.dataset.shape === "up" ? 24 : sv.dataset.shape === "down" ? 36 : 22];
+      sv.innerHTML = '<g class="dots">' + dots + '</g><line class="base" x1="' + x0 + '" y1="' + yb + '" x2="' + x1 + '" y2="' + yb + '"/><path class="ar" d="' + area + '"/><path class="ln" pathLength="1" d="' + line + '"/><rect class="hd" x="' + (hx[0] - 5) + '" y="' + (hx[1] - 5) + '" width="10" height="10"/>'; }); })();
+  (function bars5() { var el = document.getElementById("bars5"), hs = [7, 9, 11, 13, 17], order = [2, 0, 4, 1, 3]; order.forEach(function (k) { var col = document.createElement("div"); col.className = "col" + (hs[k] === 11 ? " med" : ""); for (var j = 0; j < hs[k]; j++) col.appendChild(document.createElement("i")); el.appendChild(col); }); })();
+  (function table() { var rows = [
+      ["pointer", "blue", "You choose", "A direction and a leverage", "Any range or shape, up or down", "One strike, yes or no"],
+      ["target", "", "You have to be right about", "The whole path, not just the end", "Where the price ends", "That one strike only"],
+      ["warn", "red", "Worst case", "Liquidation, wicks included", "The stake, and nothing else", "The stake"],
+      ["coin", "", "Ongoing cost", "Funding while you hold", "One fee at entry, already in the cost", "The spread on the book"],
+      ["exit", "blue", "Getting out early", "Close at the market, if you are not liquidated first", "Close before settlement at the model price, less a fee", "Sell into the book, if there is one"],
+      ["stack", "", "The price comes from", "An order book or an index", "A model on chain, at any level", "An order book for each strike"],
+      ["wallet", "green", "It pays", "Whatever the position is worth", "Up to 4×&nbsp;what you paid, to your wallet", "A fixed amount if you were right"] ];
+    var host = document.querySelector(".cmp");
+    function cell(html, cls, r, c) { var d = document.createElement("div"); d.setAttribute("role", "cell"); d.className = cls; d.style.gridArea = r + "/" + c; d.innerHTML = html; return d; }
+    rows.forEach(function (r, i) { var last = i === rows.length - 1 ? " last" : "", row = i + 2, rl = document.createElement("div"); rl.setAttribute("role", "rowheader"); rl.className = "rl" + last; rl.style.gridArea = row + "/1"; rl.appendChild(bmp(MAPS[r[0]], 3, r[1])); var s = document.createElement("span"); s.textContent = r[2]; rl.appendChild(s); host.appendChild(rl);
+      host.appendChild(cell(r[3], last.trim(), row, 2)); host.appendChild(cell(r[4], "us" + last, row, 3)); host.appendChild(cell(r[5], last.trim(), row, 4)); }); })();
+
+  // ---- the finale: the logo's own pixels fall into place
+  (function finale() {
+    var cv = document.getElementById("finale"), S, cells = [], t0 = null;
+    function layout() { var cell = innerWidth < 640 ? 22 : 30; cv.style.width = cell * 5 + 16 + "px"; cv.style.height = cell * 9 + 16 + "px"; S = setup(cv, cell); var set = C.dark ? LOGO.dark : LOGO.light, r = rng(4); cells = set.map(function (e) { return { r: e[0], c: e[1], col: e[2], delay: 200 + e[1] * 130 + (8 - e[0]) * 35 + r() * 260, from: -(60 + r() * 220) }; }); t0 = null; }
+    function draw(t, force) {
+      if (!S || (!force && !visible.fin)) return; if (t0 === null) t0 = t; var ctx = S.ctx, T = reduce ? 1e9 : t - t0, c = S.cell; ctx.globalAlpha = 1; ctx.clearRect(0, 0, S.w, S.h);
+      cells.forEach(function (k) { var tx = 8 + k.c * c, ty = 8 + k.r * c, u = (T - k.delay) / 650; if (u <= 0) return; var y = u >= 1 ? ty : ty + k.from * (1 - u * u), flash = u >= 1 && !reduce ? clamp(1 - (T - k.delay - 650) / 300, 0, 1) : 0;
+        ctx.globalAlpha = clamp(u * 3, 0, 1); ctx.fillStyle = k.col; ctx.fillRect(tx + 1, y + 1, c - 2, c - 2); if (flash > 0) { ctx.globalAlpha = flash * .8; ctx.fillStyle = "#fff"; ctx.fillRect(tx + 1, y + 1, c - 2, c - 2); } });
+      ctx.globalAlpha = 1;
+    }
+    layout(); watch(cv, "fin"); visible.fin = false; new IntersectionObserver(function (es) { if (es[0].isIntersecting && t0 === null) t0 = performance.now(); }, { threshold: .4 }).observe(cv); addEventListener("resize", function () { layout(); draw(performance.now(), true); });
+    redraws.push(function () { layout(); t0 = performance.now() - 5000; draw(performance.now(), true); }); loop(draw);
+  })();
+
+  // ---- pixel dividers and scroll reveal (only what is below the fold is hidden first)
+  document.querySelectorAll("[data-px]").forEach(function (d, k) { var r = rng(90 + k); for (var i = 0; i < 72; i++) { var c = document.createElement("i"), v = r(); c.style.setProperty("--o", (.08 + .5 * Math.pow(Math.sin(i / 72 * Math.PI), 1.4) * v).toFixed(2)); c.style.setProperty("--d", Math.round(r() * 700) + "ms"); c.style.opacity = "0"; d.appendChild(c); } });
+  function show(el) { el.querySelectorAll("i").forEach(function (i) { i.style.opacity = ""; }); }
+  if (!reduce && "IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (!e.isIntersecting) return; e.target.classList.remove("rv-pre"); if (e.target.hasAttribute("data-px")) show(e.target); io.unobserve(e.target); }); }, { threshold: 0.12 });
+    document.querySelectorAll(".rv").forEach(function (el) { if (el.getBoundingClientRect().top > innerHeight * .92) { el.classList.add("rv-pre"); requestAnimationFrame(function () { io.observe(el); }); } });
+    document.querySelectorAll("[data-px]").forEach(function (el) { if (el.getBoundingClientRect().top > innerHeight) io.observe(el); else show(el); });
+  } else document.querySelectorAll("[data-px] i").forEach(function (i) { i.style.opacity = ""; });
+})();
+</script>
