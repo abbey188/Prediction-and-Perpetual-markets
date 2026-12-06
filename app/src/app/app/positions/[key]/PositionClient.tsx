@@ -39,7 +39,7 @@ export default function PositionClient() {
   const bucket = Math.floor(now / 4);
   const bars = useMemo(() => (m && table && spotSc !== null ? modelBars(toMarketState(m, table), spotSc, BigInt(now)) : null), [m, table, spotSc, bucket]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (gone) return <div className="max-w-[560px] mx-auto panel p-6"><div className="font-extrabold text-xl tracking-tight">{gone}</div><Link href="/positions" className="cta mt-4">Back to positions</Link></div>;
+  if (gone) return <div className="max-w-[560px] mx-auto panel p-6"><div className="font-extrabold text-xl tracking-tight">{gone}</div><Link href="/app/positions" className="cta mt-4">Back to positions</Link></div>;
   if (!owner) return <div className="max-w-[560px] mx-auto panel p-6"><div className="font-bold">Connect the wallet that opened this position.</div></div>;
   if (!r || !m || !val || !meta) return <div className="max-w-[1760px] mx-auto"><div className="skel h-[620px]" /></div>;
 
@@ -65,7 +65,7 @@ export default function PositionClient() {
       <h1 className="sr-only">{meta.symbol} {meta.epoch} position</h1>
       <div className="flex-1 min-w-0 flex flex-col gap-3">
         <div className="flex justify-between items-center gap-4 flex-wrap">
-          <div className="flex gap-3.5 items-center flex-wrap"><Link href="/positions" className="link">‹ Positions</Link>
+          <div className="flex gap-3.5 items-center flex-wrap"><Link href="/app/positions" className="link">‹ Positions</Link>
             <span className="inline-flex gap-2 items-center bg-paper rounded-xl px-3 py-2 font-bold"><TokenMark token={meta.token} size={26} />{meta.symbol} <span className="sub">{meta.epoch}</span></span>
             {spot !== null && <span className="text-[32px] font-extrabold tracking-tight">{fmt(spot)}</span>}</div>
           {val.phase === "open" && <div className="text-right"><div className="sub">Settles in</div><div className="font-extrabold text-lg tracking-tight">{hms(expiry - now)}</div></div>}

@@ -75,7 +75,7 @@ function Nav() {
   const tab = (href: string, label: string, on: boolean) => (
     <Link href={href} aria-current={on ? "page" : undefined} className={`px-4 py-2 rounded-xl text-[15px] font-bold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
   );
-  return <nav aria-label="Main" className="flex gap-1">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
+  return <nav aria-label="Main" className="flex gap-1">{tab("/app", "Markets", path === "/app" || path.startsWith("/app/trade"))}{tab("/app/positions", "Positions", path.startsWith("/app/positions"))}</nav>;
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
@@ -84,9 +84,9 @@ export default function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip">Skip to content</a>
       <ConnectOnPick />
       <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-10 py-5">
-        <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight justify-self-start" aria-label="Wickless home">
+        <a href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight justify-self-start" aria-label="Wickless home">
           <img src="/mark-dark.svg" alt="" width={16} height={28} className="h-7 w-auto dark-only" /><img src="/mark.svg" alt="" width={16} height={28} className="h-7 w-auto light-only" /><span translate="no">wickless</span>
-        </Link>
+        </a>
         <Suspense fallback={<nav className="h-10 w-[220px]" />}><Nav /></Suspense>
         <div className="flex items-center gap-2 justify-self-end"><Balance /><WalletPill /><ThemeToggle /></div>
       </header>

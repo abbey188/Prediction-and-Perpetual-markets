@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // the landing page is a static document; the product lives under /app
+  async rewrites() { return { beforeFiles: [{ source: "/", destination: "/landing.html" }], afterFiles: [], fallback: [] }; },
   partialPrefetching: true,
   turbopack: {
     rules: {

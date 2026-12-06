@@ -16,7 +16,7 @@ const bal = async () => BigInt((await conn.getTokenAccountBalance(ata)).value.am
     window.isPhantomInstalled = true; window.phantom = { solana: { isPhantom: true, publicKey: null, isConnected: false, connect: async function () { this.publicKey = pk; this.isConnected = true; return { publicKey: pk }; }, disconnect: async function () {},
       signTransaction: async (tx) => { const raw = tx.serialize({ requireAllSignatures: false, verifySignatures: false }); let s = ''; raw.forEach(x => s += String.fromCharCode(x)); const sigB64 = await window.__signTx(btoa(s)); const bin = atob(sigB64); tx.addSignature(tx.feePayer, Uint8Array.from(bin, c => c.charCodeAt(0))); return tx; },
       signAllTransactions: async (t) => t, signMessage: async (m) => ({ signature: m }), on() {}, off() {}, removeListener() {} } }; }, Array.from(kp.publicKey.toBytes()));
-  await p.goto('http://localhost:3100', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForTimeout(3000);
+  await p.goto('http://localhost:3100/app', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForTimeout(3000);
   await p.getByText('Select Wallet').first().click(); await p.getByRole('button', { name: /Phantom/ }).first().click(); await p.waitForTimeout(1500);
   const cb = p.locator('header button', { hasText: /^Connect$/ }); if (await cb.count()) await cb.first().click();
   await p.waitForFunction(() => /Claim [\d,.]+ USDC/.test(document.body.innerText), null, { timeout: 90000 });

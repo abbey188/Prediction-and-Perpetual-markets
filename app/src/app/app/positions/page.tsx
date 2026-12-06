@@ -23,7 +23,7 @@ function Row({ r, live, markets, now }: { r: PositionRow; live: Live; markets: M
   const fmt = (x: number) => priceText(x, meta?.pair ?? false); const left = m ? Number(m.expiryTs) - now : null;
   const colour = val.phase === "open" && val.change !== null ? (val.change >= 0 ? "var(--up)" : "var(--down)") : undefined;
   return (
-    <Link href={`/positions/${r.key}`} className="grid items-center gap-4 rounded-2xl bg-paper px-6 py-3.5 hover:bg-chip transition-colors" style={{ gridTemplateColumns: COLS }}>
+    <Link href={`/app/positions/${r.key}`} className="grid items-center gap-4 rounded-2xl bg-paper px-6 py-3.5 hover:bg-chip transition-colors" style={{ gridTemplateColumns: COLS }}>
       <span className="flex gap-3 items-center min-w-0">{meta && <TokenMark token={meta.token} size={30} />}
         <span className="min-w-0"><span className="block font-bold text-[15px]">{meta?.symbol ?? "…"} <span className="sub font-medium">{meta?.epoch}</span></span><span className="block text-sm font-medium truncate">{m ? describe(specOf(r), r.short, m, fmt) : ""}</span></span></span>
       <span className="font-semibold text-sm">{r.opened ? fmt(num(r.opened.spot)) : "—"}</span>
@@ -68,7 +68,7 @@ export default function Positions() {
         {live && tab === "open" && open.map((r) => <Row key={r.key} r={r} live={live} markets={markets.data} now={now} />)}
         {live && tab === "settled" && settled.map((r) => <Row key={r.key} r={r} live={live} markets={markets.data} now={now} />)}
         {live && tab === "settled" && done.map((t) => <Done key={t.signature} t={t} live={live} markets={markets.data} />)}
-        {live && empty && <div className="panel p-8 text-center"><div className="font-bold text-lg">{tab === "open" ? "No open positions" : "Nothing settled yet"}</div>{tab === "open" && <Link href="/" className="cta mt-4 max-w-[240px] mx-auto">See markets</Link>}</div>}
+        {live && empty && <div className="panel p-8 text-center"><div className="font-bold text-lg">{tab === "open" ? "No open positions" : "Nothing settled yet"}</div>{tab === "open" && <Link href="/app" className="cta mt-4 max-w-[240px] mx-auto">See markets</Link>}</div>}
       </div>
     </div>
   );

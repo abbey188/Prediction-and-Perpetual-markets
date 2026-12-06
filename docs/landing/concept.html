@@ -1,4 +1,5 @@
-<title>Wickless</title>
+<title>Wickless: get paid for where a price ends</title>
+<meta name="description" content="Pick a range or a shape on SOL, BTC, ETH or a pair. Pay a stake. The most you can lose is what you paid. Test USDC on Solana devnet.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
@@ -227,8 +228,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
         <div class="h" role="columnheader" style="grid-area:1/1"></div><div class="h" role="columnheader" style="grid-area:1/2">Typical perp</div><div class="h us" role="columnheader" style="grid-area:1/3">Wickless</div><div class="h" role="columnheader" style="grid-area:1/4">Typical prediction market</div>
       </div>
     </div>
-    <p class="sub rv" style="font-size:13px;margin-top:14px">Typical designs described in general terms.</p>
-    <div class="cta cta-row rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
+        <div class="cta cta-row rv"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
   </section>
 
   <div class="pxdiv" aria-hidden="true" data-px></div>
@@ -259,11 +259,11 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   var APP_URL = ""; // set to the deployed app's address; until then the buttons stay on the page
   var LOGO = {"dark":[[0,1,"#2F73EA"],[0,2,"#67A0FF"],[0,3,"#C4DAFF"],[1,0,"#3A5FA8"],[1,1,"#2F73EA"],[1,2,"#C4DAFF"],[1,3,"#C4DAFF"],[1,4,"#C4DAFF"],[2,0,"#3B4D73"],[2,1,"#1F4FA8"],[2,2,"#2F73EA"],[2,3,"#C4DAFF"],[2,4,"#C4DAFF"],[3,0,"#3B4D73"],[3,1,"#3A5FA8"],[3,2,"#2F73EA"],[3,3,"#2F73EA"],[3,4,"#C4DAFF"],[4,0,"#3B4D73"],[4,1,"#3B4D73"],[4,2,"#3A5FA8"],[4,3,"#2F73EA"],[4,4,"#C4DAFF"],[5,0,"#3B4D73"],[5,1,"#3B4D73"],[5,2,"#3A5FA8"],[5,3,"#1F4FA8"],[5,4,"#67A0FF"],[6,0,"#3B4D73"],[6,1,"#3B4D73"],[6,2,"#3A5FA8"],[6,3,"#1F4FA8"],[6,4,"#2F73EA"],[7,0,"#3B4D73"],[7,1,"#3B4D73"],[7,2,"#3B4D73"],[7,3,"#3A5FA8"],[7,4,"#2F73EA"],[8,1,"#3A5FA8"],[8,2,"#3B4D73"],[8,3,"#3A5FA8"]],"light":[[0,1,"#2F73EA"],[0,2,"#67A0FF"],[0,3,"#C4DAFF"],[1,0,"#183463"],[1,1,"#2F73EA"],[1,2,"#C4DAFF"],[1,3,"#C4DAFF"],[1,4,"#C4DAFF"],[2,0,"#121C2E"],[2,1,"#1F4FA8"],[2,2,"#2F73EA"],[2,3,"#C4DAFF"],[2,4,"#C4DAFF"],[3,0,"#121C2E"],[3,1,"#183463"],[3,2,"#2F73EA"],[3,3,"#2F73EA"],[3,4,"#C4DAFF"],[4,0,"#121C2E"],[4,1,"#121C2E"],[4,2,"#183463"],[4,3,"#2F73EA"],[4,4,"#C4DAFF"],[5,0,"#121C2E"],[5,1,"#121C2E"],[5,2,"#183463"],[5,3,"#1F4FA8"],[5,4,"#67A0FF"],[6,0,"#121C2E"],[6,1,"#121C2E"],[6,2,"#183463"],[6,3,"#1F4FA8"],[6,4,"#2F73EA"],[7,0,"#121C2E"],[7,1,"#121C2E"],[7,2,"#121C2E"],[7,3,"#183463"],[7,4,"#2F73EA"],[8,1,"#183463"],[8,2,"#121C2E"],[8,3,"#183463"]]};
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, root = document.documentElement;
-  try { var saved = localStorage.getItem("wl-landing-theme"); if (saved === "light") root.dataset.theme = "light"; } catch (e) {}
+  try { var saved = localStorage.getItem("wl-theme"); if (saved === "light") root.dataset.theme = "light"; } catch (e) {}
   if (APP_URL) document.querySelectorAll("[data-app]").forEach(function (a) { a.href = APP_URL; });
   var C = {}; function colours() { var cs = getComputedStyle(root), g = function (n) { return cs.getPropertyValue(n).trim(); }; C = { bg: g("--bg"), paper: g("--paper"), chip: g("--chip"), off: g("--off"), ink: g("--ink"), on: g("--on"), slate: g("--slate"), b: [g("--b0"), g("--b1"), g("--b2"), g("--b3"), g("--b4"), g("--b5")], up: g("--up"), amber: g("--amber"), down: g("--down"), dark: root.dataset.theme !== "light", font: g("--font") }; } colours();
   var redraws = []; function redrawAll() { redraws.forEach(function (f) { f(performance.now(), true); }); }
-  document.getElementById("theme").addEventListener("click", function () { var next = root.dataset.theme === "light" ? "dark" : "light"; root.classList.add("no-transition"); root.dataset.theme = next; void root.offsetHeight; requestAnimationFrame(function () { root.classList.remove("no-transition"); }); try { localStorage.setItem("wl-landing-theme", next); } catch (e) {} });
+  document.getElementById("theme").addEventListener("click", function () { var next = root.dataset.theme === "light" ? "dark" : "light"; root.classList.add("no-transition"); root.dataset.theme = next; void root.offsetHeight; requestAnimationFrame(function () { root.classList.remove("no-transition"); }); try { localStorage.setItem("wl-theme", next); } catch (e) {} });
   new MutationObserver(function () { colours(); redrawAll(); }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
 
   // ---- helpers
@@ -281,7 +281,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
     function yAt(u) { var n = PTS.length, i = 1; while (i < n - 1 && u > PTS[i][0]) i++; var a = PTS[i - 1], b = PTS[i], p0 = PTS[Math.max(0, i - 2)][1], p3 = PTS[Math.min(n - 1, i + 1)][1], t = clamp((u - a[0]) / (b[0] - a[0]), 0, 1), t2 = t * t, t3 = t2 * t; return clamp(.5 * (2 * a[1] + (-p0 + b[1]) * t + (2 * p0 - 5 * a[1] + 4 * b[1] - p3) * t2 + (-p0 + 3 * a[1] - 3 * b[1] + p3) * t3), .04, .96); }
     function layout() { K.forEach(function (k) {
       var s = S[k] = setup(cv[k], P); s.p = -1; s.cols = Math.floor((s.w + 2) / P); s.rows = Math.floor((s.h + 2) / P); s.ox = Math.round((s.w - (s.cols * P - 2)) / 2); s.oy = Math.round((s.h - (s.rows * P - 2)) / 2);
-      s.c0 = 1; s.pc = s.cols - (k === "pm" ? 8 : 3); s.pr = []; s.lo = []; s.hi = [];
+      s.c0 = 1; s.pc = s.cols - (k === "perp" ? 3 : 8); s.pr = []; s.lo = []; s.hi = [];
       for (var c = 0; c < s.pc; c++) s.pr.push(Math.round(yAt(c / (s.pc - 1)) * (s.rows - 1)));
       for (c = 0; c < s.pc; c++) { var a = c ? Math.round((s.pr[c - 1] + s.pr[c]) / 2) : s.pr[0], b = c < s.pc - 1 ? Math.round((s.pr[c] + s.pr[c + 1]) / 2) : s.pr[c]; s.lo.push(Math.min(a, b, s.pr[c])); s.hi.push(Math.max(a, b, s.pr[c])); }
       s.liq = Math.round(LIQ * (s.rows - 1)); s.strike = Math.round(STRIKE * (s.rows - 1)); s.hit = s.pc - 1; for (c = 0; c < s.pc; c++) if (s.pr[c] >= s.liq) { s.hit = c; break; }
@@ -318,9 +318,11 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
     };
     // Wickless: the same price, landing where it lands
     DR.wl = function (T) {
-      var s = S.wl, hd = head(s, T), done = T >= DRAW, a = ease((T - DRAW) / 800); bg(s); tag(s, "Higher", 1, 2, C.b[4]);
+      var s = S.wl, hd = head(s, T), done = T >= DRAW, a = ease((T - DRAW) / 800), zq = s.cols - 5, fl = Math.round(.58 * (s.rows - 1)), ya = .45 + .55 * a; bg(s);
+      for (var r = 0; r < s.rows; r++) { if (r < fl) { var len = Math.max(1, Math.ceil(clamp((fl - r) / 8, 0, 1) * 5)); for (var j = 0; j < len; j++) cell(s, s.cols - 1 - j, r, C.b[j < 2 ? 3 : j < 4 ? 4 : 5], ya); } else if (r > fl) row(s, r, zq, s.cols - 1, C.slate, .22 + .1 * (1 - a)); }
+      row(s, fl, zq, s.cols - 1, C.ink, .6); tag(s, "Higher", zq, 1, "#fff", C.b[done ? 3 : 2]); tag(s, "Lower", zq, s.rows - 2, C.ink);
       if (hd >= 0) { trail(s, 0, hd, C.b[4], 1); trail(s, hd, hd, C.b[5], 1); tip(s, hd); }
-      var val = done ? Math.round(25 + 16 * a) : 0; set(out.wl, done ? " good" : "", done ? "<b>Paid $" + val + " on a $25&nbsp;stake</b><p>The same dip changes nothing. You are paid by where the price ends, up to 4&times;&nbsp;what you paid.</p>" : BLANK, val);
+      var val = done ? Math.round(25 + 16 * a) : 0; set(out.wl, done ? " good" : "", done ? "<b>Paid $" + val + " on a $25&nbsp;stake</b><p>Higher pays more the higher the price ends, up to 4&times;&nbsp;what you paid. The same dip changes nothing.</p>" : BLANK, val);
     };
     // typical prediction market: one strike, yes above it, no below it
     DR.pm = function (T) {

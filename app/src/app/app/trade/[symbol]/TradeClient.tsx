@@ -93,11 +93,11 @@ export default function TradeClient() {
     } catch (e) { const x = explain(e); setProblem(`${x.title}. ${x.message}`); setSheet("confirm"); toast({ text: x.title }); }
   };
   // landing on a market that is closed for entry (an old link, a market that just ended): move to the nearest one that is open
-  useEffect(() => { if (!asset || !ep || ep.open) return; const alt = asset.epochs.find((e) => e.open && e.label === "24h") ?? asset.epochs.find((e) => e.open); if (alt) { const q = new URLSearchParams(window.location.search); q.set("e", alt.label); router.replace(`/trade/${symbol}?${q}`, { scroll: false }); } }, [asset, ep?.label, ep?.open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pickEpoch = (label: string) => { const q = new URLSearchParams(window.location.search); q.set("e", label); router.replace(`/trade/${symbol}?${q}`, { scroll: false }); };
+  useEffect(() => { if (!asset || !ep || ep.open) return; const alt = asset.epochs.find((e) => e.open && e.label === "24h") ?? asset.epochs.find((e) => e.open); if (alt) { const q = new URLSearchParams(window.location.search); q.set("e", alt.label); router.replace(`/app/trade/${symbol}?${q}`, { scroll: false }); } }, [asset, ep?.label, ep?.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickEpoch = (label: string) => { const q = new URLSearchParams(window.location.search); q.set("e", label); router.replace(`/app/trade/${symbol}?${q}`, { scroll: false }); };
 
   if (!asset && markets.loading) return <div className="max-w-[1760px] mx-auto"><div className="skel h-[620px]" /></div>;
-  if (!asset) return <div className="max-w-[640px] mx-auto panel p-6"><div className="font-bold">No market for {symbol}</div><Link href="/" className="cta mt-4">Back to markets</Link></div>;
+  if (!asset) return <div className="max-w-[640px] mx-auto panel p-6"><div className="font-bold">No market for {symbol}</div><Link href="/app" className="cta mt-4">Back to markets</Link></div>;
   const closed = !ep?.open; const up = (asset.change24h ?? 0) >= 0;
   const handle = view === "default" ? (liveChoice ? handleOf(liveChoice.spec, liveChoice.short) : null) : node;
   const shown = liveChoice;
@@ -117,7 +117,7 @@ export default function TradeClient() {
       <div className="flex-1 min-w-0 flex flex-col gap-3">
         <div className="flex justify-between items-center gap-4 flex-wrap">
           <div className="flex gap-3.5 items-center flex-wrap">
-            <Link href="/" className="link">‹ Markets</Link>
+            <Link href="/app" className="link">‹ Markets</Link>
             <span className="inline-flex gap-2 items-center bg-paper rounded-xl px-3 py-2 font-bold"><TokenMark token={asset.token} size={26} />{asset.symbol}</span>
             <div><span className="text-[32px] font-extrabold tracking-tight">{spot !== null ? fmt(spot) : "…"}</span> {asset.change24h !== null && <span className="text-[15px] font-bold" style={{ color: up ? "var(--up)" : "var(--down)" }}>{pct(asset.change24h / 100)}</span>}</div>
           </div>
@@ -199,7 +199,7 @@ export default function TradeClient() {
         {sheet === "signing" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Almost there</div><div className="text-sm flex flex-col gap-2"><div className="sub">Waiting for your wallet…</div></div></div>}
         {sheet === "done" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Position open</div><div className="text-[15px] leading-snug">When it settles, the result is paid to your wallet.</div>
           {doneSig.current && <a className="link underline" href={explorer(doneSig.current)} target="_blank" rel="noreferrer">View transaction</a>}
-          <Link href="/positions" className="cta">See your positions</Link><button className="cta ghost" onClick={() => setSheet("none")}>Open another</button></div>}
+          <Link href="/app/positions" className="cta">See your positions</Link><button className="cta ghost" onClick={() => setSheet("none")}>Open another</button></div>}
       </aside>
     </div>
   );

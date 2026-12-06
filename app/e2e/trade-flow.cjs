@@ -20,7 +20,7 @@ const kp = Keypair.fromSecretKey(Uint8Array.from(saved.secret)); const conn = ne
       signTransaction: async (tx) => { const raw = tx.serialize({ requireAllSignatures: false, verifySignatures: false }); let s = ''; raw.forEach(x => s += String.fromCharCode(x)); const sigB64 = await window.__signTx(btoa(s)); const bin = atob(sigB64); const sig = Uint8Array.from(bin, c => c.charCodeAt(0)); tx.addSignature(tx.feePayer, sig); return tx; }, signAllTransactions: async (t) => t, signMessage: async (m) => ({ signature: m }),
       on: (e, f) => { (listeners[e] ||= []).push(f); }, off: () => {}, removeListener: () => {} } };
   }, Array.from(kp.publicKey.toBytes()));
-  await p.goto('http://localhost:3100', { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p.goto('http://localhost:3100/app', { waitUntil: 'domcontentloaded', timeout: 120000 });
   await p.waitForFunction(() => document.body.innerText.includes('live market #'), null, { timeout: 90000 });
   console.log('header:', (await p.locator('header').innerText()).replace(/\n+/g, ' | '));
   await p.getByText('Select Wallet').first().click(); await p.getByRole('button', { name: /Phantom/ }).first().click();

@@ -48,7 +48,7 @@ function Row({ a, open, toggle, now, mine, live, markets }: { a: MarketsAsset; o
           <div className="flex justify-end pb-3"><span className="sub">{now === 0 ? "" : ep?.open && ep.entryCloseTs ? `Entry closes in ${countdown(ep.entryCloseTs - now)}` : "Closed"}</span></div>
           <div className="grid grid-cols-4 gap-2">
             {SHAPES.map((s) => ep?.open
-              ? <Link key={s.key} href={`/trade/${a.symbol}?e=${ep.label}&shape=${s.key}`} className="press flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-ink hover:text-on">
+              ? <Link key={s.key} href={`/app/trade/${a.symbol}?e=${ep.label}&shape=${s.key}`} className="press flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-ink hover:text-on">
                   <svg width="26" height="28" viewBox="0 0 28 30" className="flex-none"><path d={icon(s.path)} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>{s.label} {priceText(a.price, a.pair)}
                 </Link>
               : <span key={s.key} className="flex items-center gap-2.5 bg-chip rounded-xl px-3 py-2.5 text-sm font-bold opacity-40">{s.label} {priceText(a.price, a.pair)}</span>)}
