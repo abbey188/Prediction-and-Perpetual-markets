@@ -1,0 +1,95 @@
+"use client";
+// The data the pages read, as React hooks. Each is a thin wrapper over a server route (or the wallet's connection) and a pure function in tradeView.ts, so the logic that
+// matters is tested without a browser. Every hook keeps its last good answer when a refresh fails (a stale flag says so), pauses while the tab is hidden, and backs off after errors.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
+import { addr, usdcBalance } from "./client";
+import { faucetStatus, withLivePrice } from "./tradeView";
+
+export interface Polled<T> { data: T | null; error: string | null; /** a refresh failed but older data is still shown */ stale: boolean; loading: boolean; updatedAt: number | null; refresh: () => void }
+
+/** Fetch JSON every `everyMs` (null url = off). Keeps the last good data, pauses while hidden, doubles its wait after each error up to a minute. */
+export function usePoll<T>(url: string | null, everyMs: number): Polled<T> {
+  const [state, setState] = useState<{ data: T | null; error: string | null; updatedAt: number | null; loading: boolean }>({ data: null, error: null, updatedAt: null, loading: !!url });
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => {
+    if (!url) { setState({ data: null, error: null, updatedAt: null, loading: false }); return; }
+    let alive = true, timer: ReturnType<typeof setTimeout> | undefined, fails = 0; const ctl = new AbortController();
+    setState((s) => ({ ...s, loading: s.data === null }));
+    const load = async () => {
+      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(load, 2000); return; }
+      try {
+        const r = await fetch(url, { cache: "no-store", signal: ctl.signal }); const j = await r.json(); if (!alive) return;
+        if (!r.ok) throw new Error(j?.error ?? `answered ${r.status}`);
+        fails = 0; setState({ data: j as T, error: null, updatedAt: Date.now(), loading: false });
+      } catch (e: any) { if (!alive || e?.name === "AbortError") return; fails++; setState((s) => ({ ...s, error: String(e?.message ?? e), loading: false })); }
+      if (alive) timer = setTimeout(load, Math.min(60_000, everyMs * 2 ** fails));
+    };
+    load(); return () => { alive = false; ctl.abort(); if (timer) clearTimeout(timer); };
+  }, [url, everyMs, nonce]);
+  const refresh = useCallback(() => setNonce((n) => n + 1), []);
+  return { ...state, stale: state.error !== null && state.data !== null, refresh };
+}
+
+/** The current time in seconds, ticking every `ms`. For countdowns; pass a longer interval where seconds do not matter. */
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => { const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), ms); return () => clearInterval(id); }, [ms]);
+  return now;
+}
+
+// ---- the Markets page: every asset and pair, with its epochs (see /api/markets)
+export interface MarketsEpoch { label: "4h" | "24h" | "3d"; durationSecs: number; open: boolean; market?: string; id?: string; expiryTs?: number; entryCloseTs?: number; vault?: string; freeCover?: string; maxStake?: string | null; opensAt?: number | null; reason?: string }
+export interface TokenInfo { symbol: string; name: string; image: string | null; pythSymbol: string | null; legs?: TokenInfo[] }
+export interface MarketsAsset { symbol: string; name: string; token: TokenInfo; pair: boolean; price: number; change24h: number | null; spark: number[]; epochs: MarketsEpoch[] }
+export interface MarketsAnswer { serverTime: number; assets: MarketsAsset[]; source: { price: string; history: string; markets: string } }
+export const useMarkets = () => usePoll<MarketsAnswer>("/api/markets", 10_000);
+
+// ---- the chart: history for a range, with the live price as its last point
+export type RangeKey = "1D" | "5D" | "1M" | "3M" | "1Y";
+interface HistoryAnswer { symbol: string; range: RangeKey; granularity: number; t: number[]; p: number[]; source: string }
+const TTL: Record<RangeKey, number> = { "1D": 60_000, "5D": 300_000, "1M": 900_000, "3M": 3_600_000, "1Y": 3_600_000 };
+const historyCache = new Map<string, { at: number; v: HistoryAnswer }>();
+export function useHistory(symbol: string | null, range: RangeKey, livePrice: number | null) {
+  const key = symbol ? `${symbol}:${range}` : null; const [answer, setAnswer] = useState<HistoryAnswer | null>(key ? historyCache.get(key)?.v ?? null : null);
+  const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false); const now = useNow(5000);
+  useEffect(() => {
+    if (!key) { setAnswer(null); return; } const hit = historyCache.get(key); setAnswer(hit?.v ?? null); setError(null);
+    if (hit && Date.now() - hit.at < TTL[range]) return;
+    let alive = true; setLoading(true);
+    fetch(`/api/history?symbol=${symbol}&range=${range}`).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j?.error ?? `answered ${r.status}`); if (alive) { historyCache.set(key, { at: Date.now(), v: j }); setAnswer(j); } })
+      .catch((e) => { if (alive) setError(String(e?.message ?? e)); }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [key, symbol, range]);
+  const series = useMemo(() => answer ? (livePrice ? withLivePrice(answer.t, answer.p, now, livePrice, answer.granularity) : { t: answer.t, p: answer.p }) : null, [answer, livePrice, now]);
+  return { series, granularity: answer?.granularity ?? null, source: answer?.source ?? null, loading, error, stale: error !== null && answer !== null };
+}
+
+// ---- a wallet: history of opens, early exits and payouts (see /api/trades)
+export interface TradeRow { signature: string; time: number | null; kind: "opened" | "closed" | "paid"; market: string | null; amount: string; spot?: string }
+export const useTrades = (owner: string | null) => usePoll<{ trades: TradeRow[] }>(owner ? `/api/trades?owner=${owner}` : null, 15_000);
+
+// ---- a wallet: SOL and test USDC, refreshed every 10 s and on demand after a transaction
+export function useBalances(owner: PublicKey | null) {
+  const { connection } = useConnection(); const [v, setV] = useState<{ sol: bigint; usdc: bigint } | null>(null); const [error, setError] = useState<string | null>(null); const [n, setN] = useState(0);
+  const key = owner?.toBase58() ?? null; const ref = useRef(owner); ref.current = owner;
+  useEffect(() => {
+    if (!key) { setV(null); return; } let alive = true;
+    const load = async () => { try { const o = ref.current!; const [sol, usdc] = await Promise.all([connection.getBalance(o), usdcBalance(connection, o)]); if (alive) { setV({ sol: BigInt(sol), usdc }); setError(null); } } catch (e: any) { if (alive) setError(String(e?.message ?? e)); } };
+    load(); const id = setInterval(load, 10_000); return () => { alive = false; clearInterval(id); };
+  }, [key, connection, n]);
+  return { sol: v?.sol ?? null, usdc: v?.usdc ?? null, error, refresh: useCallback(() => setN((x) => x + 1), []) };
+}
+
+// ---- the test-USDC top-up: can this wallet claim now, and if not, when
+export function useFaucet(owner: PublicKey | null) {
+  const { connection } = useConnection(); const [last, setLast] = useState<number | null | undefined>(undefined); const [n, setN] = useState(0); const now = useNow(1000);
+  const key = owner?.toBase58() ?? null;
+  useEffect(() => {
+    if (!key) { setLast(undefined); return; } let alive = true;
+    connection.getAccountInfo(addr.faucet(new PublicKey(key))).then((a) => { if (!alive) return; setLast(a && a.data.length >= 16 ? Number(a.data.readBigInt64LE(8)) : null); }).catch(() => { if (alive) setLast(undefined); });
+    return () => { alive = false; };
+  }, [key, connection, n]);
+  return { ready: last !== undefined, ...faucetStatus(last ?? null, now), refresh: useCallback(() => setN((x) => x + 1), []) };
+}

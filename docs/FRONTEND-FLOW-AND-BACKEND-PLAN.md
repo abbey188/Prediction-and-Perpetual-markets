@@ -151,3 +151,23 @@ Order: tokens and theme, header and wallet, Markets, Trade (Default, then Predic
 - The pool is on a 48 hour cycle with a 4 hour withdrawal window. The next window runs to about 07:30 UTC on 6 Dec; new pool markets open after it. Until then the Markets page would show "opens at 07:30" for everything except SOL 4h.
 - **A 3 day market cannot be funded from the pool on this schedule** (its length, plus the close-out buffer, exceeds the 48 hour period). The 3 day markets so far were funded by the admin. To show 3d for every asset, either fund them from the admin's test USDC (a keeper run without `POOL=1`, with `SEED_USDC` set) or lengthen the pool's period with `pool_set_schedule` (admin key).
 - The pool holds about $286 and a market may take at most 50% of it, about $143. A $500 position needs far more: deposit a large test amount in the window and raise `SEED_USDC`.
+
+## 6. Data hooks (6 Dec)
+
+`app/src/lib/hooks.ts` holds the React hooks the pages read; the logic behind them is plain functions in `app/src/lib/tradeView.ts` and `app/src/lib/marketState.ts`, tested without a browser (`integration/src/tradeview.test.ts`, 33 checks).
+
+| Hook or function | Gives the page |
+| --- | --- |
+| `usePoll(url, ms)` | The base: last good data kept when a refresh fails (a `stale` flag), pauses while the tab is hidden, backs off after errors |
+| `useMarkets()` | The Markets page: price, 24h change, line, token data and per-epoch open state (`/api/markets`) |
+| `useHistory(symbol, range, livePrice)` | The chart line for 1D to 1Y with the live price as its last point; cached per range |
+| `useTrades(owner)` | Opens, early exits and payouts |
+| `useBalances(owner)` | SOL and test USDC |
+| `useFaucet(owner)` | Whether test USDC can be claimed and how long is left |
+| `useNow(ms)` | The clock for countdowns |
+| `tradeView(...)` | The panel at an amount: cost split, most you can get, chance of profit, close value, largest accepted amount, or the refusal in words |
+| `levelsFor(...)` | The Default view's five levels |
+| `positionValue(...)` | A position's worth now, change since entry, whether it can be closed |
+| `spotOf`, `priceAge`, `faucetStatus`, `withLivePrice` | Small helpers, each tested |
+
+What the tests showed: a position is worth about 3% less than its cost the moment it opens (fee plus price-lag charge), and a level the program does not offer comes back as "That level is not offered", not a code.
