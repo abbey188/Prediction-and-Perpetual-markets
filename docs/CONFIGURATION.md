@@ -70,3 +70,15 @@ pnpm audit -- --so ../target/deploy/wickless.so                                 
 
 - **Keeper:** each tick writes `state/health.json` and exits 1 when a market is far past expiry and still open, the keeper's balance is low, or the key has no role; exit 2 when no RPC answers. A scheduler's failed-run notification is the alert.
 - **App:** `GET /api/health` returns 200 when the RPC, the program, the markets, Hermes and the pool all look right, and 503 with a list of problems otherwise (a dead RPC endpoint, an overdue market, a paused program). It exposes hosts, counts and ages only. Point any free uptime monitor at it.
+
+## Use the private RPC everywhere
+
+The public devnet endpoint (`api.devnet.solana.com`) rate-limits and drops requests, which shows up as 429 errors and expired blockhashes. Every part of the system should read from the private (Helius) endpoint and keep the public one only as a last-resort fallback.
+
+| Where | Variable | Notes |
+| --- | --- | --- |
+| Keeper on GitHub Actions | secret `RPC_URLS` (comma separated, private first) | The tick fails over in order. The run log's HEALTH line names the host that answered: it should say `devnet.helius-rpc.com`. |
+| Admin scripts on your machine (`bounds`, `pool`, `keeper`) | `export RPC_URL="https://devnet.helius-rpc.com/?api-key=..."` | Without it they use the public endpoint and print a warning. Put the export in a file you `source`, never in the repository. |
+| The app's server (Vercel) | environment variable `RPC_URLS` | All routes and the browser's `/api/rpc` proxy use it; the key never reaches the browser. `/api/health` reports a problem if the public endpoint is the one answering. |
+| `solana program deploy` from your machine | `--url "https://devnet.helius-rpc.com/?api-key=..."` | Large uploads fail on the public endpoint. |
+| Local validator tests | none | They clone a few accounts from the public endpoint once; that is fine. |

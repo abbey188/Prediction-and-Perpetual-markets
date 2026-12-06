@@ -15,6 +15,7 @@ export async function GET() {
   try {
     const t0 = Date.now(); const r = await rpcFetch(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" })); const slot = JSON.parse(r.text).result;
     out.rpc = { host: r.host, failovers: r.failovers, slot, ms: Date.now() - t0 }; if (!slot) problems.push("RPC answered without a slot");
+    if (r.host === "api.devnet.solana.com") problems.push("the app is reading from the public devnet RPC, which rate-limits: set RPC_URLS to the private endpoint");
     if (r.failovers > 0) problems.push(`${r.failovers} RPC endpoint(s) failed before ${r.host} answered`);
   } catch (e: any) { problems.push(`no RPC endpoint answered: ${String(e?.message ?? e).slice(0, 100)}`); }
   if (!problems.some((p) => p.startsWith("no RPC"))) {
