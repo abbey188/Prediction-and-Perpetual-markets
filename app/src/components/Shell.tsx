@@ -67,7 +67,6 @@ export default function Shell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2"><Balance /><WalletMultiButton /><ThemeToggle /></div>
       </header>
       <main className="flex-1 px-4 sm:px-8 pb-16">{children}</main>
-      <footer className="px-4 sm:px-10 pb-8 text-center sub">Test USDC on Solana devnet. Unaudited. Nothing here is real money.</footer>
     </ToastProvider>
   );
 }
