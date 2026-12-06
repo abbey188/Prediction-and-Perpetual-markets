@@ -7,7 +7,7 @@
    Three things carry the identity: the stepped corner, the logo's blue ramp, and a pixel dot field behind every figure. */
 :root {
   --bg: #060A17; --paper: #0E1528; --chip: #182036; --ink: #E9EEF6; --slate: #8C98AE; --line: #222D47; --on: #060A17;
-  --ghost: #1B2742; --ghost-h: #26365C; --glow: rgba(47,115,234,.20);
+  --ghost: #1B2742; --ghost-h: #26365C; --glow: rgba(47,115,234,.20); --hov-t: #060A17;
   --b0: #121c2e; --b1: #183463; --b2: #1f4fa8; --b3: #2f73ea; --b4: #67a0ff; --b5: #c4daff;
   --up: #19A974; --amber: #F2A900; --down: #E5486B; --wash: rgba(47,115,234,.10);
   --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15,7 +15,7 @@
 }
 :root[data-theme="light"] {
   --bg: #E8EDF2; --paper: #FFFFFF; --chip: #E8EDF2; --ink: #101B33; --slate: #5E6B82; --line: #D5DCE6; --on: #FFFFFF;
-  --ghost: #C3D5F6; --ghost-h: #A9C4F2; --glow: rgba(42,102,240,.10);
+  --ghost: #C3D5F6; --ghost-h: #A9C4F2; --glow: rgba(42,102,240,.10); --hov-t: #FFFFFF;
   --b0: #e3ebf7; --b1: #bcd0f3; --b2: #82a7ec; --b3: #3f76e0; --b4: #1d54c9; --b5: #0f357f;
   --up: #0F8A5F; --amber: #B27A00; --down: #D1352B; --wash: rgba(42,102,240,.07);
   color-scheme: light;
@@ -43,7 +43,7 @@ a { color: inherit; }
 .btn { --n: 6px; display: inline-flex; align-items: center; gap: 10px; padding: 15px 26px; font: 700 16px/1 var(--font); color: var(--on); background: var(--ink); text-decoration: none; border: 0; cursor: pointer; white-space: nowrap;
   clip-path: polygon(0 var(--n), var(--n) var(--n), var(--n) 0, calc(100% - var(--n)) 0, calc(100% - var(--n)) var(--n), 100% var(--n), 100% calc(100% - var(--n)), calc(100% - var(--n)) calc(100% - var(--n)), calc(100% - var(--n)) 100%, var(--n) 100%, var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n)));
   transition: background-color .15s ease-out, color .15s ease-out, scale .15s ease-out; }
-@media (hover: hover) { .btn:hover { background: var(--b4); color: #fff; } } .btn:focus-visible { background: var(--b4); color: #fff; outline: none; text-decoration: underline; } .btn:active { scale: .96; }
+@media (hover: hover) { .btn:hover { background: var(--b4); color: var(--hov-t); } } .btn:focus-visible { background: var(--b4); color: var(--hov-t); outline: none; text-decoration: underline; } .btn:active { scale: .96; }
 .btn.ghost { background: var(--ghost); color: var(--ink); } @media (hover: hover) { .btn.ghost:hover { background: var(--ghost-h); color: var(--ink); } } .btn.ghost:focus-visible { background: var(--ghost-h); color: var(--ink); }
 .btn.sm { padding: 12px 18px; font-size: 15px; }
 .btn svg { width: 14px; height: 14px; flex: none; }
