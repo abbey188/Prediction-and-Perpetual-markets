@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
 <style>
-/* Layout concept: a column of notched pixel plates on a deep blue-black ground. The hero is the app's own chart, drawn on a pixel field; the rest explains it.
+/* Layout concept: a column of notched pixel plates on a deep blue-black ground. The hero is a screenshot of the app; the rest explains it.
    Three things carry the identity: the stepped corner, the logo's blue ramp, and a pixel dot field behind every figure. */
 :root {
   --bg: #060A17; --paper: #0E1528; --chip: #182036; --ink: #E9EEF6; --slate: #8C98AE; --line: #222D47; --on: #060A17;
@@ -48,18 +48,22 @@ a { color: inherit; }
 .btn.sm { padding: 12px 18px; font-size: 15px; }
 .btn svg { width: 14px; height: 14px; flex: none; }
 
-/* hero */
-.hero { padding-block: 24px 0; }
-h1 { font-size: clamp(40px, 5.4vw, 78px); line-height: 1; font-weight: 800; letter-spacing: -.05em; text-wrap: balance; max-width: 16ch; }
+/* hero: copy on the left, the app itself on the right, running off the edge of the page */
+body { overflow-x: clip; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: clamp(24px, 4vw, 56px); align-items: center; padding-block: clamp(16px, 3vw, 48px) 0; }
+h1 { font-size: clamp(36px, 4.3vw, 62px); line-height: 1.02; font-weight: 800; letter-spacing: -.05em; text-wrap: balance; }
 h1 em { font-style: normal; color: var(--b4); }
-.lede { font-size: clamp(18px, 1.6vw, 21px); color: var(--slate); max-width: 44ch; margin-top: 20px; text-wrap: pretty; }
+.lede { font-size: clamp(18px, 1.5vw, 20px); color: var(--slate); max-width: 40ch; margin-top: 22px; text-wrap: pretty; }
 .lede b { color: var(--ink); font-weight: 600; }
-.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 26px; }
-.field { position: relative; margin-top: 32px; background: var(--paper); height: clamp(340px, 46vw, 540px); }
-.field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: ns-resize; }
-.read { position: absolute; top: 14px; left: 14px; background: var(--bg); padding: 12px 18px 12px 14px; min-width: 200px; pointer-events: none; font-variant-numeric: tabular-nums; --n: 6px; }
-.read .big { font-size: 32px; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
-.read .small { font-size: 13px; color: var(--slate); font-weight: 600; margin-top: 6px; transition: color .2s ease-out; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
+.hshot { position: relative; min-width: 0; margin-right: calc((100vw - min(1180px, 100vw - 32px)) / -2); }
+.hshot::before { content: ""; position: absolute; z-index: 0; left: -84px; top: 14%; bottom: -34px; width: 70%; background: var(--off);
+  -webkit-mask: linear-gradient(90deg, #000 80%, transparent 0) 0 0 / 10px 10px, linear-gradient(#000 80%, transparent 0) 0 0 / 10px 10px, linear-gradient(90deg, transparent, #000 55%) 0 0 / 100% 100%; -webkit-mask-composite: source-in;
+  mask: linear-gradient(90deg, #000 80%, transparent 0) 0 0 / 10px 10px, linear-gradient(#000 80%, transparent 0) 0 0 / 10px 10px, linear-gradient(90deg, transparent, #000 55%) 0 0 / 100% 100%; mask-composite: intersect; }
+.frame { position: relative; z-index: 1; filter: drop-shadow(0 28px 44px rgba(0, 0, 0, .5)); }
+:root[data-theme="light"] .frame { filter: drop-shadow(0 22px 38px rgba(16, 27, 51, .2)); }
+.frame img { display: block; width: 114%; max-width: none; height: auto; --n: 10px; clip-path: polygon(0 var(--n), var(--n) var(--n), var(--n) 0, 100% 0, 100% 100%, var(--n) 100%, var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n))); }
+.frame .shot-light { display: none; } :root[data-theme="light"] .frame .shot-light { display: block; } :root[data-theme="light"] .frame .shot-dark { display: none; }
 
 /* sections */
 section { padding-block: clamp(64px, 9vw, 120px) 0; }
@@ -103,7 +107,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .plate { grid-column: 3; grid-row: 1 / span 8; background: var(--pale); margin: -14px 0 -14px; z-index: 0; --n: 10px; }
 .cmp .last { border-bottom: 0; }
 .bmp { display: inline-grid; gap: 1px; flex: none; } .bmp i { width: var(--s, 4px); height: var(--s, 4px); display: block; }
-.bmp .c1 { background: var(--b3); } .bmp .c2 { background: var(--b4); } .bmp .c3 { background: var(--b5); } .bmp .e { background: transparent; } .bmp .w { background: var(--ink); } .bmp .s { background: var(--slate); }
+.bmp .c1 { background: var(--b3); } .bmp .c2 { background: var(--b4); } .bmp .c3 { background: var(--b5); } .bmp .x { background: #fff; } .bmp .e { background: transparent; } .bmp .w { background: var(--ink); } .bmp .s { background: var(--slate); }
 .tone-blue .w { background: var(--b4); } .tone-red .w { background: var(--down); } .tone-green .w { background: var(--up); } .tone-amber .w { background: var(--amber); }
 
 /* proof: four open columns, each with its own small picture */
@@ -125,14 +129,14 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
 .solana i { display: inline-grid; grid-template-columns: repeat(3, 8px); gap: 2px; } .solana i b { width: 8px; height: 8px; background: var(--b3); } .solana i b:nth-child(2) { background: var(--b4); } .solana i b:nth-child(3) { background: var(--b5); }
 
 /* page-load sequence, then reveal on scroll. Everything is visible without scripting; only what is below the fold is hidden first. */
-@media (prefers-reduced-motion: no-preference) { .hero > * { animation: enter .3s ease-out both; } .hero > :nth-child(2) { animation-delay: 100ms; } .hero > :nth-child(3) { animation-delay: 200ms; } .hero > :nth-child(4) { animation-delay: 300ms; } }
+@media (prefers-reduced-motion: no-preference) { .hcopy > * { animation: enter .3s ease-out both; } .hcopy > :nth-child(2) { animation-delay: 100ms; } .hcopy > :nth-child(3) { animation-delay: 200ms; } .hshot { animation: enter .4s ease-out 150ms both; } }
 @keyframes enter { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
 .rv-pre { opacity: 0; transform: translateY(12px); filter: blur(4px); }
 .rv { transition: opacity .3s ease-out, transform .3s ease-out, filter .3s ease-out; transition-delay: var(--rd, 0ms); }
 @media (prefers-reduced-motion: reduce) { .rv-pre { opacity: 1; transform: none; filter: none; } * { transition-duration: .01ms !important; } }
 
-@media (max-width: 960px) { .says, .bento { grid-template-columns: 1fr 1fr; } .trio { grid-template-columns: 1fr; } .close { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .says, .bento { grid-template-columns: 1fr; } .read { min-width: 0; padding: 8px 12px; } .read .big { font-size: 24px; } .btn { padding: 14px 20px; } .top nav .hide-s { display: none; } }
+@media (max-width: 960px) { .hero { grid-template-columns: 1fr; } .hshot { margin-right: 0; } .hshot::before { left: -8px; } .frame img { width: 100%; } .says, .bento { grid-template-columns: 1fr 1fr; } .trio { grid-template-columns: 1fr; } .close { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .says, .bento { grid-template-columns: 1fr; } .btn { padding: 14px 20px; } .top nav .hide-s { display: none; } }
 </style>
 
 <div class="wrap">
@@ -149,12 +153,16 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   </div>
 
   <header class="hero" id="top">
-    <h1>Get paid for where a token's price <em>ends</em>, with no liquidation.</h1>
-    <p class="lede">Pick a range or a shape on SOL, BTC, ETH or a pair. Pay a stake. <b>The most you can lose is what you paid.</b></p>
-    <div class="cta"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
-    <div class="field nx" id="field">
-      <canvas id="hero-cv" tabindex="0" role="slider" aria-orientation="vertical" aria-label="Level where a position starts paying" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></canvas>
-      <div class="read nx" id="read"><div class="big" id="read-big">2.5×</div><div class="small" id="read-sm">Drag to choose a level</div></div>
+    <div class="hcopy">
+      <h1>Get paid for where a token's price <em>ends</em>, with no liquidation.</h1>
+      <p class="lede">Pick a range or a shape on SOL, BTC, ETH or a pair. Pay a stake. <b>The most you can lose is what you paid.</b></p>
+      <div class="cta"><a class="btn" href="#app" data-app>Open the app<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 6h7V4h2v2h1v2h-1v2H9V8H2z"/></svg></a><a class="btn ghost" href="https://github.com/abbey188/Prediction-and-Perpetual-markets/tree/HEAD/docs">Read the docs</a></div>
+    </div>
+    <div class="hshot">
+      <div class="frame">
+        <img class="shot-dark" src="%%SHOT_DARK%%" width="1900" height="1055" alt="The Wickless trade screen: a SOL price chart with settlement columns, a payout ladder on the chosen column and an order panel.">
+        <img class="shot-light" src="%%SHOT_LIGHT%%" width="1900" height="1055" alt="The Wickless trade screen in the light theme.">
+      </div>
     </div>
   </header>
 
@@ -171,7 +179,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
         <div class="out" id="out-perp"><b>&nbsp;</b><p>&nbsp;</p></div>
       </div>
       <div class="panel nx rv" style="--rd:100ms">
-        <header><h3>Wickless</h3><span>Higher · $25&nbsp;stake</span></header>
+        <header><h3>Wickless</h3><span>$25&nbsp;stake</span></header>
         <canvas id="cv-wl" role="img" aria-label="The same price. The position pays according to where the price ends."></canvas>
         <div class="out" id="out-wl"><b>&nbsp;</b><p>&nbsp;</p></div>
       </div>
@@ -242,7 +250,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, root = document.documentElement;
   try { var saved = localStorage.getItem("wl-landing-theme"); if (saved === "light") root.dataset.theme = "light"; } catch (e) {}
   if (APP_URL) document.querySelectorAll("[data-app]").forEach(function (a) { a.href = APP_URL; });
-  var C = {}; function colours() { var cs = getComputedStyle(root), g = function (n) { return cs.getPropertyValue(n).trim(); }; C = { bg: g("--bg"), paper: g("--paper"), chip: g("--chip"), ink: g("--ink"), on: g("--on"), slate: g("--slate"), b: [g("--b0"), g("--b1"), g("--b2"), g("--b3"), g("--b4"), g("--b5")], up: g("--up"), amber: g("--amber"), down: g("--down"), dark: root.dataset.theme !== "light", font: g("--font") }; } colours();
+  var C = {}; function colours() { var cs = getComputedStyle(root), g = function (n) { return cs.getPropertyValue(n).trim(); }; C = { bg: g("--bg"), paper: g("--paper"), chip: g("--chip"), off: g("--off"), ink: g("--ink"), on: g("--on"), slate: g("--slate"), b: [g("--b0"), g("--b1"), g("--b2"), g("--b3"), g("--b4"), g("--b5")], up: g("--up"), amber: g("--amber"), down: g("--down"), dark: root.dataset.theme !== "light", font: g("--font") }; } colours();
   var redraws = []; function redrawAll() { redraws.forEach(function (f) { f(performance.now(), true); }); }
   document.getElementById("theme").addEventListener("click", function () { var next = root.dataset.theme === "light" ? "dark" : "light"; root.classList.add("no-transition"); root.dataset.theme = next; void root.offsetHeight; requestAnimationFrame(function () { root.classList.remove("no-transition"); }); try { localStorage.setItem("wl-landing-theme", next); } catch (e) {} });
   new MutationObserver(function () { colours(); redrawAll(); }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
@@ -251,112 +259,80 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
   function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); }, ease = function (u) { return 1 - Math.pow(1 - clamp(u, 0, 1), 3); };
   function setup(cv, cell) { var d = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; cv.width = Math.round(w * d); cv.height = Math.round(h * d); var ctx = cv.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); return { ctx: ctx, w: w, h: h, cell: cell, d: d }; }
-  function sq(S, x, y, size, col, a) { S.ctx.globalAlpha = a == null ? 1 : a; S.ctx.fillStyle = col; S.ctx.fillRect(Math.round(x), Math.round(y), size, size); }
-  function dot(S, x, y, col, a, s) { S.ctx.globalAlpha = a == null ? 1 : a; S.ctx.fillStyle = col; var z = s || 2; S.ctx.fillRect(Math.round(x) - z / 2, Math.round(y) - z / 2, z, z); }
-  var erf = function (x) { var s = x < 0 ? -1 : 1; x = Math.abs(x); var t = 1 / (1 + .3275911 * x); return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x)); };
-  var Phi = function (z) { return .5 * (1 + erf(z / Math.SQRT2)); };
-  function shade(rgb) { if (C.dark) return rgb; var m = rgb.match(/\d+/g).map(Number); return "rgb(" + m.map(function (v) { return Math.round(v * .68); }).join(",") + ")"; }
-  function heat(c) { var G = [25, 169, 116], A = [242, 169, 0], R = [229, 72, 107], t = clamp((.62 - c) / .4, 0, 1), m = function (p, q, u) { return p.map(function (v, i) { return Math.round(v + (q[i] - v) * u); }); }, k = t < .5 ? m(G, A, t * 2) : m(A, R, (t - .5) * 2); return "rgb(" + k.join(",") + ")"; }
   var visible = {}; function watch(el, key) { new IntersectionObserver(function (es) { visible[key] = es[0].isIntersecting; }, { threshold: 0.05 }).observe(el); visible[key] = true; }
-  function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
-  function smooth(ctx, pts) { ctx.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length - 1; i++) { var mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } var l = pts[pts.length - 1]; ctx.lineTo(l[0], l[1]); }
   function loop(fn) { var last = 0; (function f(t) { if (!reduce && t - last > 33) { last = t; fn(t); } if (!reduce) requestAnimationFrame(f); })(performance.now()); if (reduce) fn(performance.now(), true); }
-  function field(S, t, seed) { var ctx = S.ctx; ctx.globalAlpha = 1; ctx.fillStyle = C.paper; ctx.fillRect(0, 0, S.w, S.h); var g = 12; for (var x = g / 2; x < S.w; x += g) for (var y = g / 2; y < S.h; y += g) dot(S, x, y, C.slate, C.dark ? .16 : .3, 2);
-    var r = rng(seed); for (var i = 0; i < 40; i++) { var gx = Math.floor(r() * S.w / g) * g + g / 2 - 3, gy = Math.floor(r() * S.h / g) * g + g / 2 - 3, ph = r() * 6; sq(S, gx, gy, 6, C.b[3], reduce ? .1 : .05 + .11 * Math.max(0, Math.sin(t / 900 + ph))); } ctx.globalAlpha = 1; }
-  function hatch(S, x, y, w, h) { var ctx = S.ctx; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.globalAlpha = .2; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); for (var k = -h; k < w; k += 8) { ctx.moveTo(x + k, y + h); ctx.lineTo(x + k + h, y); } ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1; }
 
-  // ---- hero: the app's chart. A price line, the three settlement columns, ash-grey model bars right of the chosen one, the blue payout ladder left of it.
-  (function hero() {
-    var cv = document.getElementById("hero-cv"), big = document.getElementById("read-big"), sm = document.getElementById("read-sm"), S, hk = 31, touched = false, started = performance.now(), N = 64, RAMP = 8, SPOT = 32, SIG = 12;
-    function layout() {
-      S = setup(cv, 6); S.top = 64; S.bot = 46; S.plotH = S.h - S.top - S.bot; S.row = S.plotH / N; S.nowX = S.w * .4; S.col = [S.w * .55, S.w * .7, S.w * .85]; S.spotY = S.h - S.bot - SPOT * S.row; S.axis = S.w - 78;
-      var r = rng(21), n = Math.floor(S.nowX / 3), y = [], p1 = r() * 6, p2 = r() * 6; for (var i = 0; i <= n; i++) { var u = i / n; y.push(.66 - .14 * u + .07 * Math.sin(u * 8 + p1) + .035 * Math.sin(u * 25 + p2) + (r() - .5) * .018); }
-      var shift = .5 - y[n]; S.path = y.map(function (v, i) { return [i * 3, S.top + clamp(v + shift * Math.pow(i / n, 2), .08, .92) * S.plotH]; });
-    }
-    var Y = function (k) { return S.h - S.bot - k * S.row; };
-    function stats() { var n = 0, price = 0; for (var k = 0; k <= N; k++) { var pdf = Math.exp(-.5 * Math.pow((k - SPOT) / SIG, 2)), share = clamp((k - hk) / RAMP, 0, 1); n += pdf; price += pdf * share; } return { chance: clamp(1 - Phi((hk - SPOT) / SIG), 0, 1), mult: clamp(1 / Math.max(.001, price / n * 1.03), 1.2, 4) }; }
-    function draw(t, force) {
-      if (!S || (!force && !visible.hero)) return; var ctx = S.ctx, T = reduce ? 1e9 : t - started, st = stats(), risk = heat(st.chance), xs = S.col[1], sz = Math.max(3, S.row - 1.2);
-      field(S, T, 5); var p1 = clamp(T / 1900, 0, 1), p2 = clamp((T - 1500) / 800, 0, 1), p3 = clamp((T - 2200) / 1100, 0, 1);
-      ctx.lineWidth = 1; ctx.strokeStyle = C.ink; ctx.globalAlpha = .07; ctx.beginPath(); for (var g = 0; g <= N; g += 8) { ctx.moveTo(0, Y(g)); ctx.lineTo(S.axis - 8, Y(g)); } ctx.stroke(); ctx.globalAlpha = 1;
-      if (p2 > 0) { hatch(S, S.nowX, Y(N), xs + 70 - S.nowX, 8 * S.row); hatch(S, S.nowX, Y(7), xs + 70 - S.nowX, 7 * S.row); }
-      var names = ["4h", "24h", "3d"]; ctx.font = "700 13px " + C.font; ctx.textAlign = "center";
-      for (var k = 0; k < 3; k++) { var cx = S.col[k]; ctx.globalAlpha = p2 * (k === 1 ? .75 : .4); ctx.strokeStyle = C.ink; ctx.lineWidth = k === 1 ? 2.4 : 1.8; ctx.setLineDash(k === 1 ? [] : [10, 8]); ctx.beginPath(); ctx.moveTo(cx, S.top); ctx.lineTo(cx, S.h - S.bot); ctx.stroke(); ctx.setLineDash([]);
-        ctx.globalAlpha = p2; rrect(ctx, cx - 21, 16, 42, 28, 14); ctx.fillStyle = k === 1 ? C.ink : C.paper; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = k === 1 ? C.ink : C.slate; ctx.stroke(); ctx.fillStyle = k === 1 ? C.on : C.ink; ctx.fillText(names[k], cx, 35); } ctx.textAlign = "left"; ctx.globalAlpha = 1;
-      var yFloor = Y(hk), yCap = Y(hk + RAMP); if (p3 > 0) { ctx.globalAlpha = .08 * p3; ctx.fillStyle = C.b[3]; ctx.fillRect(0, yCap, xs, yFloor - yCap); ctx.globalAlpha = p3; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeStyle = C.b[4]; ctx.beginPath(); ctx.moveTo(0, yCap); ctx.lineTo(xs, yCap); ctx.stroke(); ctx.strokeStyle = risk; ctx.beginPath(); ctx.moveTo(0, yFloor); ctx.lineTo(xs, yFloor); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = "700 11px " + C.font; ctx.fillStyle = C.b[4]; ctx.fillText("cap · pays most", 8, yCap - 6); ctx.fillStyle = shade(risk); ctx.fillText("floor · pays 0", 8, yFloor + 15); ctx.globalAlpha = 1; }
-      var upto = Math.floor(p1 * (S.path.length - 1)); if (upto > 1) { ctx.lineWidth = 3.4; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.strokeStyle = C.b[4]; ctx.beginPath(); smooth(ctx, S.path.slice(0, upto + 1)); if (C.dark) { ctx.lineWidth = 10; ctx.globalAlpha = .16; ctx.stroke(); ctx.lineWidth = 3.4; ctx.globalAlpha = 1; } ctx.stroke(); }
-      if (p1 >= 1) { ctx.setLineDash([9, 7]); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.globalAlpha = .5; ctx.beginPath(); ctx.moveTo(S.nowX, S.spotY); ctx.lineTo(xs, S.spotY); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; var pulse = reduce ? 0 : (Math.sin(T / 420) + 1) / 2; ctx.beginPath(); ctx.arc(S.nowX, S.spotY, 11 + 3 * pulse, 0, 7); ctx.strokeStyle = C.ink; ctx.globalAlpha = .16 + .2 * pulse; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(S.nowX, S.spotY, 6.5, 0, 7); ctx.fillStyle = C.ink; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.paper; ctx.stroke(); }
-      if (p3 > 0) for (var j = 0; j <= N; j++) { var yy = Y(j) - sz / 2, d = Math.exp(-.5 * Math.pow((j - SPOT) / SIG, 2)), ml = Math.round(d * 10 * p3);
-        for (var m = 1; m <= ml; m++) sq(S, xs + 2 + (m - 1) * (sz + 1), yy, sz, C.ink, .1 + .34 * d * (1 - m / (ml + 4)));
-        var share = clamp((j - hk) / RAMP, 0, 1), bl = Math.round(share * 22 * p3); for (var b = 1; b <= bl; b++) sq(S, xs - 2 - b * (sz + 1), yy, sz, C.b[b > 15 ? 5 : b > 7 ? 4 : 3], .4 + .6 * share); }
-      if (p3 > 0) { ctx.globalAlpha = 1; ctx.strokeStyle = risk; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(xs - 16, yFloor); ctx.lineTo(xs - 9, yFloor); ctx.moveTo(xs + 9, yFloor); ctx.lineTo(xs + 16, yFloor); ctx.moveTo(xs, yFloor - 16); ctx.lineTo(xs, yFloor - 9); ctx.moveTo(xs, yFloor + 9); ctx.lineTo(xs, yFloor + 16); ctx.stroke(); ctx.fillStyle = C.paper; ctx.fillRect(xs - 7, yFloor - 7, 14, 14); ctx.lineWidth = 3; ctx.strokeRect(xs - 7, yFloor - 7, 14, 14);
-        ctx.fillStyle = risk; rrect(ctx, S.axis, yFloor - 12, 62, 24, 5); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 13px " + C.font; ctx.textAlign = "center"; ctx.fillText(st.mult.toFixed(1) + "×", S.axis + 31, yFloor + 4.5); ctx.textAlign = "left"; }
-      ctx.font = "600 13px " + C.font; ctx.fillStyle = C.b[4]; ctx.textAlign = "center"; ctx.globalAlpha = p2; ctx.fillText("Today", S.nowX - 46, S.h - 18); rrect(ctx, xs - 38, S.h - 38, 76, 26, 9); ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.stroke(); ctx.fillStyle = C.ink; ctx.font = "700 13px " + C.font; ctx.fillText("Tomorrow", xs, S.h - 20); ctx.textAlign = "left"; ctx.globalAlpha = 1;
-      cv.setAttribute("aria-valuenow", Math.round(hk / N * 100)); cv.setAttribute("aria-valuetext", st.mult.toFixed(1) + "× if it pays, " + Math.round(st.chance * 100) + "% chance"); big.textContent = st.mult.toFixed(1) + "×"; sm.textContent = touched ? Math.round(st.chance * 100) + "% chance · most you can lose $25" : "Drag to choose a level"; sm.style.color = touched ? shade(risk) : "";
-    }
-    function point(e) { touched = true; var r = cv.getBoundingClientRect(); hk = clamp(Math.round((S.h - S.bot - (e.clientY - r.top)) / S.row), 12, 46); if (reduce) draw(performance.now(), true); }
-    cv.addEventListener("pointermove", point); cv.addEventListener("pointerdown", point);
-    cv.addEventListener("keydown", function (e) { var d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0; if (!d) return; e.preventDefault(); touched = true; hk = clamp(hk + d * (e.shiftKey ? 4 : 1), 12, 46); if (reduce) draw(performance.now(), true); });
-    layout(); watch(document.getElementById("field"), "hero"); addEventListener("resize", function () { layout(); draw(performance.now(), true); }); loop(draw); redraws.push(draw);
-  })();
-
-  // ---- one price path through a perp, Wickless and a prediction market
+  // ---- one price, three products: the same path drawn on a grid of squares, like the shape cards
   (function trio() {
-    var K = ["perp", "wl", "pm"], cv = {}, out = {}, S = {}, start = null, END = 7200, raf = 0;
+    var K = ["perp", "wl", "pm"], cv = {}, out = {}, S = {}, start = null, DRAW = 4600, END = 7000, raf = 0, P = 12, CS = 10;
     K.forEach(function (k) { cv[k] = document.getElementById("cv-" + k); out[k] = document.getElementById("out-" + k); });
-    var pts = [[0, .6], [.1, .55], [.2, .5], [.3, .52], [.36, .57], [.39, .93], [.42, .6], [.47, .5], [.6, .44], [.8, .36], [1, .26]], LIQ = .82, ENTRY = .1, STRIKE = .4, DRAW = 5200, hitU = 0;
-    function yAt(u) { for (var i = 1; i < pts.length; i++) if (u <= pts[i][0]) { var a = pts[i - 1], b = pts[i], k = (u - a[0]) / (b[0] - a[0] || 1); return a[1] + (b[1] - a[1]) * k; } return pts[pts.length - 1][1]; }
-    for (var uu = 0; uu < 1; uu += .001) if (yAt(uu) >= LIQ) { hitU = uu; break; }
-    var run = { id: -1, parts: [], shards: [], last: 0, shake: 0, flash: 0, fired: false };
-    function layout() { K.forEach(function (k) { S[k] = setup(cv[k], 7); S[k].top = 26; S[k].bot = 26; S[k].plotH = S[k].h - 52; S[k].pw = S[k].w - 84; }); }
-    var X = function (s, u) { return 12 + u * (s.pw - 12); }, Y = function (s, v) { return s.top + v * s.plotH; };
-    function trace(s, u0, u1, col, w, dash, a) { var ctx = s.ctx, p = []; for (var u = u0; u <= u1; u += 1 / (s.pw / 3)) p.push([X(s, u), Y(s, yAt(u))]); if (p.length < 3) return; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); smooth(ctx, p); if (C.dark && !dash) { ctx.lineWidth = w + 6; ctx.globalAlpha = .15 * (a == null ? 1 : a); ctx.stroke(); ctx.lineWidth = w; } ctx.globalAlpha = a == null ? 1 : a; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
-    function label(s, txt, x, y, col, al) { s.ctx.globalAlpha = 1; s.ctx.font = "700 11px " + C.font; s.ctx.fillStyle = col; s.ctx.textAlign = al || "left"; s.ctx.fillText(txt, x, y); s.ctx.textAlign = "left"; }
-    function entry(s) { var ex = X(s, ENTRY), ey = Y(s, yAt(ENTRY)); label(s, "entry", ex - 14, ey - 12, C.slate); s.ctx.globalAlpha = 1; s.ctx.fillStyle = C.ink; s.ctx.beginPath(); s.ctx.arc(ex, ey, 5, 0, 7); s.ctx.fill(); }
-    function bars(s, xs, fn, maxLen, a) { var c = 6; for (var y = s.top; y < s.h - s.bot; y += c + 1) { var sh = fn(y), len = Math.round(sh * maxLen * a); for (var b = 1; b <= len; b++) sq(s, xs - b * (c + 1), y, c, C.b[b > maxLen * .66 ? 5 : b > maxLen * .33 ? 4 : 3], .5 + .5 * sh); } }
+    var PTS = [[0, .42], [.14, .5], [.28, .7], [.4, .86], [.54, .7], [.7, .42], [.88, .26], [1, .15]], LIQ = .78, STRIKE = .34;
+    function yAt(u) { var n = PTS.length, i = 1; while (i < n - 1 && u > PTS[i][0]) i++; var a = PTS[i - 1], b = PTS[i], p0 = PTS[Math.max(0, i - 2)][1], p3 = PTS[Math.min(n - 1, i + 1)][1], t = clamp((u - a[0]) / (b[0] - a[0]), 0, 1), t2 = t * t, t3 = t2 * t; return clamp(.5 * (2 * a[1] + (-p0 + b[1]) * t + (2 * p0 - 5 * a[1] + 4 * b[1] - p3) * t2 + (-p0 + 3 * a[1] - 3 * b[1] + p3) * t3), .04, .96); }
+    var run = { parts: [], shards: [], last: 0, shake: 0, fired: false, ringT: 0 };
+    function layout() { K.forEach(function (k) {
+      var s = S[k] = setup(cv[k], P); s.cols = Math.floor((s.w + 2) / P); s.rows = Math.floor((s.h + 2) / P); s.ox = Math.round((s.w - (s.cols * P - 2)) / 2); s.oy = Math.round((s.h - (s.rows * P - 2)) / 2);
+      s.c0 = 1; s.pc = s.cols - (k === "pm" ? 8 : 3); s.pr = []; s.lo = []; s.hi = [];
+      for (var c = 0; c < s.pc; c++) s.pr.push(Math.round(yAt(c / (s.pc - 1)) * (s.rows - 1)));
+      for (c = 0; c < s.pc; c++) { var a = c ? Math.round((s.pr[c - 1] + s.pr[c]) / 2) : s.pr[0], b = c < s.pc - 1 ? Math.round((s.pr[c] + s.pr[c + 1]) / 2) : s.pr[c]; s.lo.push(Math.min(a, b, s.pr[c])); s.hi.push(Math.max(a, b, s.pr[c])); }
+      s.liq = Math.round(LIQ * (s.rows - 1)); s.strike = Math.round(STRIKE * (s.rows - 1)); s.hit = s.pc - 1; for (c = 0; c < s.pc; c++) if (s.pr[c] >= s.liq) { s.hit = c; break; } }); }
+    function bg(s) { var c = s.ctx; c.globalAlpha = 1; c.fillStyle = C.paper; c.fillRect(0, 0, s.w, s.h); c.fillStyle = C.off; for (var r = 0; r < s.rows; r++) for (var q = 0; q < s.cols; q++) c.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
+    function cell(s, q, r, col, a) { s.ctx.globalAlpha = a == null ? 1 : a; s.ctx.fillStyle = col; s.ctx.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
+    function snap(s, x, y, col, a) { s.ctx.globalAlpha = a; s.ctx.fillStyle = col; s.ctx.fillRect(s.ox + Math.round((x - s.ox) / P) * P, s.oy + Math.round((y - s.oy) / P) * P, CS, CS); }
+    function row(s, r, q0, q1, col, a) { for (var q = q0; q <= q1; q++) cell(s, q, r, col, a); }
+    function trail(s, c0, c1, col, a) { for (var c = c0; c <= c1; c++) for (var r = s.lo[c]; r <= s.hi[c]; r++) cell(s, c + s.c0, r, col, a); }
+    function tipXY(s, c) { return [s.ox + (c + s.c0) * P + CS / 2, s.oy + s.pr[c] * P + CS / 2]; }
+    function tip(s, c, hollow) { var p = tipXY(s, c), ctx = s.ctx; ctx.globalAlpha = hollow ? .5 : .2; ctx.fillStyle = hollow ? C.slate : C.ink; ctx.beginPath(); ctx.arc(p[0], p[1], 12, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(p[0], p[1], 6.5, 0, 7); if (hollow) { ctx.fillStyle = C.paper; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.slate; ctx.stroke(); } else { ctx.fillStyle = C.ink; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.paper; ctx.stroke(); } }
+    function tag(s, txt, q, r, col, bgc) { var ctx = s.ctx; ctx.globalAlpha = 1; ctx.font = "700 11px " + C.font; var w = ctx.measureText(txt).width + 14, x = s.ox + q * P - 3, y = s.oy + r * P + CS / 2; ctx.fillStyle = bgc || C.paper; ctx.fillRect(x, y - 10, w, 20); ctx.fillStyle = col; ctx.textBaseline = "alphabetic"; ctx.fillText(txt, x + 7, y + 4); }
     function set(o, cls, html, key) { if (o._k !== key) { o._k = key; o.className = "out" + cls; o.innerHTML = html; } }
+    var BLANK = "<b>&nbsp;</b><p>&nbsp;</p>";
     function draw(t, force) {
-      if (!S.perp || (!force && !visible.trio)) return; var T = reduce ? 6900 : start === null ? 0 : Math.min(END + 1800, t - start), dt = Math.min(.05, (t - run.last) / 1000 || .03); run.last = t;
-      var prog = clamp(T / DRAW, 0, 1), liquid = T >= hitU * DRAW && hitU > 0, done = T >= DRAW, a = reduce ? 1 : ease((T - DRAW) / 800);
-      var s = S.perp, ctx = s.ctx; ctx.save(); ctx.setTransform(s.d, 0, 0, s.d, 0, 0); if (run.shake > 0) ctx.translate((Math.random() - .5) * 5 * run.shake, (Math.random() - .5) * 5 * run.shake);
-      field(s, T, 8); var ly = Y(s, LIQ); for (var lx = 0; lx < s.pw + 26; lx += 14) sq(s, lx, ly - 3, 6, C.down, .9); label(s, "liquidation", 8, ly - 8, C.down); entry(s);
-      trace(s, 0, Math.min(prog, hitU || 1), C.b[4], 3.4);
-      if (liquid) { if (!run.fired) { run.fired = true; var hx = X(s, hitU); run.shake = reduce ? 0 : 1; run.flash = 0; run.ringT = T;
-          for (var q = 0; q < 26; q++) run.parts.push({ x: hx, y: ly - 3, vx: (Math.random() - .5) * 230, vy: -Math.random() * 230 - 70, l: 1, col: q % 4 ? C.down : "#fff" });
-          for (var u3 = Math.max(0, hitU - .14); u3 < hitU; u3 += .011) run.shards.push({ x: X(s, u3), y: Y(s, yAt(u3)), vx: (Math.random() - .5) * 60, vy: -Math.random() * 40, l: 1 }); }
-        trace(s, hitU, prog, C.slate, 2, [2, 7], .45);
-        run.parts.forEach(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.l -= dt * 1.1; if (p.l > 0) sq(s, p.x, p.y, 6, p.col, clamp(p.l, 0, 1)); });
-        run.shards.forEach(function (h) { h.x += h.vx * dt; h.y += h.vy * dt; h.vy += 900 * dt; h.l -= dt * .5; if (h.l > 0) sq(s, h.x, h.y, 6, C.b[4], clamp(h.l, 0, 1)); });
-        if (reduce) for (var rx = -3; rx <= 3; rx++) sq(s, X(s, hitU) + rx * 7, ly - 3 - Math.abs(rx) * 7, 6, C.down, 1);
-        var rt = (T - (run.ringT || 0)) / 520; if (!reduce && rt >= 0 && rt < 1) for (var ra = 0; ra < 16; ra++) { var ang = ra / 16 * 6.2832, rad = 8 + 46 * ease(rt); sq(s, X(s, hitU) + Math.cos(ang) * rad, ly - 3 + Math.sin(ang) * rad, 6, C.down, 1 - rt); }
-        run.shake = Math.max(0, run.shake - dt * 6); }
-      ctx.restore(); set(out.perp, liquid ? " bad" : "", liquid ? "<b>Liquidated</b><p>The price touched your liquidation line, so the position closed. It then ended higher without you.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", liquid);
-      s = S.wl; ctx = s.ctx; field(s, T, 9); trace(s, 0, 1, C.b[2], 2, [2, 7], .5); trace(s, 0, prog, C.b[4], 3.4); entry(s); var sx = s.pw + 38; ctx.globalAlpha = .5; ctx.strokeStyle = C.slate; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(sx, s.top); ctx.lineTo(sx, s.h - s.bot); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-      if (done) { var mid = s.top + s.plotH * .5; bars(s, sx - 3, function (y) { return clamp((mid - y) / 80, 0, 1); }, 11, a); var ey = Y(s, yAt(1)); sq(s, sx - 3, ey - 3, 7, C.up, 1); }
-      var val = done ? Math.round(25 + 16 * a) : 0; set(out.wl, done ? " good" : "", done ? "<b>Paid $" + val + " on a $25&nbsp;stake</b><p>It pays by where the price ends, up to 4×&nbsp;what you paid.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", val);
-      s = S.pm; ctx = s.ctx; field(s, T, 10); var sy = Y(s, STRIKE); ctx.setLineDash([10, 7]); ctx.lineWidth = 1.8; ctx.strokeStyle = C.ink; ctx.globalAlpha = .55; ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(s.pw + 38, sy); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; label(s, "strike", 8, sy - 8, C.ink); trace(s, 0, 1, C.b[2], 2, [2, 7], .5); trace(s, 0, prog, C.b[4], 3.4); entry(s);
-      sx = s.pw + 38; ctx.globalAlpha = .5; ctx.strokeStyle = C.slate; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(sx, s.top); ctx.lineTo(sx, s.h - s.bot); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-      if (done) { bars(s, sx - 3, function (y) { return y < sy ? 1 : 0; }, 8, a); label(s, "yes", sx - 8 * 7 - 12, s.top + 12, C.b[4], "right"); label(s, "no", sx - 8 * 7 - 12, s.h - s.bot - 4, C.slate, "right"); }
-      set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. It paid in full because the price ended above it.</p>" : "<b>&nbsp;</b><p>&nbsp;</p>", done);
-      K.forEach(function (k) { S[k].ctx.globalAlpha = 1; });
+      if (!S.perp || (!force && !visible.trio)) return; var T = reduce ? END : start === null ? 0 : Math.min(END, t - start), dt = Math.min(.05, (t - run.last) / 1000 || .03); run.last = t;
+      var prog = clamp(T / DRAW, 0, 1), done = T >= DRAW, a = reduce ? 1 : ease((T - DRAW) / 800), s, ctx;
+      // typical perp: the price falls to the liquidation row, the position blows up, the price carries on without it
+      s = S.perp; ctx = s.ctx; var hd = function (q) { return T <= 0 ? -1 : Math.floor(prog * (q.pc - 1)); }, head = hd(s), liquid = head >= s.hit, cut = s.hit - 9;
+      ctx.save(); ctx.setTransform(s.d, 0, 0, s.d, 0, 0); if (run.shake > 0) ctx.translate((Math.random() - .5) * 6 * run.shake, (Math.random() - .5) * 6 * run.shake);
+      bg(s); row(s, s.liq, 0, s.cols - 1, C.down, .9); tag(s, "liquidation", 1, s.liq, C.down);
+      if (!liquid) { if (head >= 0) { trail(s, 0, head, C.b[4], 1); tip(s, head); } }
+      else {
+        var hp = tipXY(s, s.hit);
+        if (!run.fired) { run.fired = true; run.ringT = T; run.shake = reduce ? 0 : 1;
+          if (!reduce) { for (var q = 0; q < 30; q++) run.parts.push({ x: hp[0], y: hp[1], vx: (Math.random() - .5) * 300, vy: -Math.random() * 260 - 60, l: 1, col: q % 3 ? C.down : "#fff" });
+            for (var c = Math.max(0, cut); c <= s.hit; c++) for (var r = s.lo[c]; r <= s.hi[c]; r++) run.shards.push({ x: s.ox + (c + s.c0) * P, y: s.oy + r * P, vx: (Math.random() - .5) * 120, vy: -Math.random() * 120, l: 1 }); } }
+        trail(s, 0, Math.max(-1, cut - 1), C.b[4], 1); trail(s, s.hit + 1, head, C.slate, .4);
+        if (reduce) { for (var rx = -3; rx <= 3; rx++) { snap(s, hp[0] + rx * P, hp[1] - Math.abs(rx) * P, C.down, 1); snap(s, hp[0] + rx * P, hp[1], rx % 2 ? "#fff" : C.down, 1); } }
+        run.parts.forEach(function (p) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 800 * dt; p.l -= dt * 1.1; if (p.l > 0) snap(s, p.x, p.y, p.col, clamp(p.l * 1.4, 0, 1)); });
+        run.shards.forEach(function (h) { h.x += h.vx * dt; h.y += h.vy * dt; h.vy += 1000 * dt; h.l -= dt * .5; if (h.l > 0) snap(s, h.x, h.y, C.b[4], clamp(h.l * 1.4, 0, 1)); });
+        var rt = (T - run.ringT) / 560; if (!reduce && rt >= 0 && rt < 1) for (var ra = 0; ra < 20; ra++) { var ang = ra / 20 * 6.2832, rad = 10 + 64 * ease(rt); snap(s, hp[0] + Math.cos(ang) * rad, hp[1] + Math.sin(ang) * rad, ra % 2 ? "#fff" : C.down, 1 - rt); }
+        if (done) tip(s, s.pc - 1, true);
+        run.shake = Math.max(0, run.shake - dt * 5); }
+      ctx.restore(); ctx.globalAlpha = 1;
+      set(out.perp, liquid ? " bad" : "", liquid ? "<b>Liquidated</b><p>The price touched your liquidation line, so the position closed. It then ended higher without you.</p>" : BLANK, liquid);
+      // Wickless: the same price, landing where it lands
+      s = S.wl; ctx = s.ctx; head = hd(s); bg(s); tag(s, "Higher", 1, 2, C.b[4]); if (head >= 0) { trail(s, 0, head, C.b[4], 1); trail(s, head, head, C.b[5], 1); tip(s, head); }
+      var val = done ? Math.round(25 + 16 * a) : 0; set(out.wl, done ? " good" : "", done ? "<b>Paid $" + val + " on a $25&nbsp;stake</b><p>It pays by where the price ends, up to 4&times;&nbsp;what you paid.</p>" : BLANK, val);
+      // typical prediction market: one strike, yes above it, no below it
+      s = S.pm; ctx = s.ctx; head = hd(s); bg(s); var zq = s.cols - 5, ya = .5 + .5 * a, na = 1 - .35 * a;
+      for (var zr = 0; zr < s.rows; zr++) { if (zr < s.strike) row(s, zr, zq, s.cols - 1, C.b[3], ya); else if (zr > s.strike) row(s, zr, zq, s.cols - 1, C.slate, .55 * na); }
+      row(s, s.strike, 0, s.cols - 1, C.ink, .6); tag(s, "strike", 1, s.strike, C.ink); tag(s, "Yes", zq, 1, "#fff", C.b[done ? 3 : 2]); tag(s, "No", zq, s.rows - 2, C.ink);
+      if (head >= 0) { trail(s, 0, head, C.b[4], 1); tip(s, head); }
+      set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. It paid in full because the price ended above it.</p>" : BLANK, done);
     }
-    function tick(t) { raf = 0; draw(t, true); if (start !== null && t - start < END + 1800 && !reduce) raf = requestAnimationFrame(tick); }
-    layout(); draw(performance.now(), true); if (reduce) draw(performance.now(), true);
-    new IntersectionObserver(function (es) { if (es[0].isIntersecting && start === null && !reduce) { start = performance.now(); run.last = start; if (!raf) raf = requestAnimationFrame(tick); } }, { threshold: .5 }).observe(cv.wl.parentNode.parentNode);
+    function tick(t) { raf = 0; draw(t, true); if (start !== null && t - start < END && !reduce) raf = requestAnimationFrame(tick); }
+    layout(); draw(performance.now(), true);
+    new IntersectionObserver(function (es) { if (es[0].isIntersecting && start === null && !reduce) { start = performance.now(); run.last = start; if (!raf) raf = requestAnimationFrame(tick); } }, { threshold: .5 }).observe(document.querySelector(".trio"));
     addEventListener("resize", function () { layout(); draw(performance.now(), true); }); redraws.push(draw);
   })();
 
   // ---- pixel pictures and curves
   var MAPS = {
-    chain: ["11111111", "13333331", "13333331", "11111111", "12121211", "11111111", "12121211", "11111111", "12121221", "11111111"],
+    chain: ["11111111", "1xxxxxx1", "1xxxxxx1", "11111111", "1x1x1x11", "11111111", "1x1x1x11", "11111111", "1x1x1xx1", "11111111"],
     vault: ["111111111111", "122222222221", "12.......221", "12..3333.221", "12.3.22.3221", "12.3.22.3221", "12..3333.221", "12.......221", "122222222221", "111111111111"],
     shield: ["wwwwwwwww", "wwwwwwwww", "ww.....ww", "ww..w..ww", "ww..w..ww", ".ww...ww.", "..ww.ww..", "...www...", "....w...."],
     pointer: ["w......", "ww.....", "www....", "wwww...", "wwwww..", "ww.....", ".w....."], target: ["..www..", ".w...w.", "w..w..w", "w.www.w", "w..w..w", ".w...w.", "..www.."],
     warn: ["wwwwwww", "w.....w", "w..w..w", "w..w..w", ".w...w.", "..w.w..", "...w..."], coin: ["..www..", ".w...w.", "w..w..w", "w.www.w", "w..w..w", ".w...w.", "..www.."],
     exit: ["wwww...", "w..w.w.", "w..w.ww", "w..wwww", "w..w.ww", "w..w.w.", "wwww..."], stack: ["wwwwwww", "w.....w", "wwwwwww", "w.....w", "wwwwwww", "w.....w", "wwwwwww"], wallet: ["wwwwww.", "w....w.", "w..wwww", "w..w..w", "w..wwww", "w....w.", "wwwwww."]
   };
-  var CLS = { "1": "c1", "2": "c2", "3": "c3", w: "w", s: "s", ".": "e" };
+  var CLS = { "1": "c1", "2": "c2", "3": "c3", x: "x", w: "w", s: "s", ".": "e" };
   function bmp(rows, size, tone) { var w = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0), el = document.createElement("span"); el.className = "bmp" + (tone ? " tone-" + tone : ""); el.style.setProperty("--s", size + "px"); el.style.gridTemplateColumns = "repeat(" + w + ",var(--s))"; rows.forEach(function (r) { for (var i = 0; i < w; i++) { var c = document.createElement("i"); c.className = CLS[r[i] || "."] || "e"; el.appendChild(c); } }); return el; }
   document.querySelectorAll("[data-bmp]").forEach(function (h) { h.appendChild(bmp(MAPS[h.dataset.bmp], +h.dataset.s || 5, h.dataset.tone)); });
   (function glyphs() { var N = 16, f = { up: function (u) { return 1 / (1 + Math.exp(-(u - .5) * 11)); }, down: function (u) { return 1 - 1 / (1 + Math.exp(-(u - .5) * 11)); }, near: function (u) { return Math.exp(-.5 * Math.pow((u - .5) / .17, 2)); }, far: function (u) { return 1 - Math.exp(-.5 * Math.pow((u - .5) / .2, 2)); } };
