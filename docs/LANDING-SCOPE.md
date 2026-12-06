@@ -69,3 +69,4 @@ Avoid: bet, odds, leverage as a promise of multiples, "money back", "risk-free",
 - Steps: three animated panels (a handle sliding on a level, an amount cycling through $25 to $500 with the cost lines, a sign and confirm sequence). The Default view is no longer shown.
 - Markets: "Three clocks for every asset", a matrix of assets by 4h, 24h and 3d.
 - The pixel-bar field from the logo runs behind the hero, between sections and across the close. More inspiration to come from the owner.
+- Pairs: one sentence in the Markets section ("Pairs work the same way. On ETH against BTC you are paid by where the ratio ends..."). The app itself does not explain pairs.

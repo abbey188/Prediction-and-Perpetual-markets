@@ -131,3 +131,7 @@ Grey bars are labelled "model", not "market": there is no order book. See `docs/
 ## Real token data (6 Dec)
 
 Symbols, names and logos are real, not drawn. `tools/fetch-token-meta.mjs` reads Pyth's metadata for each feed id in the registry (symbol such as `Crypto.SOL/USD`, description) and CoinGecko's coin data (name, logo), saves the logos under `app/public/tokens/` and writes `app/src/lib/tokens.json` once, so the running app calls no third party for them. A pair is drawn from its two legs' logos. `integration/src/tokens.test.ts` checks that every listed asset's Pyth symbol, feed id and logo hash agree with the registry the program trades on. Pyth publishes no logos; the logos are CoinGecko's. Credit CoinGecko in the docs and the footer.
+
+## Pairs: explained on the landing page, only offered in the app (6 Dec)
+
+Pair markets (ETH / BTC, ETH / SOL, BTC / SOL, DOGE / SOL) are uncommon in perpetual and prediction markets, so the landing page says what they are in one sentence: you are paid by where the ratio ends, so you can take a view on one token against another. The Markets page and the trade screen only offer them, with the name and two overlapping circular logos (base in front on the left, quote behind, a thin ring in the surface colour) and no explanation. ETH / BTC is the featured pair.
