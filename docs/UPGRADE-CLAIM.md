@@ -1,6 +1,6 @@
 # Devnet upgrade: automatic payout (permissionless claim)
 
-Built and tested 5 Dec 2026. Not deployed: the upgrade needs the upgrade-authority key (`2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk`), which is not in any session.
+Built and tested 5 Dec 2026. **Deployed 6 Dec 2026** (slot 530046355, bytes verified against this build). The steps below are kept as the record.
 
 ## What changed
 `claim` needs no signature. The payout can only go to a USDC account the position's owner controls, and the position account closes to the owner in the same instruction. Anyone can submit it; the keeper now claims every settled or voided position after settlement. IDL: only the `claim` instruction changed (the `user` signer is gone).

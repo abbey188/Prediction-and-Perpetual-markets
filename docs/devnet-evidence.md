@@ -236,3 +236,12 @@ Markets 19 (SOL) and 20 (BTC), opened as 3-day markets, expired at 18:41:49 and 
 Settlement prices are read from the market accounts (price scaled 1e12). The keeper's sample transactions are in the run logs of the public keeper repository (runs at 18:35, 18:40 and 18:45 UTC). Both pool fundings were closed out in the same tick (deployed pool capital fell from 80 to 40 USDC).
 
 Audit run at 18:48 UTC with no key: 59 passed, 1 failed. The failure is the check that Hermes serves the registry feed ids, which returned 401 because this machine had no Hermes key; it is not a protocol result. Median and first-update proof recomputed for 56 settled markets, all passing.
+
+## Program upgraded: automatic payout (6 Dec 2026, about 08:30 UTC)
+
+The program at `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu` was upgraded to the build in which `claim` needs no signature and pays only a USDC account the position's owner controls, closing the position to the owner in the same instruction. Upgrade transaction signature `5ak8Z1EzwVcL4JbTFp1CbQsKoMKqWUHPjALQYc4UMjAFWKjTU9mbdMQJmZLjCsc3ZpCBNfKPqiemvgNSsWhou88w`, upgrade authority unchanged (`2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk`), last deployed slot 530046355.
+
+- The deployed bytes equal the production build of this source: 748,904 bytes, sha256 `483ef32de860c7c4b05a582c8241e47a353cda7a7ded52a242600cecd96f6654` (dumped from the chain and compared byte for byte; the audit's own program check passes).
+- Audit after the upgrade: 61 passed, 1 failed. The failure is the check that Hermes serves the registry feed ids, which answered 401 because the machine running it had no Hermes key.
+- Before the upgrade: local regression 361 of 361, fuzz seeds 1 and 2 (13 of 13 each, 113 claims equal to the independent payout), engine tests 80 of 80.
+- Four positions were opened on the upgraded program the same morning (long range, short range, bell shape and V shape on the SOL 4 hour market 58), which shows opening still works; their automatic payout is checked when the market settles at 11:35 UTC.
