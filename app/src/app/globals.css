@@ -56,7 +56,8 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-grotesk
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 /* the wallet adapter's own button, in our colours */
-.wallet-adapter-button { background: var(--paper) !important; color: var(--ink) !important; font-family: inherit !important; font-weight: 600 !important; font-size: 14px !important; height: 38px !important; border-radius: 12px !important; padding: 0 14px !important; }
+.wallet-adapter-button { background: var(--paper) !important; color: var(--ink) !important; font-family: inherit !important; font-weight: 600 !important; font-size: 14px !important; height: 38px !important; border-radius: 12px !important; padding: 0 14px !important; white-space: nowrap !important; }
+@media (max-width: 640px) { .wallet-adapter-button { padding: 0 10px !important; font-size: 13px !important; } }
 .wallet-adapter-button:not([disabled]):hover { background: var(--chip) !important; }
 .wallet-adapter-dropdown-list { background: var(--paper) !important; }
 .wallet-adapter-dropdown-list-item { color: var(--ink) !important; }

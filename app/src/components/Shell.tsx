@@ -51,7 +51,7 @@ function Balance() {
 function Nav() {
   const path = usePathname();
   const tab = (href: string, label: string, on: boolean) => (
-    <Link href={href} aria-current={on ? "page" : undefined} className={`px-4 py-2 rounded-xl text-[15px] font-semibold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
+    <Link href={href} aria-current={on ? "page" : undefined} className={`px-3 sm:px-4 py-2 rounded-xl text-[15px] font-semibold transition-colors ${on ? "bg-paper text-ink" : "text-slate hover:text-ink"}`}>{label}</Link>
   );
   return <nav className="flex gap-1 flex-1 justify-center">{tab("/", "Markets", path === "/" || path.startsWith("/trade"))}{tab("/positions", "Positions", path.startsWith("/positions"))}</nav>;
 }
@@ -59,7 +59,7 @@ function Nav() {
 export default function Shell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
-      <header className="flex items-center gap-4 px-4 sm:px-10 py-5">
+      <header className="flex items-center gap-2 sm:gap-4 px-3 sm:px-10 py-4 sm:py-5">
         <Link href="/" className="flex items-center gap-2.5 font-extrabold text-[22px] tracking-tight sm:w-[190px]" aria-label="Wickless home">
           <img src="/mark-dark.svg" alt="" className="h-7 dark-only" /><img src="/mark.svg" alt="" className="h-7 light-only" /><span className="hidden sm:inline">wickless</span>
         </Link>
