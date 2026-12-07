@@ -80,7 +80,7 @@ export default function TradeClient() {
 
   // the sheet: summary, wallet, done
   const wallet = useWallet(); const { connection } = useConnection(); const modal = useWalletModal();
-  const [sheet, setSheet] = useState<"none" | "confirm" | "signing" | "done">("none"); const [problem, setProblem] = useState<string | null>(null); const doneSig = useRef<string | null>(null);
+  const [sheet, setSheet] = useState<"none" | "confirm" | "signing">("none"); const [problem, setProblem] = useState<string | null>(null); const doneSig = useRef<string | null>(null);
   const open = async () => {
     if (!m || !chosen || !tv?.ok || !wallet.publicKey) return;
     setSheet("signing"); setProblem(null);
@@ -89,7 +89,7 @@ export default function TradeClient() {
       doneSig.current = chosen.spec.kind === "range"
         ? await openRange(connection, wallet as any, m, chosen.spec.ia, chosen.spec.ib, tv.units, chosen.short, maxCost)
         : await openShape(connection, wallet as any, m, chosen.spec.g, tv.units, chosen.short, maxCost);
-      setSheet("done");
+      setSheet("none"); toast({ text: "Position opened. It is in Positions.", href: explorer(doneSig.current!), action: "View transaction" });
     } catch (e) { const x = explain(e); setProblem(`${x.title}. ${x.message}`); setSheet("confirm"); toast({ text: x.title }); }
   };
   // landing on a market that is closed for entry (an old link, a market that just ended): move to the nearest one that is open
@@ -197,9 +197,7 @@ export default function TradeClient() {
           <button className="cta" onClick={open}>Sign in your wallet</button><button className="cta ghost" onClick={() => { setSheet("none"); setProblem(null); }}>Go back</button>
         </div>}
         {sheet === "signing" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Almost there</div><div className="text-sm flex flex-col gap-2"><div className="sub">Waiting for your wallet…</div></div></div>}
-        {sheet === "done" && <div aria-live="polite" className="enter flex flex-col gap-3"><div className="font-extrabold text-xl tracking-tight">Position open</div><div className="text-[15px] leading-snug">When it settles, the result is paid to your wallet.</div>
-          {doneSig.current && <a className="link underline" href={explorer(doneSig.current)} target="_blank" rel="noreferrer">View transaction</a>}
-          <Link href="/app/positions" className="cta">See your positions</Link><button className="cta ghost" onClick={() => setSheet("none")}>Open another</button></div>}
+
       </aside>
     </div>
   );

@@ -63,9 +63,14 @@ export function useHistory(symbol: string | null, range: RangeKey, livePrice: nu
       .catch((e) => { if (alive) setError(String(e?.message ?? e)); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [key, symbol, range]);
+  // every price the page has seen since it opened, one per 5 s, so the end of the line grows with the market instead of only its last point moving
+  const ticks = useRef<{ t: number; p: number }[]>([]); const lastSym = useRef<string | null>(null); const live = useRef<number | null>(null); useEffect(() => { live.current = livePrice; }, [livePrice]);
+  useEffect(() => { if (lastSym.current !== symbol) { lastSym.current = symbol; ticks.current = []; } if (!(now > 0) || !live.current) return; const a = ticks.current; if (!a.length || now > a[a.length - 1].t) { a.push({ t: now, p: live.current }); if (a.length > 1500) a.shift(); } }, [now, symbol]);
   const series = useMemo(() => {
     if (!answer) return null;
-    const base = livePrice && now > 0 ? withLivePrice(answer.t, answer.p, now, livePrice, answer.granularity) : { t: answer.t, p: answer.p };
+    const g = answer.granularity; let t = answer.t, pr = answer.p; if (t.length && now - t[t.length - 1] < g) { t = t.slice(0, -1); pr = pr.slice(0, -1); }
+    const tk = ticks.current.filter((q) => q.t > (t[t.length - 1] ?? 0));
+    const base = livePrice && now > 0 ? (tk.length > 1 ? { t: [...t, ...tk.map((q) => q.t)], p: [...pr, ...tk.map((q) => q.p)] } : withLivePrice(answer.t, answer.p, now, livePrice, g)) : { t: answer.t, p: answer.p };
     // lows and highs line up with the closes except where the live price replaced or extended the last candle
     const fit = (a?: number[], fallback?: number[]) => a ? (base.t.length === a.length ? a : [...a.slice(0, base.t.length - 1), (fallback ?? base.p)[base.t.length - 1]]) : undefined;
     return { ...base, l: fit(answer.l), h: fit(answer.h) };
@@ -117,7 +122,7 @@ export function useSmooth(target: number | null, ms = 700): number | null {
 
 /** A popover that closes when you press anywhere outside it, or Escape. Attach the returned ref to the popover's wrapper (button and panel together). */
 export function useDismiss<T extends HTMLElement>(open: boolean, close: () => void) {
-  const ref = useRef<T>(null); const closeRef = useRef(close); closeRef.current = close;
+  const ref = useRef<T>(null); const closeRef = useRef(close); useEffect(() => { closeRef.current = close; });
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current(); };

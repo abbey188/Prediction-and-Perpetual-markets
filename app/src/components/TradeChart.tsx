@@ -30,18 +30,18 @@ const nice = (x: number) => { const e = 10 ** Math.floor(Math.log10(x)), f = x /
 
 export default function TradeChart(p: ChartProps) {
   const ref = useRef<SVGSVGElement>(null); const drag = useRef<"first" | "second" | null>(null); const frame = useRef(0);
-  const [zx, setZx] = useState(1); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [dim, setDim] = useState({ w: 1060, h: 535 });
+  const [zx, setZx] = useState(1); const [zy, setZy] = useState(1); const [cy, setCy] = useState(0); const pan = useRef<{ y0: number; c0: number } | null>(null); const st = useRef({ spot: 0, extMid: 0, dMid: 0, zy: 1, lo: 0, hi: 0, span: 1 }); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [dim, setDim] = useState({ w: 1060, h: 535 });
   const W = dim.w, H = dim.h, kx = W / 1060, BOT = H - 55, NOWX = 480 * kx, AXIS = 985 * kx, COL0 = 620 * kx, COLGAP = 140 * kx, BLUE_MAX = 134 * kx, GREY_MAX = 50 * kx; const sc = 1;
   const span = p.gridHi - p.gridLo || 1;
-  const y = (price: number) => BOT - ((price - p.gridLo) / span) * (BOT - TOP);
-  const yNode = (k: number) => BOT - (k / (GRID - 1)) * (BOT - TOP);
-  const priceAtY = (vy: number) => p.gridLo + ((BOT - vy) / (BOT - TOP)) * span;
 
   // fill the width we are given; the height follows the window so the chart and its range switch fit one screen
   useEffect(() => { const el = ref.current?.parentElement; if (!el) return; const fit = () => setDim({ w: Math.max(700, Math.round(el.getBoundingClientRect().width)), h: Math.max(460, Math.min(780, Math.round(window.innerHeight - 340))) }); fit(); const ro = new ResizeObserver(fit); ro.observe(el); window.addEventListener("resize", fit); return () => { ro.disconnect(); window.removeEventListener("resize", fit); }; }, []);
-  // the wheel zooms the time axis (needs a non-passive listener to stop the page scrolling)
-  useEffect(() => { const el = ref.current; if (!el) return; const on = (e: WheelEvent) => { const r = el.getBoundingClientRect(); if (e.clientX - r.left > NOWX) return; e.preventDefault(); setZx((z) => Math.max(1, Math.min(12, e.deltaY < 0 ? z * 1.25 : z / 1.25))); }; el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, [NOWX]);
-  useEffect(() => setZx(1), [p.range]);
+  // price-axis zoom keeps the live price where it is on screen; "Price" fits the axis to the price line itself
+  function zoomY(f: number) { const q = st.current, nz = Math.max(1, Math.min(24, q.zy * f)); if (nz === 1) { setZy(1); setCy(0); return; } const mid = q.spot - (q.spot - q.dMid) * (q.zy / nz); setZy(nz); setCy(mid - q.extMid); }
+  function focusPrice() { const q = st.current; if (!(q.hi > q.lo)) return; const pad = (q.hi - q.lo) * 0.18, lo = q.lo - pad, hi = q.hi + pad; setZy(Math.max(1, Math.min(24, q.span / (hi - lo)))); setCy((lo + hi) / 2 - q.extMid); }
+  // the wheel zooms the time axis; Shift+wheel zooms the price axis; a trackpad pinch (Ctrl+wheel) zooms both. Needs a non-passive listener to stop the page scrolling.
+  useEffect(() => { const el = ref.current; if (!el) return; const on = (e: WheelEvent) => { const r = el.getBoundingClientRect(); if (e.clientX - r.left > AXIS && !e.shiftKey) return; e.preventDefault(); const f = (e.deltaY || e.deltaX) < 0 ? 1.25 : 1 / 1.25; if (e.shiftKey || e.ctrlKey) zoomY(f); if (!e.shiftKey) setZx((z) => Math.max(1, Math.min(12, z * f))); }; el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, [AXIS]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setZx(1); setZy(1); setCy(0); }, [p.range]);
 
   const view = useMemo(() => {
     if (!p.series || p.series.t.length < 2) return null; const n = p.series.t.length, s0 = Math.min(n - 2, Math.floor(n * (1 - 1 / zx)));
@@ -49,18 +49,26 @@ export default function TradeChart(p: ChartProps) {
   }, [p.series, zx]);
   const t0 = view?.t[0] ?? p.now - 86400, tN = view?.t[view.t.length - 1] ?? p.now;
   const x = (t: number) => ((t - t0) / Math.max(1, tN - t0)) * NOWX;
+  // the price axis is the market's grid, widened to hold every price in view (so a move outside the grid is never cut off), then zoomed and panned by the viewer
+  const ext = (() => { let lo = p.gridLo, hi = p.gridHi; if (view) for (let i = 0; i < view.p.length; i++) { const a = view.l?.[i] ?? view.p[i], b = view.h?.[i] ?? view.p[i]; if (a < lo) lo = a; if (b > hi) hi = b; } if (p.spot > 0) { lo = Math.min(lo, p.spot); hi = Math.max(hi, p.spot); } const pad = (hi - lo) * 0.04; return { lo: lo < p.gridLo ? lo - pad : lo, hi: hi > p.gridHi ? hi + pad : hi }; })();
+  const dSpan = (ext.hi - ext.lo) / zy || 1, dMid = (ext.hi + ext.lo) / 2 + cy, dLo = dMid - dSpan / 2, dHi = dMid + dSpan / 2;
+  const y = (price: number) => BOT - ((price - dLo) / dSpan) * (BOT - TOP);
+  const yNode = (k: number) => y(p.gridLo + (k / (GRID - 1)) * span);
+  const priceAtY = (vy: number) => dLo + ((BOT - vy) / (BOT - TOP)) * dSpan;
+  const zoomed = zx !== 1 || zy !== 1 || cy !== 0;
+  useEffect(() => { let lo = Infinity, hi = -Infinity; if (view) for (let i = 0; i < view.p.length; i++) { lo = Math.min(lo, view.l?.[i] ?? view.p[i]); hi = Math.max(hi, view.h?.[i] ?? view.p[i]); } if (p.spot > 0) { lo = Math.min(lo, p.spot); hi = Math.max(hi, p.spot); } st.current = { spot: p.spot, extMid: (ext.hi + ext.lo) / 2, dMid, zy, lo, hi, span: ext.hi - ext.lo }; });
   const line = view ? view.t.map((t, i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(view.p[i]).toFixed(1)}`).join(" ") : "";
   const bodies = useMemo(() => {
     if (!view || !p.candles) return [];
     const nb = 24, out: { x: number; top: number; h: number; up: boolean; hi: number; lo: number }[] = []; let prev: number | null = null;
     for (let i = 0; i < nb; i++) { const i0 = Math.floor((i * view.p.length) / nb), i1 = Math.max(i0 + 1, Math.floor(((i + 1) * view.p.length) / nb)); let sm = 0, hi = -Infinity, lo = Infinity; for (let q = i0; q < i1 && q < view.p.length; q++) { sm += view.p[q]; hi = Math.max(hi, view.h?.[q] ?? view.p[q]); lo = Math.min(lo, view.l?.[q] ?? view.p[q]); } const avg = sm / (i1 - i0); const a = prev ?? avg; prev = avg; out.push({ x: (i * NOWX) / nb + 4, top: Math.min(y(a), y(avg)), h: Math.max(2, Math.abs(y(a) - y(avg))), up: avg >= a, hi, lo }); }
     return out;
-  }, [view, p.candles, p.gridLo, p.gridHi]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, p.candles, p.gridLo, p.gridHi, zy, cy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const XC = p.columns.map((_, j) => (p.columns.length === 1 ? COL0 + COLGAP : COL0) + j * COLGAP); const sel = Math.max(0, p.columns.findIndex((c) => c.label === p.column)); const xs = XC[sel] ?? COL0;
   const range2 = p.spec?.kind === "range" ? p.spec : null;
-  const hasNow = p.spot >= p.gridLo && p.spot <= p.gridHi;
-  const step = nice(span / 6); const ticks: number[] = []; for (let v = Math.ceil(p.gridLo / step) * step; v < p.gridHi; v += step) ticks.push(v);
+  const hasNow = p.spot >= dLo && p.spot <= dHi;
+  const step = nice(dSpan / 6); const ticks: number[] = []; for (let v = Math.ceil(dLo / step) * step; v < dHi; v += step) ticks.push(v);
   const ent = p.entry && view && p.entry.time >= t0 ? p.entry : null;
   const since = ent && view ? view.t.map((t, i) => ({ t, i })).filter((q) => q.t >= ent.time).map((q, j) => `${j ? "L" : "M"}${x(q.t).toFixed(1)},${y(view.p[q.i]).toFixed(1)}`).join(" ") : "";
   const ex = ent ? x(ent.time) : 0, ey = ent ? y(ent.price) : 0; const boxX = Math.max(4, Math.min(NOWX - 150, ex - 88)), boxY = ey > 90 ? ey - 58 : ey + 20;
@@ -70,15 +78,17 @@ export default function TradeChart(p: ChartProps) {
   const flagColor = p.risk ?? (p.short ? "var(--down)" : "var(--blue)");
 
   const toView = (e: { clientX: number; clientY: number }) => { const r = ref.current!.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * W, vy: ((e.clientY - r.top) / r.height) * H }; };
-  const nodeAtY = (vy: number) => Math.max(0, Math.min(GRID - 1, Math.round(((BOT - vy) / (BOT - TOP)) * (GRID - 1))));
+  const nodeAtY = (vy: number) => Math.max(0, Math.min(GRID - 1, Math.round(((priceAtY(vy) - p.gridLo) / span) * (GRID - 1))));
   const interactive = !!p.onHandle && p.handle !== null;
   const push = (which: "first" | "second", k: number) => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(() => (which === "first" ? p.onHandle : p.onSecond)?.(k)); };
   const onDown = (e: React.PointerEvent) => {
-    const { vx, vy } = toView(e); if (!interactive || vx > AXIS - 4 || vy < TOP - 4 || vy > BOT + 4) return; (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const { vx, vy } = toView(e); if ((e.shiftKey || !interactive) && vx < AXIS && vy >= TOP && vy <= BOT) { (e.currentTarget as Element).setPointerCapture(e.pointerId); pan.current = { y0: vy, c0: cy }; return; }
+    if (!interactive || vx > AXIS - 4 || vy < TOP - 4 || vy > BOT + 4) return; (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const k = nodeAtY(vy); drag.current = p.onSecond && p.second != null && Math.abs(yNode(p.second) - vy) < 16 && Math.abs(vx - xs) < 40 ? "second" : "first"; push(drag.current, k);
   };
-  const onMove = (e: React.PointerEvent) => { const { vx, vy } = toView(e); if (drag.current) { push(drag.current, nodeAtY(vy)); return; } if (e.pointerType === "mouse" && vy >= TOP && vy <= BOT && vx < AXIS) setHover({ x: vx, y: vy }); else setHover(null); };
-  const onUp = () => { drag.current = null; };
+  const onMove = (e: React.PointerEvent) => { const { vx, vy } = toView(e); if (pan.current) { setCy(pan.current.c0 + ((vy - pan.current.y0) / (BOT - TOP)) * dSpan); return; } if (drag.current) { push(drag.current, nodeAtY(vy)); return; } if (e.pointerType === "mouse" && vy >= TOP && vy <= BOT && vx < AXIS) setHover({ x: vx, y: vy }); else setHover(null); };
+  const onUp = () => { drag.current = null; pan.current = null; };
+  const fit = () => { setZx(1); setZy(1); setCy(0); };
   const keys = (which: "first" | "second", cur: number) => (e: KeyboardEvent) => { const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0; if (!d) return; e.preventDefault(); push(which, Math.max(0, Math.min(GRID - 1, cur + d * (e.shiftKey ? 4 : 1)))); };
   const fs = (n: number) => n * sc;
   const hovNode = hover ? nodeAtY(hover.y) : p.hoverNode ?? null; const hovY = hover ? hover.y : p.hoverNode != null ? yNode(p.hoverNode) : null; const hovPay = hovNode !== null ? p.payAt?.(hovNode) : null;
@@ -86,7 +96,7 @@ export default function TradeChart(p: ChartProps) {
 
   return (
     <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="block select-none" width={W} height={H} style={{ touchAction: "none" }} role="img" aria-label="Price history, the model's view of where it ends, and your payout"
-      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => { setHover(null); }} onDoubleClick={() => setZx(1)}>
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => { setHover(null); }} onDoubleClick={fit}>
       <defs>
         <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="7" fill="var(--ink)" opacity=".22" /></pattern>
         <clipPath id="plot"><rect x="0" y={TOP} width={W} height={BOT - TOP} /></clipPath>
@@ -150,6 +160,15 @@ export default function TradeChart(p: ChartProps) {
       {p.columns.map((c, j) => <g key={`pill${c.label}`} role={p.onColumn && c.open ? "button" : undefined} tabIndex={p.onColumn && c.open ? 0 : -1} aria-pressed={j === sel} aria-label={`Settles in ${c.label}${c.open ? "" : ", closed"}`} style={{ cursor: p.onColumn && c.open ? "pointer" : "default", opacity: c.open || j === sel ? 1 : 0.4 }}
         onPointerDown={(e) => e.stopPropagation()} onClick={() => c.open && p.onColumn?.(c.label)} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && c.open) { e.preventDefault(); p.onColumn?.(c.label); } }}>
         <rect x={XC[j] - 22 * sc} y={10} width={44 * sc} height={30 * sc} rx={15 * sc} fill={j === sel ? "var(--ink)" : "var(--paper)"} stroke={j === sel ? "var(--ink)" : "var(--track)"} strokeWidth={1.5} /><text x={XC[j]} y={10 + 20 * sc} textAnchor="middle" fontSize={fs(15)} fontWeight={700} fill={j === sel ? "var(--on)" : "var(--ink)"}>{c.label}</text></g>)}
+          <g role="group" aria-label="Chart zoom" transform="translate(6 12)">
+        {[{ k: "out", t: "−", l: "Zoom out", x: 0, f: () => { setZx((z) => Math.max(1, z / 1.5)); zoomY(1 / 1.5); } }, { k: "in", t: "+", l: "Zoom in", x: 34, f: () => { setZx((z) => Math.min(12, z * 1.5)); zoomY(1.5); } }].map((b) =>
+          <g key={b.k} role="button" tabIndex={0} aria-label={b.l} transform={`translate(${b.x} 0)`} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); b.f(); }} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.f(); } }}>
+            <rect width={30} height={26} rx={7} fill="var(--chip)" /><text x={15} y={19} textAnchor="middle" fontSize={17} fontWeight={700} fill="var(--ink)">{b.t}</text></g>)}
+        <g role="button" tabIndex={0} aria-label="Zoom to the price line" transform="translate(68 0)" style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); focusPrice(); }} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focusPrice(); } }}>
+          <rect width={50} height={26} rx={7} fill="var(--chip)" /><text x={25} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill="var(--ink)">Price</text></g>
+        {zoomed && <g role="button" tabIndex={0} aria-label="Fit the chart" transform="translate(124 0)" style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); fit(); }} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fit(); } }}>
+          <rect width={40} height={26} rx={7} fill="var(--chip)" /><text x={20} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill="var(--ink)">Fit</text></g>}
+      </g>
     </svg>
   );
 }
