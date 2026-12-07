@@ -114,3 +114,16 @@ export function useSmooth(target: number | null, ms = 700): number | null {
   }, [target, ms]);
   return v;
 }
+
+/** A popover that closes when you press anywhere outside it, or Escape. Attach the returned ref to the popover's wrapper (button and panel together). */
+export function useDismiss<T extends HTMLElement>(open: boolean, close: () => void) {
+  const ref = useRef<T>(null); const closeRef = useRef(close); closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    document.addEventListener("pointerdown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return ref;
+}

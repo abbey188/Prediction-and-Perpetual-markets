@@ -283,14 +283,14 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
     var PTS = [[0, .42], [.14, .5], [.28, .7], [.4, .86], [.54, .7], [.7, .42], [.88, .26], [1, .15]], LIQ = .78, STRIKE = .34;
     function yAt(u) { var n = PTS.length, i = 1; while (i < n - 1 && u > PTS[i][0]) i++; var a = PTS[i - 1], b = PTS[i], p0 = PTS[Math.max(0, i - 2)][1], p3 = PTS[Math.min(n - 1, i + 1)][1], t = clamp((u - a[0]) / (b[0] - a[0]), 0, 1), t2 = t * t, t3 = t2 * t; return clamp(.5 * (2 * a[1] + (-p0 + b[1]) * t + (2 * p0 - 5 * a[1] + 4 * b[1] - p3) * t2 + (-p0 + 3 * a[1] - 3 * b[1] + p3) * t3), .04, .96); }
     function layout() { K.forEach(function (k) {
-      var s = S[k] = setup(cv[k], P); s.p = -1; s.cols = Math.floor((s.w + 2) / P); s.rows = Math.floor((s.h + 2) / P); s.ox = Math.round((s.w - (s.cols * P - 2)) / 2); s.oy = Math.round((s.h - (s.rows * P - 2)) / 2);
+      var s = S[k] = setup(cv[k], P); s.cur = 0; s.target = 0; s.drawn = -1; s.cols = Math.floor((s.w + 2) / P); s.rows = Math.floor((s.h + 2) / P); s.ox = Math.round((s.w - (s.cols * P - 2)) / 2); s.oy = Math.round((s.h - (s.rows * P - 2)) / 2);
       s.c0 = 1; s.pc = s.cols - (k === "perp" ? 3 : 8); s.pr = []; s.lo = []; s.hi = [];
       for (var c = 0; c < s.pc; c++) s.pr.push(Math.round(yAt(c / (s.pc - 1)) * (s.rows - 1)));
       for (c = 0; c < s.pc; c++) { var a = c ? Math.round((s.pr[c - 1] + s.pr[c]) / 2) : s.pr[0], b = c < s.pc - 1 ? Math.round((s.pr[c] + s.pr[c + 1]) / 2) : s.pr[c]; s.lo.push(Math.min(a, b, s.pr[c])); s.hi.push(Math.max(a, b, s.pr[c])); }
       s.liq = Math.round(LIQ * (s.rows - 1)); s.strike = Math.round(STRIKE * (s.rows - 1)); s.hit = s.pc - 1; for (c = 0; c < s.pc; c++) if (s.pr[c] >= s.liq) { s.hit = c; break; }
       s.tHit = s.hit / (s.pc - 1) * DRAW; s.parts = []; s.shards = []; var r = rng(7);
       if (k === "perp") { for (var q = 0; q < 34; q++) s.parts.push({ vx: (r() - .5) * 320, vy: -r() * 260 - 60, odd: q % 3 });
-        for (c = Math.max(0, s.hit - 9); c <= s.hit; c++) for (var rr = s.lo[c]; rr <= s.hi[c]; rr++) s.shards.push({ x: s.ox + (c + s.c0) * P, y: s.oy + rr * P, vx: (r() - .5) * 120, vy: -r() * 120 }); }
+        for (c = Math.max(0, s.hit - 4); c <= s.hit; c++) for (var rr = s.lo[c]; rr <= s.hi[c]; rr++) s.shards.push({ x: s.ox + (c + s.c0) * P, y: s.oy + rr * P, vx: (r() - .5) * 120, vy: -r() * 120 }); }
       var h = box[k].offsetHeight, vh = innerHeight; scene[k].style.height = reduce ? "auto" : Math.round(h + vh * FAC[k]) + "px"; s.ph = h; }); }
     function bg(s) { var c = s.ctx; c.globalAlpha = 1; c.fillStyle = C.paper; c.fillRect(0, 0, s.w, s.h); c.fillStyle = C.off; for (var r = 0; r < s.rows; r++) for (var q = 0; q < s.cols; q++) c.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
     function cell(s, q, r, col, a) { s.ctx.globalAlpha = a == null ? 1 : a; s.ctx.fillStyle = col; s.ctx.fillRect(s.ox + q * P, s.oy + r * P, CS, CS); }
@@ -310,7 +310,7 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
       bg(s); row(s, s.liq, 0, s.cols - 1, C.down, .9); tag(s, "liquidation", 1, s.liq, C.down);
       if (!liquid) { if (hd >= 0) { trail(s, 0, hd, C.b[4], 1); tip(s, hd); } }
       else { var hp = tipXY(s, s.hit);
-        trail(s, 0, Math.max(-1, cut - 1), C.b[4], 1); trail(s, s.hit + 1, hd, C.slate, .4);
+        trail(s, 0, s.hit, C.b[4], 1); trail(s, s.hit + 1, hd, C.slate, .4);
         if (reduce) { for (var rx = -3; rx <= 3; rx++) { snap(s, hp[0] + rx * P, hp[1] - Math.abs(rx) * P, C.down, 1); snap(s, hp[0] + rx * P, hp[1], rx % 2 ? "#fff" : C.down, 1); } }
         else { s.parts.forEach(function (p) { var l = 1 - tau * 1.1; if (l > 0) snap(s, hp[0] + p.vx * tau, hp[1] + p.vy * tau + 400 * tau * tau, p.odd ? C.down : "#fff", clamp(l * 1.4, 0, 1)); });
           s.shards.forEach(function (h) { var l = 1 - tau * .5; if (l > 0) snap(s, h.x + h.vx * tau, h.y + h.vy * tau + 500 * tau * tau, C.b[4], clamp(l * 1.4, 0, 1)); });
@@ -335,11 +335,16 @@ h2 { font-size: clamp(30px, 3.8vw, 52px); line-height: 1.04; font-weight: 500; l
       if (hd >= 0) { trail(s, 0, hd, C.b[4], 1); tip(s, hd); }
       set(out.pm, done ? " mid" : "", done ? "<b>All or nothing</b><p>One strike, one answer. Yes pays in full because the price ended above it. Just below, it would have paid nothing.</p>" : BLANK, done);
     };
-    function progress(k) { var r = scene[k].getBoundingClientRect(), stick = parseFloat(getComputedStyle(box[k]).top) || 0, s0 = innerHeight * .6, e0 = stick - (scene[k].offsetHeight - box[k].offsetHeight); return clamp((s0 - r.top) / (s0 - e0), 0, 1); }
+    function progress(k) { var r = scene[k].getBoundingClientRect(), stick = parseFloat(getComputedStyle(box[k]).top) || 0, s0 = Math.max(stick + 40, innerHeight - box[k].offsetHeight - 40), e0 = stick - (scene[k].offsetHeight - box[k].offsetHeight); return clamp((s0 - r.top) / (s0 - e0), 0, 1); }
     // the perp runs at a third of the speed for 1.5s of its own time after the hit, so the blow-up gets room
     function timeOf(k, p) { if (k !== "perp") return p * END; var s = S.perp, HOLD = 1500, SL = 3, U = END + HOLD * (SL - 1), u = p * U, a = s.tHit, b = a + HOLD * SL; return u <= a ? u : u <= b ? a + (u - a) / SL : a + HOLD + (u - b); }
-    function update(force) { K.forEach(function (k) { var p = reduce ? 1 : progress(k); if (force || p !== S[k].p) { S[k].p = p; DR[k](timeOf(k, p)); } }); }
-    var queued = false; function onScroll() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; update(); }); }
+    // the drawn progress eases toward the scroll position, so wheel notches and touch flicks play as one smooth motion
+    var raf = 0, lastT = 0;
+    function step(t) { raf = 0; var dt = Math.min(64, lastT ? t - lastT : 16); lastT = t; var more = false;
+      K.forEach(function (k) { var s = S[k], d = s.target - s.cur; if (Math.abs(d) < .0003) s.cur = s.target; else { s.cur += d * (1 - Math.exp(-dt / 120)); more = true; } if (s.cur !== s.drawn) { s.drawn = s.cur; DR[k](timeOf(k, s.cur)); } });
+      if (more) raf = requestAnimationFrame(step); else lastT = 0; }
+    function update(force) { K.forEach(function (k) { S[k].target = reduce ? 1 : progress(k); if (force || reduce) { S[k].cur = S[k].target; S[k].drawn = S[k].cur; DR[k](timeOf(k, S[k].cur)); } }); if (!force && !reduce && !raf) raf = requestAnimationFrame(step); }
+    function onScroll() { update(false); }
     layout(); update(true);
     addEventListener("scroll", onScroll, { passive: true }); addEventListener("resize", function () { layout(); update(true); });
     redraws.push(function () { update(true); });

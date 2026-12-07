@@ -13,7 +13,7 @@ import { contribAt, GRID } from "@/lib/engine/quote";
 import { modelBars, regionProbs } from "@/lib/engine/insight";
 import { explain } from "@/lib/errors";
 import { clock as hms, dateTime, money, pct, priceText } from "@/lib/format";
-import { RangeKey, useHistory, useMarkets, useNow, useSmooth } from "@/lib/hooks";
+import { RangeKey, useDismiss, useHistory, useMarkets, useNow, useSmooth } from "@/lib/hooks";
 import MiniPosition from "@/components/MiniPosition";
 import { usePositions } from "@/lib/live";
 import { useOwner } from "@/lib/useOwner";
@@ -49,7 +49,7 @@ export default function TradeClient() {
   const [short, setShort] = useState(sp.get("d") === "lower" || startShape === "lower"); const [levelIdx, setLevelIdx] = useState(2);
   const [shape, setShape] = useState<ShapeKey>(isShapeKey(startShape) ? startShape : "higher"); const [node, setNode] = useState<number | null>(null); const [wd, setWd] = useState<number>(WIDTH[isShapeKey(startShape) ? startShape : "higher"].def);
   const [stakeText, setStakeText] = useState(sp.get("a") ?? "25"); const [range, setRange] = useState<RangeKey>(isRange(sp.get("r")) ? (sp.get("r") as RangeKey) : "1D");
-  const [candles, setCandles] = useState(false); const [wicks, setWicks] = useState(false); const [settings, setSettings] = useState(false); const [hoverNode, setHoverNode] = useState<number | null>(null);
+  const [candles, setCandles] = useState(false); const [wicks, setWicks] = useState(false); const [settings, setSettings] = useState(false); const settingsRef = useDismiss<HTMLDivElement>(settings, () => setSettings(false)); const [hoverNode, setHoverNode] = useState<number | null>(null);
   const stake = Number(stakeText); const stakeOk = Number.isFinite(stake) && stake >= 1 && stake <= 1000; const stakeMicro = stakeOk ? BigInt(Math.round(stake * 100)) * 10_000n : 25_000_000n;
   useEffect(() => { const q = new URLSearchParams(window.location.search); q.set("v", view); q.set("a", stakeText); q.set("r", range); if (view === "default") { q.set("d", short ? "lower" : "higher"); q.delete("s"); } else { q.set("s", shape); q.delete("d"); } q.delete("shape"); window.history.replaceState(null, "", `?${q}`); }, [view, short, shape, stakeText, range]);
 
@@ -122,7 +122,7 @@ export default function TradeClient() {
             <div><span className="text-[32px] font-extrabold tracking-tight">{spot !== null ? fmt(spot) : "…"}</span> {asset.change24h !== null && <span className="text-[15px] font-bold" style={{ color: up ? "var(--up)" : "var(--down)" }}>{pct(asset.change24h / 100)}</span>}</div>
           </div>
           <div className="flex gap-4 items-center">
-            {view === "pro" && <div className="relative"><button className="chip" aria-expanded={settings} onClick={() => setSettings(!settings)}>Chart settings</button>
+            {view === "pro" && <div className="relative" ref={settingsRef}><button className="chip" aria-expanded={settings} onClick={() => setSettings(!settings)}>Chart settings</button>
               {settings && <div className="absolute top-11 right-0 z-10 bg-paper rounded-xl p-3 shadow-2xl border border-track w-[210px] flex flex-col gap-3">
                 <div><div className="sub mb-1">Price</div><div className="seg" role="group" aria-label="Price as"><button aria-pressed={!candles} onClick={() => setCandles(false)}>Line</button><button aria-pressed={candles} onClick={() => setCandles(true)}>Candle</button></div></div>
                 {candles && <div><div className="sub mb-1">Wicks</div><div className="seg" role="group" aria-label="Wicks"><button aria-pressed={!wicks} onClick={() => setWicks(false)}>Hidden</button><button aria-pressed={wicks} onClick={() => setWicks(true)}>Shown</button></div></div>}

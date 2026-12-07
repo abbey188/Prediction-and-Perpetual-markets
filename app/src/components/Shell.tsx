@@ -6,7 +6,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { ToastProvider, useToast } from "./Toast";
 import { explorer, getTestUsdc } from "@/lib/client";
-import { useBalances, useFaucet } from "@/lib/hooks";
+import { useBalances, useDismiss, useFaucet } from "@/lib/hooks";
 import { explain } from "@/lib/errors";
 import { countdown, money, shortKey } from "@/lib/format";
 
@@ -25,7 +25,7 @@ function ThemeToggle() {
 
 function Balance() {
   const wallet = useWallet(); const { connection } = useConnection(); const toast = useToast();
-  const bal = useBalances(wallet.publicKey); const faucet = useFaucet(wallet.publicKey); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false);
+  const bal = useBalances(wallet.publicKey); const faucet = useFaucet(wallet.publicKey); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const boxRef = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   if (!wallet.publicKey) return null;
   const claim = async () => {
     setBusy(true);
@@ -34,7 +34,7 @@ function Balance() {
     finally { setBusy(false); }
   };
   return (
-    <div className="relative">
+    <div className="relative" ref={boxRef}>
       <div className="flex items-center gap-2 bg-paper rounded-xl h-[38px] pl-4 pr-1.5 text-sm font-bold">
         <span className="num">{bal.usdc === null ? "…" : money(bal.usdc)}</span><span className="text-slate text-xs font-bold">USDC</span>
         <button onClick={() => setOpen(!open)} aria-label="Get test USDC" aria-expanded={open} className="press w-7 h-7 rounded-lg bg-chip text-ink font-bold flex items-center justify-center">+</button>
@@ -56,11 +56,11 @@ function ConnectOnPick() {
 }
 
 function WalletPill() {
-  const wallet = useWallet(); const modal = useWalletModal(); const toast = useToast(); const [open, setOpen] = useState(false);
+  const wallet = useWallet(); const modal = useWalletModal(); const toast = useToast(); const [open, setOpen] = useState(false); const boxRef = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   if (!wallet.publicKey) return <button className="press h-[38px] px-4 rounded-xl bg-ink text-on font-bold text-sm whitespace-nowrap" onClick={() => modal.setVisible(true)}>{wallet.connecting ? "Connecting…" : "Connect wallet"}</button>;
   const key = wallet.publicKey.toBase58();
   return (
-    <div className="relative">
+    <div className="relative" ref={boxRef}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Wallet ${key}`} className="press flex items-center gap-2 h-[38px] px-3.5 rounded-xl bg-paper font-bold text-sm whitespace-nowrap hover:bg-chip"><span className="w-2 h-2 rounded-full" style={{ background: "var(--up)" }} aria-hidden />{shortKey(key)}</button>
       {open && <div className="absolute right-0 top-11 z-40 w-[200px] bg-paper rounded-2xl p-2 flex flex-col shadow-2xl border border-track">
         <button className="menu-item" onClick={() => { navigator.clipboard?.writeText(key).then(() => toast({ text: "Address copied" })).catch(() => {}); setOpen(false); }}>Copy address</button>
