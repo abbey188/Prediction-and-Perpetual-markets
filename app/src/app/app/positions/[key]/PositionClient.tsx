@@ -45,7 +45,7 @@ export default function PositionClient() {
 
   const spec = specOf(r), paid = BigInt(r.premium), max = BigInt(r.units); const expiry = Number(m.expiryTs);
   // what it would pay if the price ended right now (open positions only)
-  const ifNow = val.phase === "open" && spotSc !== null ? payoutOf(r, spotSc) : null; const ifNowChange = ifNow !== null ? Number(ifNow - paid) / Number(paid) : null;
+  const ifNow = val.phase === "open" && spotSc !== null ? payoutOf(r, spotSc) : null;
   const entry = r.opened ? { price: num(r.opened.spot), time: r.opened.time ?? 0 } : null;
   const close = async () => {
     setBusy(true);
@@ -72,7 +72,7 @@ export default function PositionClient() {
         </div>
         {val.phase === "open" || val.phase === "settling" ? <>
           <TradeChart series={hist.series} spot={spotView ?? 0} gridLo={num(m.gridLo)} gridHi={num(m.gridHi)} bars={bars} spec={spec} short={r.short} fmt={fmt} now={now} range={range} handle={null} columns={cols} column={meta.epoch}
-            risk={risk} entry={entry} nowLabel={ifNow !== null && ifNowChange !== null ? { text: `${money(ifNow)} ${pct(ifNowChange)}`, color: ifNowChange >= 0 ? "var(--up)" : "var(--down)" } : null} />
+            risk={risk} entry={entry} nowLabel={val.worth !== null && val.change !== null ? { text: `${money(val.worth)} ${pct(val.change)}`, color: val.change >= 0 ? "var(--up)" : "var(--down)" } : null} />
           <div className="self-start"><Segmented label="Chart range" value={range} onChange={setRange} options={RANGES.map((x) => ({ key: x, label: x }))} /></div>
         </> : <div className="panel p-7 flex flex-col gap-4 mt-2">
           <div className="font-extrabold text-xl tracking-tight">{val.phase === "void" ? "This market was voided" : won ? "Your position paid more than it cost" : "Your position paid less than it cost"}</div>
@@ -86,7 +86,7 @@ export default function PositionClient() {
         {val.phase === "open" || val.phase === "settling" ? <>
           <div><div className="sub">Worth now</div>{val.worth !== null ? <div className="big text-[40px]" style={{ color: (val.change ?? 0) >= 0 ? "var(--up)" : "var(--down)" }}>{money(val.worth)}</div> : <div className="font-bold text-2xl tracking-tight">Not priced yet</div>}{val.worth === null && <div className="sub">Try again in a moment.</div>}
             {val.change !== null && <div className="font-bold text-[15px]" style={{ color: val.change >= 0 ? "var(--up)" : "var(--down)" }}>{pct(val.change)}</div>}</div>
-          <div><div className="kv"><span>You paid</span><b>{money(paid)}</b></div>{entry && <div className="kv"><span>You entered at</span><b>{fmt(entry.price)}</b></div>}<div className="kv"><span>Most you can get</span><b>{money(max)} ({(Number(max) / Number(paid)).toFixed(1)}×)</b></div><div className="kv"><span>Most you can lose</span><b>{money(paid)}</b></div><div className="kv"><span>Settles</span><b>{dateTime(expiry)}</b></div></div>
+          <div><div className="kv"><span>You paid</span><b>{money(paid)}</b></div>{entry && <div className="kv"><span>You entered at</span><b>{fmt(entry.price)}</b></div>}{ifNow !== null && <div className="kv"><span>If it ended right now</span><b>{money(ifNow)}</b></div>}<div className="kv"><span>Most you can get</span><b>{money(max)} ({(Number(max) / Number(paid)).toFixed(1)}×)</b></div><div className="kv"><span>Most you can lose</span><b>{money(paid)}</b></div><div className="kv"><span>Settles</span><b>{dateTime(expiry)}</b></div></div>
           {val.phase === "open" && !confirmClose && <><button className="cta" disabled={busy || !val.canClose} onClick={() => setConfirmClose(true)}>Close position</button>
             {!val.canClose && <div className="sub text-center">{val.closeReason === "ExitOff" ? "Closing early is switched off." : "Closing early is not available right now."}</div>}</>}
           {val.phase === "open" && confirmClose && <div aria-live="polite" className="flex flex-col gap-3">
