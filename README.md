@@ -6,6 +6,8 @@
 
 Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
+**Try it:** [wickless.vercel.app](https://wickless.vercel.app) (the story) and [wickless.vercel.app/app](https://wickless.vercel.app/app) (the product, on Solana devnet with test USDC). Demo video: add link here.
+
 | | A typical perpetual | A typical binary prediction market | Wickless |
 | --- | --- | --- | --- |
 | Worst case | Liquidation, sometimes before the move you wanted | Lose the stake | **Lose the stake** |
