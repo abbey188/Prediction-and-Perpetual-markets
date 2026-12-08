@@ -4,6 +4,8 @@
 
 Pick a range or draw a shape on where SOL, BTC, ETH, DOGE or a token pair ends on a date. Pay a stake. The most you can lose is what you paid, and the position pays by degree, up to four times that, straight to your wallet. No margin, no funding rate, no order book. Priced on chain from frozen tables, backed by a collateralised vault, settled on Pyth.
 
+![The Wickless trade screen: price chart, payout ladder and order panel](docs/landing/hero-dark.jpg)
+
 | | |
 | --- | --- |
 | **Live app** | [wickless.vercel.app/app](https://wickless.vercel.app/app) (Solana devnet, test USDC) |
