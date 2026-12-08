@@ -34,7 +34,7 @@ Two sources, never both for one market:
 1. **Admin funding.** The admin seeds a market's vault with test USDC (the admin can mint test USDC on devnet). Only the admin can seed, and it can sweep the surplus back after settlement.
 2. **The treasury pool.** A curated pool of allowlisted liquidity providers. The keeper funds new markets from it, inside on-chain limits: at most 50% of the pool in one market and 80% in all markets together. After settlement, anyone can release what the vault no longer owes back to the pool.
 
-The pool takes deposits and withdrawals only in a scheduled window while nothing is deployed, so its value is always simply its cash, with no mark-to-market. The full rules are in [`docs/TREASURY-POOL.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/TREASURY-POOL.md).
+The pool takes deposits and withdrawals only in a scheduled window while nothing is deployed, so its value is always simply its cash, with no mark-to-market. The full rules are in [`docs/TREASURY-POOL.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/TREASURY-POOL.md).
 
 ## Early exits
 

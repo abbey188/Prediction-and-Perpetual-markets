@@ -2,9 +2,9 @@
 // Run with the app on localhost:3100:  node e2e/claim-flow.cjs <screenshot dir> <test USDC mint>
 // Claim phase: after the market settles, claim every position through the app and compare the USDC received with the amount shown on each button.
 const { chromium } = require('playwright');
-const W = '../keeper/node_modules';
+const W = '../../keeper/node_modules';
 const { Keypair, Connection, Transaction, PublicKey } = require(W + '/@solana/web3.js'); const { getAssociatedTokenAddressSync } = require(W + '/@solana/spl-token');
-const saved = JSON.parse(require('fs').readFileSync('/home/user/Prediction-and-Perpetual-markets/keeper/state/trader.json', 'utf8'));
+const saved = JSON.parse(require('fs').readFileSync(process.env.TRADER_KEY || require('path').join(__dirname, '../../keeper/state/trader.json'), 'utf8'));
 const kp = Keypair.fromSecretKey(Uint8Array.from(saved.secret)); const conn = new Connection('https://api.devnet.solana.com', 'confirmed');
 const ata = getAssociatedTokenAddressSync(new PublicKey(process.argv[3]), kp.publicKey);
 const bal = async () => BigInt((await conn.getTokenAccountBalance(ata)).value.amount);

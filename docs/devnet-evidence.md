@@ -261,4 +261,4 @@ Market 58 (SOL, 4 hours) expired at 11:35:19 UTC with the four positions above. 
 
 The independent payout is the app's arithmetic (`app/src/lib/payout.ts`) applied to the settlement price and each position's recorded units. The claims ran in a different order from the opens, so the table matches each payout to its position by amount; the four amounts are identical as a set. All four position accounts were closed by the claim (none remain on chain for this market) and their rent went back to the owner.
 
-The same run logged `custom program error: 0x1799` (6041, `CapExceeded`) on each attempt to open a new pool market: the pool's 80% total cap was reached, which is why only some markets were open (see `docs/FRONTEND-FLOW-AND-BACKEND-PLAN.md`).
+The same run logged `custom program error: 0x1799` (6041, `CapExceeded`) on each attempt to open a new pool market: the pool's 80% total cap was reached, which is why only some markets were open.

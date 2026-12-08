@@ -60,4 +60,4 @@ with $e_k$ the node edges and $\Pr(S_T>e_k)$ read from the slope of the table.
 
 ## How good are the tables?
 
-Each table is fitted on data before 2025 and scored on data after it, band by band. The method, the scores and what went wrong are in [`docs/CALIBRATION.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/CALIBRATION.md). The backtests behind the pricing choices are in [`docs/EXPERIMENTS.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/EXPERIMENTS.md).
+Each table is fitted on data before 2025 and scored on data after it, band by band. The method, the scores and what went wrong are in [`docs/CALIBRATION.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/CALIBRATION.md). The backtests behind the pricing choices are in [`docs/EXPERIMENTS.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/EXPERIMENTS.md).

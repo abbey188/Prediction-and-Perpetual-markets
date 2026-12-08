@@ -3,8 +3,8 @@
 // Run with the app on localhost:3100 and a keeper-opened market:  node e2e/trade-flow.cjs <screenshot dir> <test USDC mint>
 // End-to-end test of the app against live devnet: a test wallet (the trader's devnet key) behind a Phantom-compatible provider.
 const { chromium } = require('playwright');
-const { Keypair, Connection, Transaction } = require('../keeper/node_modules/@solana/web3.js');
-const saved = JSON.parse(require('fs').readFileSync('/home/user/Prediction-and-Perpetual-markets/keeper/state/trader.json', 'utf8'));
+const { Keypair, Connection, Transaction } = require('../../keeper/node_modules/@solana/web3.js');
+const saved = JSON.parse(require('fs').readFileSync(process.env.TRADER_KEY || require('path').join(__dirname, '../../keeper/state/trader.json'), 'utf8'));
 const kp = Keypair.fromSecretKey(Uint8Array.from(saved.secret)); const conn = new Connection('https://api.devnet.solana.com', 'confirmed');
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const p = await ctx.newPage();
@@ -31,7 +31,7 @@ const kp = Keypair.fromSecretKey(Uint8Array.from(saved.secret)); const conn = ne
   console.log('trade button:', (await p.locator('aside button').last().innerText()));
   console.log('quote rows:', (await p.locator('aside dl').innerText()).replace(/\n+/g, ' | ').slice(0, 300));
   await p.screenshot({ path: process.argv[2] + '/e2e-before.png' });
-  const before = await conn.getTokenAccountBalance(require('../keeper/node_modules/@solana/spl-token').getAssociatedTokenAddressSync(new (require('../keeper/node_modules/@solana/web3.js').PublicKey)(process.argv[3]), kp.publicKey));
+  const before = await conn.getTokenAccountBalance(require('../../keeper/node_modules/@solana/spl-token').getAssociatedTokenAddressSync(new (require('../../keeper/node_modules/@solana/web3.js').PublicKey)(process.argv[3]), kp.publicKey));
   await p.locator('aside button', { hasText: 'Open position' }).click();
   await p.waitForFunction(() => document.body.innerText.includes('Position opened') || /Not enough|stale|moved|cannot|too large|closed|Cancelled|failed/i.test(document.body.innerText), null, { timeout: 120000 });
   console.log('notice:', (await p.locator('aside p').filter({ hasText: /Position opened|Not enough|stale|moved|cannot|too large|closed|Cancelled|failed/ }).first().innerText()));

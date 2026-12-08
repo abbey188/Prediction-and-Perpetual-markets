@@ -66,8 +66,8 @@ A pair is the ratio of two Pyth prices, `a / b`, and is the same market type wit
 | --- | --- | --- |
 | Chain | Solana devnet, public RPC | Rate limited. A private RPC URL can be supplied through the environment; it is never stored in the repo. |
 | Prices | Pyth Hermes | Key supplied by the environment or an egress proxy. Trades post their own fresh signed update in the user's bundle when the sponsored accounts are stale, so trading does not depend on the keeper. |
-| Keeper | Run as a bounded job around settlement windows | Every step is idempotent, so a late or repeated run only costs delay. Not always on; see below. |
-| App | Next.js, runs locally | Hosting is a separate step. |
+| Keeper | A bounded job on GitHub Actions every five minutes ([wickless-keeper](https://github.com/abbey188/wickless-keeper)) | Every step is idempotent, so a late or repeated run only costs delay. Not always on; see below. |
+| App | Next.js on Vercel ([wickless.vercel.app](https://wickless.vercel.app)); documentation site on Vercel ([wickless-docs.vercel.app](https://wickless-docs.vercel.app)) | Server routes keep the RPC and Pyth keys out of the browser. |
 | RPC and monitoring | A list of endpoints with failover in the keeper and the app; `/api/health` for uptime checks; `pnpm doctor` and `pnpm audit` | See `docs/CONFIGURATION.md` |
 | Database | None | The chain holds all state. History and charts are read from accounts, events and Hermes. |
 

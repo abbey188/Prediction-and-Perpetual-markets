@@ -33,4 +33,4 @@ The keeper runs with a separate **hot key** that cannot move funds. Its only dis
 - **Test-USDC instructions.** `faucet` and `admin_mint` exist because devnet needs test money. A mainnet build must compile them out.
 - **No independent audit.**
 
-The full text is [`docs/TRUST-MODEL.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/TRUST-MODEL.md) and the review is [`docs/SECURITY-REVIEW.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/SECURITY-REVIEW.md).
+The full text is [`docs/TRUST-MODEL.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/TRUST-MODEL.md) and the review is [`docs/SECURITY-REVIEW.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/SECURITY-REVIEW.md).

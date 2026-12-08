@@ -24,4 +24,4 @@ Honest list, so nobody is surprised.
 - A first-time user needs a Solana wallet, devnet SOL for fees and a test USDC claim. An embedded wallet is the planned next step.
 - The pool is curated and has deposit windows, closer to a fund with redemption windows than to an instant vault.
 
-The complete list, with what was closed and what stayed open, is [`docs/GAPS.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/GAPS.md).
+The complete list, with what was closed and what stayed open, is [`docs/GAPS.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/GAPS.md).

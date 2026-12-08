@@ -12,7 +12,7 @@ The charts and tables in these docs are generated from the same engine: `cd app 
 
 ## Read next
 
-- [`docs/FOR-JUDGES.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/FOR-JUDGES.md): a five-minute path through the repository.
-- [`docs/DEEP-REVIEW.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/DEEP-REVIEW.md): an unflattering review of the maths, economics, security and product.
-- [`docs/REVIEW-CHART-AND-PRICING.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/REVIEW-CHART-AND-PRICING.md): where every number on screen comes from, with a checklist.
-- [`docs/MUTATION-TESTING.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/MUTATION-TESTING.md): mutations of the pricing, pool and oracle arithmetic and what survived.
+- [`docs/FOR-JUDGES.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/FOR-JUDGES.md): a five-minute path through the repository.
+- [`docs/DEEP-REVIEW.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/DEEP-REVIEW.md): an unflattering review of the maths, economics, security and product.
+- [`docs/REVIEW-CHART-AND-PRICING.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/REVIEW-CHART-AND-PRICING.md): where every number on screen comes from, with a checklist.
+- [`docs/MUTATION-TESTING.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/MUTATION-TESTING.md): mutations of the pricing, pool and oracle arithmetic and what survived.

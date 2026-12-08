@@ -24,7 +24,7 @@
 | Admin and upgrade authority | [`2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk`](https://explorer.solana.com/address/2PCeQ27DhuapxHYwuQ7XoHQnxVvAB8pcfUHFNWygQjYk?cluster=devnet) |
 | Keeper (hot key) | [`8c6SANBmJQ5aLCKbENiD43tb5SXTkXhZNd7Yt3urFtPg`](https://explorer.solana.com/address/8c6SANBmJQ5aLCKbENiD43tb5SXTkXhZNd7Yt3urFtPg?cluster=devnet) |
 
-Every result in the repository's evidence file links to an explorer transaction: [`docs/devnet-evidence.md`](https://github.com/abbey188/Prediction-and-Perpetual-markets/blob/HEAD/docs/devnet-evidence.md).
+Every result in the repository's evidence file links to an explorer transaction: [`docs/devnet-evidence.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/devnet-evidence.md).
 
 ## Where state is read from
 

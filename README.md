@@ -1,21 +1,49 @@
 # Wickless
 
-**Perp-style exposure with a floor, and prediction-style precision, on one position.** Pick a price band or draw any payoff shape on a Solana token or a token pair; pay your stake; lose at most your stake. No liquidation, no funding rate, no order book. Cash-settled in test USDC from Pyth and priced on chain from frozen, hashable tables.
+**Get paid for where a token's price ends, with no liquidation.**
 
-**Status:** hackathon build for Solana Perps and Prediction Markets (submissions close 8 December 2026, 4:00pm ET). Devnet and test funds only. Unaudited.
+Pick a range or draw a shape on where SOL, BTC, ETH, DOGE or a token pair ends on a date. Pay a stake. The most you can lose is what you paid, and the position pays by degree, up to four times that, straight to your wallet. No margin, no funding rate, no order book. Priced on chain from frozen tables, backed by a collateralised vault, settled on Pyth.
 
-Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
+| | |
+| --- | --- |
+| **Live app** | [wickless.vercel.app/app](https://wickless.vercel.app/app) (Solana devnet, test USDC) |
+| **Landing page** | [wickless.vercel.app](https://wickless.vercel.app) |
+| **Documentation** | [wickless-docs.vercel.app](https://wickless-docs.vercel.app): formulas, charts, fees, vaults, settlement |
+| **Demo video** | _link added at submission_ |
+| **Program (devnet)** | [`EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`](https://explorer.solana.com/address/EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu?cluster=devnet) |
+| **Keeper** | Runs every five minutes on GitHub Actions from [wickless-keeper](https://github.com/abbey188/wickless-keeper) |
 
-**Try it:** [wickless.vercel.app](https://wickless.vercel.app) (the story) and [wickless.vercel.app/app](https://wickless.vercel.app/app) (the product, on Solana devnet with test USDC). Demo video: add link here.
+Built for the Solana Perps and Prediction Markets hackathon. Devnet and test funds only. Unaudited.
 
-**Try it in a minute:** install Phantom and switch it to devnet, get a little devnet SOL for fees from [faucet.solana.com](https://faucet.solana.com), open the app and connect, press the + next to your balance to claim 1,000 test USDC, then pick a market and open a position. Closing early and claiming at expiry work from the Positions tab.
+## The problem
 
-| | A typical perpetual | A typical binary prediction market | Wickless |
+A trader often has a view on **where** a token ends, not on **how it gets there**. Existing tools force a worse trade.
+
+| | A typical perpetual | A typical yes or no prediction market | Wickless |
 | --- | --- | --- | --- |
 | Worst case | Liquidation, sometimes before the move you wanted | Lose the stake | **Lose the stake** |
-| Payoff | Linear in price | Yes or no | **A band or any shape of the price, or of a ratio of two prices** |
-| Needs a counterparty book | Yes | Yes | **No: priced from on-chain tables against a collateralised vault** |
-| Where the price comes from | Oracle plus funding | The market's own order flow | **Pyth, settled on the median of five first-update proofs** |
+| Payoff | Linear in price | Yes or no at one strike | **A band or any shape of the final price, or of a ratio of two prices** |
+| Ongoing cost | Funding while you hold | Spread on the book | **None: one cost at entry, shown before you sign** |
+| Counterparty | An order book | An order book per strike | **A collateralised vault, priced on chain** |
+| Price source | Oracle plus funding | The market's own order flow | **Pyth, settled on the median of five first-update proofs** |
+
+Typical designs are described in general terms; exact terms vary by venue.
+
+## Try it in a minute
+
+1. Install Phantom, switch it to **devnet**, and get a little devnet SOL for fees from [faucet.solana.com](https://faucet.solana.com).
+2. Open [the app](https://wickless.vercel.app/app) and connect.
+3. Press **+** next to your balance to claim 1,000 test USDC.
+4. Pick a market (SOL 3 day is the deepest), choose Higher or Lower and a level, enter a position size, and open it. The panel shows the position, the costs added on top, what you pay and the most you can get.
+5. In **Positions**, watch it priced live, close early at the model price, or wait for it to settle and pay your wallet.
+
+## How it works
+
+- **Payoff.** A position pays a share of its maximum over the final price: a ramp (Higher, Lower) or any shape on a 65-node price grid (Near, Far, or one you draw).
+- **Pricing.** Fair value comes from a frozen loss table fitted on data before 2025, a volatility forecast held inside on-chain bounds, the live Pyth price and the time left. The app's TypeScript engine is an exact integer port of the program's arithmetic, so a quote equals the amount charged.
+- **Costs.** One fee, an inventory charge and a price-lag charge, all added on top of the position and shown before signing. Formulas and live numbers are in the [docs](https://wickless-docs.vercel.app/pricing/fees).
+- **Vaults.** Every position is admitted only if its market's vault covers the worst case at every final price.
+- **Settlement.** The median of five Pyth prices, each the first update at its slot time. Anyone can settle; `claim` pays only an account the owner controls.
 
 ## Verify it in sixty seconds
 
@@ -33,6 +61,8 @@ No key, nothing sent. It checks that the deployed program is this source, that e
 
 ## What to read first
 
+The [documentation site](https://wickless-docs.vercel.app) is the readable version. These files in `docs/` are the engineering record.
+
 | Document | What it answers |
 | --- | --- |
 | [`docs/FOR-JUDGES.md`](docs/FOR-JUDGES.md) | A five-minute path through the repository, with the commands to run |
@@ -49,7 +79,6 @@ No key, nothing sent. It checks that the deployed program is this source, that e
 | [`docs/REVIEW-REPORT.md`](docs/REVIEW-REPORT.md) | What was built, the audit for mocks and secrets, tests, weaknesses, what comes next |
 | [`docs/devnet-evidence.md`](docs/devnet-evidence.md) | Live lifecycle, pair market, 4-hour epochs, upgrade, with transaction links |
 | [`docs/TRUST-MODEL.md`](docs/TRUST-MODEL.md) | Exactly what the admin and keeper can and cannot do, read from the code |
-| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Live state and operating notes |
 
 ## Claims and where to check them
 
@@ -79,7 +108,9 @@ No key, nothing sent. It checks that the deployed program is this source, that e
 | `app/` | Next.js app and the TypeScript quote engine (an exact port of the program's arithmetic) |
 | `app/src/lib/registry.json` | The one list of assets, pairs, feed ids and table positions that the app, keeper and setup read |
 | `tools/` | Fetch public spot candles and fit the pricing tables that are written to on-chain accounts |
-| `docs/` | Architecture, review report, evidence, trust model, security review, handoff |
+| `docs/` | Architecture, evidence, trust model, security review, calibration, experiments |
+| `docs-site/` | The documentation site (VitePress). `scripts/charts.ts` draws its charts and tables from the app's own engine |
+| `docs/landing/` | Source of the landing page (`python3 build.py` writes `app/public/landing.html`) |
 
 ## Building
 
@@ -89,3 +120,14 @@ cargo build-sbf --tools-version v1.54 --arch v3 --manifest-path programs/wickles
 ```
 
 Mainnet builds must use `--no-default-features` so the test-money instructions (`faucet`, `admin_mint`) are compiled out. The `relaxed-slots` feature is for local-validator regression only and is never deployed.
+
+## Honest limits
+
+- **Devnet and test USDC only. Unaudited.** One oracle (Pyth). Admin and keeper are single keys.
+- **Vault depth.** The 3 day markets hold about $2,000 each. The 4 hour and 24 hour markets are funded from a small treasury pool, so larger positions there can be refused and costs are higher. See the [fees page](https://wickless-docs.vercel.app/pricing/fees) for live numbers.
+- **First use needs a wallet** with devnet SOL for fees. An embedded wallet is the next step.
+- Full list: [`docs/GAPS.md`](docs/GAPS.md) and [`docs/MAINNET-READINESS.md`](docs/MAINNET-READINESS.md).
+
+## License
+
+[MIT](LICENSE)

@@ -50,7 +50,7 @@ export default defineConfig({
         { text: "Limits and open items", link: "/reference/limits" },
       ] },
     ],
-    socialLinks: [{ icon: "github", link: "https://github.com/abbey188/Prediction-and-Perpetual-markets" }],
+    socialLinks: [{ icon: "github", link: "https://github.com/abbey188/Wickless" }],
     search: { provider: "local" },
     outline: { level: [2, 3] },
     footer: { message: "Devnet and test funds only. Unaudited.", copyright: "Wickless" },

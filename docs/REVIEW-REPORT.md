@@ -1,5 +1,8 @@
 # Wickless: full build report for an external reviewer
 
+> **Status note (8 Dec 2026).** This report was written on 4 Dec, before the app, landing page, documentation site and hosting existed. Its sections on what the app lacks, and the build plan that points to `PRODUCT-STRUCTURE.md`, are superseded: the app, landing page and docs are now live (see the README). The audit, test results and weaknesses below are still current unless noted.
+
+
 Prepared 3 December 2026 for review before the front-end build. Hackathon: Solana Perps and Prediction Markets (submissions close 8 December 2026, 4:00pm ET). Everything below is devnet and test funds only. The repository is private; the reviewer needs to be added as a collaborator to open the links.
 
 **How to read this.** Sections 1 to 3 say what the product is and how it is built. Sections 4 to 9 go through each part in detail. Section 10 is the test and verification record, section 11 the live deployment record, section 12 security, section 13 the experiments, section 14 the open gaps, section 15 a scorecard, section 16 next steps. Every claim about live behaviour has a transaction or a command behind it in `docs/devnet-evidence.md`. Where something is not done, it says so.
@@ -264,7 +267,7 @@ Scores are out of 10 for what exists and runs today, with what would raise each.
 | Security posture | 7.5 | Honest review, fixed findings including a re-rated and closed oracle price-choice finding, mutation testing, trust model from code; one upgrade key, no audit | Multisig or revoked upgrade authority after the final deploy; audit |
 | Verification and evidence | 9 | Every claim has a command or a transaction; public audit script; everything ran against live markets | Keep it current after each change |
 | Documentation (repository) | 8.5 | Detailed, honest, organised; every number traceable to a command; generated reports for calibration and mutation testing; some overlap between documents | The reader-facing docs section; merge the overlapping review documents |
-| App (what exists) | 5 | Works end to end on live devnet with a real trade and claim; one page; no discovery, portfolio, liquidity or landing; not hosted; real wallet extension untried | The structure in `PRODUCT-STRUCTURE.md` |
+| App (what exists) | 5 | Works end to end on live devnet with a real trade and claim; one page; no discovery, portfolio, liquidity or landing; not hosted; real wallet extension untried | Built since |
 | Product clarity and presentation | 5.5 | The idea is distinctive and the comparison table is clear; no landing page, no demo video, nothing a judge can click | Landing, docs section, demo video |
 | Completeness for submission | 5 | The back end is far ahead of the front; hosting, scheduler and video outstanding | Items in section 16 |
 
@@ -274,7 +277,7 @@ Scores are out of 10 for what exists and runs today, with what would raise each.
 
 1. **Hosting (needs you):** an account for the app; set `RPC_URLS` and the Hermes key in its environment.
 2. **Keeper on a schedule (needs you):** an empty public repository, the secrets entered by you, the workflow run once.
-3. **Build the three surfaces** from `docs/PRODUCT-STRUCTURE.md`: landing page, the app (wallet bar with network and SOL checks and the faucet; a markets grid; the trade screen; the portfolio; a liquidity screen; every error state), and the documentation section (mostly existing text reorganised).
+3. **Build the three surfaces** (done since): landing page, the app (wallet bar with network and SOL checks and the faucet; a markets grid; the trade screen; the portfolio; a liquidity screen; every error state), and the documentation section (mostly existing text reorganised).
 4. **A real wallet test (needs you):** one trade through the Phantom extension.
 5. **Demo video** following the path in `docs/DEEP-REVIEW.md` section 7, ending on the "what we have not solved" slide.
 6. **Clean submission branch (needs your say on the name and visibility).**
