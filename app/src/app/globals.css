@@ -83,7 +83,7 @@ a, button, input, [role="button"], [role="slider"] { touch-action: manipulation;
 @media (prefers-reduced-motion: no-preference) { .enter { animation: enter .25s ease-out both; } }
 /* switching theme: no colour transitions at all for that one frame, so the page changes at once */
 .no-transition, .no-transition * { transition: none !important; }
-body { min-width: 1180px; }
+body { min-width: 1180px; zoom: 0.88; }
 
 /* Segmented switch with a sliding indicator (components/Segmented). Slides 300ms, ease-out-quint-ish; no slide under reduced motion. */
 .segx { position: relative; background: var(--seg); border-radius: 12px; padding: 3px; }
