@@ -8,6 +8,8 @@ Program on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`
 
 **Try it:** [wickless.vercel.app](https://wickless.vercel.app) (the story) and [wickless.vercel.app/app](https://wickless.vercel.app/app) (the product, on Solana devnet with test USDC). Demo video: add link here.
 
+**Try it in a minute:** install Phantom and switch it to devnet, get a little devnet SOL for fees from [faucet.solana.com](https://faucet.solana.com), open the app and connect, press the + next to your balance to claim 1,000 test USDC, then pick a market and open a position. Closing early and claiming at expiry work from the Positions tab.
+
 | | A typical perpetual | A typical binary prediction market | Wickless |
 | --- | --- | --- | --- |
 | Worst case | Liquidation, sometimes before the move you wanted | Lose the stake | **Lose the stake** |
