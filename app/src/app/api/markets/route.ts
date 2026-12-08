@@ -5,7 +5,7 @@ import { connection as dynamic } from "next/server";
 import registry from "@/lib/registry.json";
 import { ASSETS } from "@/lib/assets";
 import { candles, pairCandles } from "@/lib/server/candles";
-import { P, parsePriceAccount, priceAccount, serverProgram } from "@/lib/server/chain";
+import { parsePriceAccount, priceAccount, serverProgram } from "@/lib/server/chain";
 import { readProtocol, fundingOpensAt, freeCover, marketStateOf, Protocol } from "@/lib/server/protocol";
 import { SC, feeConfig, paramsFrom, Spec } from "@/lib/engine/quote";
 import { largestStake } from "@/lib/engine/insight";

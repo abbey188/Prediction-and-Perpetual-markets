@@ -3,6 +3,7 @@ import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { GRID, Spec } from "@/lib/engine/quote";
 import type { RangeKey } from "@/lib/hooks";
 import { payShare } from "@/lib/trade";
+import { frameRange, nodeForPrice, priceDomain, priceExtent, viewWindow } from "@/lib/chartScale";
 
 // Plot geometry in the SVG's own units: history on the left up to "now" (x 480), then one dashed column per settlement time; the chosen column carries the model (grey, right) and your payout (blue, left).
 // Design units are for a 1060 wide chart; the chart fills the width it is given and the height the screen allows, and x positions scale with the width.
@@ -30,7 +31,7 @@ const nice = (x: number) => { const e = 10 ** Math.floor(Math.log10(x)), f = x /
 
 export default function TradeChart(p: ChartProps) {
   const ref = useRef<SVGSVGElement>(null); const drag = useRef<"first" | "second" | null>(null); const frame = useRef(0);
-  const DZ: Record<string, number> = { "1D": 1, "5D": 2, "1M": 4, "3M": 6, "1Y": 8 }; const [zx, setZx] = useState(DZ[p.range] ?? 1); const [pn, setPn] = useState(0); const hist0 = useRef<{ x: number; y: number; pn0: number; mode: "wait" | "pan" | "level" } | null>(null); const [zy, setZy] = useState(1); const [cy, setCy] = useState(0); const pan = useRef<{ y0: number; c0: number } | null>(null); const st = useRef({ n: 0, w: 2, spot: 0, extMid: 0, dMid: 0, zy: 1, lo: 0, hi: 0, span: 1 }); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [dim, setDim] = useState({ w: 1060, h: 535 });
+  const DZ: Record<string, number> = { "1D": 1, "5D": 2, "1M": 4, "3M": 6, "1Y": 8 }; const [zx, setZx] = useState(DZ[p.range] ?? 1); const [pn, setPn] = useState(0); const hist0 = useRef<{ x: number; y: number; pn0: number; mode: "wait" | "pan" | "level" } | null>(null); const [zy, setZy] = useState(1); const [cy, setCy] = useState(0); const pan = useRef<{ y0: number; c0: number } | null>(null); const ptrs = useRef(new Map<number, { x: number; y: number }>()); const pinch = useRef<{ d0: number; z0: number } | null>(null); const st = useRef({ n: 0, w: 2, spot: 0, extMid: 0, dMid: 0, zy: 1, lo: 0, hi: 0, span: 1 }); const [hover, setHover] = useState<{ x: number; y: number } | null>(null); const [dim, setDim] = useState({ w: 1060, h: 535 });
   const W = dim.w, H = dim.h, kx = W / 1060, BOT = H - 55, NOWX = 480 * kx, AXIS = 985 * kx, COL0 = 620 * kx, COLGAP = 140 * kx, BLUE_MAX = 134 * kx, GREY_MAX = 50 * kx; const sc = 1;
   const span = p.gridHi - p.gridLo || 1;
 
@@ -38,24 +39,24 @@ export default function TradeChart(p: ChartProps) {
   useEffect(() => { const el = ref.current?.parentElement; if (!el) return; const fit = () => setDim({ w: Math.max(700, Math.round(el.getBoundingClientRect().width)), h: Math.max(460, Math.min(780, Math.round(window.innerHeight - 340))) }); fit(); const ro = new ResizeObserver(fit); ro.observe(el); window.addEventListener("resize", fit); return () => { ro.disconnect(); window.removeEventListener("resize", fit); }; }, []);
   // price-axis zoom keeps the live price where it is on screen; "Price" fits the axis to the price line itself
   function zoomY(f: number) { const q = st.current, nz = Math.max(1, Math.min(24, q.zy * f)); if (nz === 1) { setZy(1); setCy(0); return; } const mid = q.spot - (q.spot - q.dMid) * (q.zy / nz); setZy(nz); setCy(mid - q.extMid); }
-  function focusPrice() { const q = st.current; if (!(q.hi > q.lo)) return; const pad = (q.hi - q.lo) * 0.18, lo = q.lo - pad, hi = q.hi + pad; setZy(Math.max(1, Math.min(24, q.span / (hi - lo)))); setCy((lo + hi) / 2 - q.extMid); }
+  function focusPrice() { const q = st.current; const f = frameRange({ lo: q.extMid - q.span / 2, hi: q.extMid + q.span / 2 }, q.lo, q.hi); setZy(f.zoom); setCy(f.shift); }
   // the wheel zooms the time axis; Shift+wheel zooms the price axis; a trackpad pinch (Ctrl+wheel) zooms both. Needs a non-passive listener to stop the page scrolling.
   useEffect(() => { const el = ref.current; if (!el) return; const on = (e: WheelEvent) => { const r = el.getBoundingClientRect(); if (e.clientX - r.left > AXIS && !e.shiftKey) return; e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) { const q = st.current; setPn((v) => Math.max(0, Math.min(Math.max(0, q.n - q.w), Math.round(v - (e.deltaX / 400) * q.w)))); return; } const f = (e.deltaY || e.deltaX) < 0 ? 1.25 : 1 / 1.25; if (e.shiftKey || e.ctrlKey) zoomY(f); if (!e.shiftKey) setZx((z) => Math.max(1, Math.min(12, z * f))); }; el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, [AXIS]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setZx(DZ[p.range] ?? 1); setZy(1); setCy(0); setPn(0); }, [p.range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const view = useMemo(() => {
-    if (!p.series || p.series.t.length < 2) return null; const n = p.series.t.length, w = Math.max(2, Math.floor(n / zx)), e = n - Math.min(pn, Math.max(0, n - w)), s0 = Math.max(0, e - w);
-    return { t: p.series.t.slice(s0, e), p: p.series.p.slice(s0, e), l: p.series.l?.slice(s0, e), h: p.series.h?.slice(s0, e) };
+    if (!p.series || p.series.t.length < 2) return null; const win = viewWindow(p.series.t.length, zx, pn), a = win.start, b = win.end;
+    return { t: p.series.t.slice(a, b), p: p.series.p.slice(a, b), l: p.series.l?.slice(a, b), h: p.series.h?.slice(a, b) };
   }, [p.series, zx, pn]);
   const t0 = view?.t[0] ?? p.now - 86400, tN = view?.t[view.t.length - 1] ?? p.now;
   const x = (t: number) => ((t - t0) / Math.max(1, tN - t0)) * NOWX;
   // the price axis is the market's grid, widened to hold every price in view (so a move outside the grid is never cut off), then zoomed and panned by the viewer
-  const ext = (() => { let lo = p.gridLo, hi = p.gridHi; if (view) for (let i = 0; i < view.p.length; i++) { const a = view.l?.[i] ?? view.p[i], b = view.h?.[i] ?? view.p[i]; if (a < lo) lo = a; if (b > hi) hi = b; } if (p.spot > 0) { lo = Math.min(lo, p.spot); hi = Math.max(hi, p.spot); } const pad = (hi - lo) * 0.04; return { lo: lo < p.gridLo ? lo - pad : lo, hi: hi > p.gridHi ? hi + pad : hi }; })();
-  const dSpan = (ext.hi - ext.lo) / zy || 1, dMid = (ext.hi + ext.lo) / 2 + cy, dLo = dMid - dSpan / 2, dHi = dMid + dSpan / 2;
+  const ext = (() => { let lo = Infinity, hi = -Infinity; if (view) for (let i = 0; i < view.p.length; i++) { lo = Math.min(lo, view.l?.[i] ?? view.p[i]); hi = Math.max(hi, view.h?.[i] ?? view.p[i]); } return priceExtent(p.gridLo, p.gridHi, lo, hi, p.spot); })();
+  const dd = priceDomain(ext, zy, cy), dSpan = dd.span, dMid = dd.mid, dLo = dd.lo, dHi = dd.hi;
   const y = (price: number) => BOT - ((price - dLo) / dSpan) * (BOT - TOP);
   const yNode = (k: number) => y(p.gridLo + (k / (GRID - 1)) * span);
   const priceAtY = (vy: number) => dLo + ((BOT - vy) / (BOT - TOP)) * dSpan;
-  const zoomed = zx !== 1 || zy !== 1 || cy !== 0;
+
   useEffect(() => { let lo = Infinity, hi = -Infinity; if (view) for (let i = 0; i < view.p.length; i++) { lo = Math.min(lo, view.l?.[i] ?? view.p[i]); hi = Math.max(hi, view.h?.[i] ?? view.p[i]); } if (p.spot > 0) { lo = Math.min(lo, p.spot); hi = Math.max(hi, p.spot); } st.current = { n: p.series?.t.length ?? 0, w: Math.max(2, Math.floor((p.series?.t.length ?? 0) / zx)), spot: p.spot, extMid: (ext.hi + ext.lo) / 2, dMid, zy, lo, hi, span: ext.hi - ext.lo }; });
   const line = view ? view.t.map((t, i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(view.p[i]).toFixed(1)}`).join(" ") : "";
   const bodies = useMemo(() => {
@@ -78,21 +79,27 @@ export default function TradeChart(p: ChartProps) {
   const flagColor = p.risk ?? (p.short ? "var(--down)" : "var(--blue)");
 
   const toView = (e: { clientX: number; clientY: number }) => { const r = ref.current!.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * W, vy: ((e.clientY - r.top) / r.height) * H }; };
-  const nodeAtY = (vy: number) => Math.max(0, Math.min(GRID - 1, Math.round(((priceAtY(vy) - p.gridLo) / span) * (GRID - 1))));
+  const nodeAtY = (vy: number) => nodeForPrice(priceAtY(vy), p.gridLo, p.gridHi, GRID);
   const interactive = !!p.onHandle && p.handle !== null;
   const push = (which: "first" | "second", k: number) => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(() => (which === "first" ? p.onHandle : p.onSecond)?.(k)); };
   const onDown = (e: React.PointerEvent) => {
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zx }; hist0.current = null; drag.current = null; return; }
+    if (e.pointerType === "touch") { const t = toView(e); setHover({ x: t.vx, y: t.vy }); }
     const { vx, vy } = toView(e); if (interactive && !e.shiftKey && vx < NOWX && vy >= TOP && vy <= BOT) { (e.currentTarget as Element).setPointerCapture(e.pointerId); hist0.current = { x: vx, y: vy, pn0: pn, mode: "wait" }; return; }
     if ((e.shiftKey || !interactive) && vx < AXIS && vy >= TOP && vy <= BOT) { (e.currentTarget as Element).setPointerCapture(e.pointerId); pan.current = { y0: vy, c0: cy }; return; }
     if (!interactive || vx > AXIS - 4 || vy < TOP - 4 || vy > BOT + 4) return; (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const k = nodeAtY(vy); drag.current = p.onSecond && p.second != null && Math.abs(yNode(p.second) - vy) < 16 && Math.abs(vx - xs) < 40 ? "second" : "first"; push(drag.current, k);
   };
   const onMove = (e: React.PointerEvent) => { const { vx, vy } = toView(e);
+    if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; setZx(Math.max(1, Math.min(12, pinch.current.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.current.d0)))); return; }
+    if (e.pointerType === "touch" && ptrs.current.size === 1) setHover({ x: vx, y: vy });
     const h = hist0.current; if (h) { const dx = vx - h.x, dy = vy - h.y; if (h.mode === "wait" && Math.hypot(dx, dy) > 7) { h.mode = Math.abs(dx) >= Math.abs(dy) ? "pan" : "level"; if (h.mode === "level") { drag.current = "first"; } }
       if (h.mode === "pan") { const n = p.series?.t.length ?? 0, w = Math.max(2, Math.floor(n / zx)); setPn(Math.max(0, Math.min(Math.max(0, n - w), Math.round(h.pn0 + (dx / NOWX) * w)))); return; }
       if (h.mode === "level") { push("first", nodeAtY(vy)); return; } return; }
     if (pan.current) { setCy(pan.current.c0 + ((vy - pan.current.y0) / (BOT - TOP)) * dSpan); return; } if (drag.current) { push(drag.current, nodeAtY(vy)); return; } if (e.pointerType === "mouse" && vy >= TOP && vy <= BOT && vx < AXIS) setHover({ x: vx, y: vy }); else setHover(null); };
-  const onUp = (e?: React.PointerEvent) => { const h = hist0.current; hist0.current = null; if (h && h.mode === "wait" && e) { const { vy } = toView(e); push("first", nodeAtY(vy)); } drag.current = null; pan.current = null; };
+  const onUp = (e?: React.PointerEvent) => { if (e) { ptrs.current.delete(e.pointerId); if (ptrs.current.size < 2) pinch.current = null; if (e.pointerType === "touch") setHover(null); } const h = hist0.current; hist0.current = null; if (h && h.mode === "wait" && e) { const { vy } = toView(e); push("first", nodeAtY(vy)); } drag.current = null; pan.current = null; };
   const fit = () => { setZx(DZ[p.range] ?? 1); setZy(1); setCy(0); setPn(0); };
   const keys = (which: "first" | "second", cur: number) => (e: KeyboardEvent) => { const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0; if (!d) return; e.preventDefault(); push(which, Math.max(0, Math.min(GRID - 1, cur + d * (e.shiftKey ? 4 : 1)))); };
   const fs = (n: number) => n * sc;
@@ -101,7 +108,7 @@ export default function TradeChart(p: ChartProps) {
 
   return (
     <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="block select-none" width={W} height={H} style={{ touchAction: "none" }} role="img" aria-label="Price history, the model's view of where it ends, and your payout"
-      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => { setHover(null); }} onDoubleClick={fit}>
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => { setHover(null); }} onDoubleClick={() => { if (zy === 1 && cy === 0) focusPrice(); else fit(); }}>
       <defs>
         <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="7" fill="var(--ink)" opacity=".22" /></pattern>
         <clipPath id="plot"><rect x="0" y={TOP} width={W} height={BOT - TOP} /></clipPath>

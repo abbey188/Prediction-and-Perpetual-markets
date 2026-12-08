@@ -1,7 +1,7 @@
 // What the trade and position screens show, as plain functions of live data: no React, no network, so each can be tested and reused by the page, the hooks and the server.
 import type { Live, LiveConfig, LiveMarket, PositionRow } from "./live";
 import { toMarketState } from "./marketState";
-import { FeeConfig, MarketState, ProtocolParams, SC, Spec, contribAt, exitQuote, feeConfig, quoteSpec, unitsForStakeSpec } from "./engine/quote";
+import { FeeConfig, ProtocolParams, SC, Spec, contribAt, exitQuote, feeConfig, quoteSpec, unitsForStakeSpec } from "./engine/quote";
 import { admission, chanceOfProfit, largestStake, levelLadder, Level } from "./engine/insight";
 import { explain, Explained } from "./errors";
 

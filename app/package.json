@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "sync-idl": "cp ../idl/wickless.json src/lib/wickless.idl.json",
-    "prebuild": "pnpm run sync-idl"
+    "prebuild": "pnpm run sync-idl",
+    "test": "tsx --test src/lib/*.test.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.0",
@@ -35,6 +36,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "4.23.15",
     "typescript": "^5"
   },
   "packageManager": "pnpm@10.28.0",

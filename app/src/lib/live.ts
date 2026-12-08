@@ -1,7 +1,6 @@
 "use client";
 // Live protocol state from the server routes, as hooks. Everything here is read from Solana devnet; nothing is simulated.
 import { useEffect, useState } from "react";
-import { MarketState } from "@/lib/engine/quote";
 
 export interface LiveMarket { key: string; id: string; state: number; kind: number; feedA: string; feedB: string; kernel: string; openTs: string; entryCloseTs: string; expiryTs: string; refPrice: string; sigma: string; gridLo: string; gridHi: string; settlementPrice: string; smax: string; owed: string; longAdjBps: number; shortAdjBps: number; nSlots: number; slotMask: number; nSamples: number; liab: string[]; vault: string; maxAgeSecs: number; settleWindowSecs: number; freeCover?: string }
 export interface LiveConfig { baseFeeBps: number; surchargeMaxBps: number; invKBps: number; maxAgeSecs: number; lagKBps: number; oracleMaxAgeSecs: number; exitFeeBps: number; exitEnabled: boolean; paused: boolean; usdcMint: string }

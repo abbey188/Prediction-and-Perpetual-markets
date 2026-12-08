@@ -7,7 +7,7 @@ import { Live, PositionRow, useLive, usePositions } from "@/lib/live";
 import MiniPosition from "@/components/MiniPosition";
 import { metaOf } from "@/lib/useMeta";
 import { useOwner } from "@/lib/useOwner";
-import { countdown, money, pct, priceText } from "@/lib/format";
+import { countdown, pct, priceText } from "@/lib/format";
 
 const SHAPES = [
   { key: "higher", label: "Higher than", path: (t: number) => 1 / (1 + Math.exp(-(t - 0.5) * 10)) },

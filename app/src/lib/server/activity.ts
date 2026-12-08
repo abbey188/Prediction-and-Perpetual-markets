@@ -2,7 +2,6 @@
 // With a Helius endpoint one getTransactionsForAddress call returns full transactions; any other endpoint falls back to getSignaturesForAddress plus getTransaction.
 // Two kinds of event are decoded: log events (the view instructions, and anything emitted before the program moved to inner-instruction events) and
 // inner-instruction events (what the program emits now for every state change, which a log limit cannot cut off).
-import { PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID, serverProgram } from "@/lib/server/chain";
 import { hostOf, rpcFetch, rpcUrls } from "@/lib/server/rpc";
 

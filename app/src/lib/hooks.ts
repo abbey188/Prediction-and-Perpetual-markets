@@ -54,7 +54,7 @@ const TTL: Record<RangeKey, number> = { "1D": 60_000, "5D": 300_000, "1M": 900_0
 const historyCache = new Map<string, { at: number; v: HistoryAnswer }>();
 export function useHistory(symbol: string | null, range: RangeKey, livePrice: number | null) {
   const key = symbol ? `${symbol}:${range}` : null; const [answer, setAnswer] = useState<HistoryAnswer | null>(key ? historyCache.get(key)?.v ?? null : null);
-  const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false); const now = useNow(5000);
+  const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false); const now = useNow(1000);
   useEffect(() => {
     if (!key) { setAnswer(null); return; } const hit = historyCache.get(key); setAnswer(hit?.v ?? null); setError(null);
     if (hit && Date.now() - hit.at < TTL[range]) return;
@@ -65,7 +65,7 @@ export function useHistory(symbol: string | null, range: RangeKey, livePrice: nu
   }, [key, symbol, range]);
   // every price the page has seen since it opened, one per 5 s, so the end of the line grows with the market instead of only its last point moving
   const ticks = useRef<{ t: number; p: number }[]>([]); const lastSym = useRef<string | null>(null); const live = useRef<number | null>(null); useEffect(() => { live.current = livePrice; }, [livePrice]);
-  useEffect(() => { if (lastSym.current !== symbol) { lastSym.current = symbol; ticks.current = []; } if (!(now > 0) || !live.current) return; const a = ticks.current; if (!a.length || now > a[a.length - 1].t) { a.push({ t: now, p: live.current }); if (a.length > 1500) a.shift(); } }, [now, symbol]);
+  useEffect(() => { if (lastSym.current !== symbol) { lastSym.current = symbol; ticks.current = []; } if (!(now > 0) || !live.current) return; const a = ticks.current; if (!a.length || now >= a[a.length - 1].t + 5) { a.push({ t: now, p: live.current }); if (a.length > 1500) a.shift(); } }, [now, symbol]);
   const series = useMemo(() => {
     if (!answer) return null;
     const g = answer.granularity; let t = answer.t, pr = answer.p; if (t.length && now - t[t.length - 1] < g) { t = t.slice(0, -1); pr = pr.slice(0, -1); }

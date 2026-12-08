@@ -34,8 +34,9 @@ The **Positions** tab lists open and settled positions. For an open position it 
 
 | Control | What it does |
 | --- | --- |
-| Wheel | Zooms time |
-| Shift + wheel, or a trackpad pinch | Zooms the price axis around the live price |
-| Drag (Shift + drag with a handle on screen) | Pans the price axis |
-| **Price** | Fits the price axis to the price line, useful on 3 day markets whose grid is wide |
-| **Fit** or double click | Returns to the whole grid |
+| Drag or swipe sideways | Moves back and forward through time |
+| Tap or drag up and down | Picks the level |
+| Wheel, or a two-finger pinch | Zooms time |
+| Shift + wheel | Zooms the price axis around the live price |
+| Double click or double tap | Fits the price axis to the price line (useful on 3 day markets, whose grid is wide); again to return to the whole grid |
+| 1D, 5D, 1M, 3M, 1Y | Chooses how much history is loaded. Longer ranges open on a readable recent window, and you swipe back for the rest |

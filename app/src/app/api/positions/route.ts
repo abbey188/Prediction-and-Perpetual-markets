@@ -1,6 +1,6 @@
 // A wallet's positions, with the state of the market each belongs to.
 import { PublicKey } from "@solana/web3.js";
-import { marketView, serverProgram } from "@/lib/server/chain";
+import { serverProgram } from "@/lib/server/chain";
 import { positionOpening } from "@/lib/server/trades";
 export async function GET(req: Request) {
   const owner = new URL(req.url).searchParams.get("owner") ?? ""; let pk: PublicKey; try { pk = new PublicKey(owner); } catch { return Response.json({ error: "bad owner" }, { status: 400 }); }
