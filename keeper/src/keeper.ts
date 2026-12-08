@@ -143,7 +143,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const [asset, idxS] = spec.split(":"); const idx = Number(idxS);
     const ac = await c.program.account.assetConfig.fetchNullable(P.asset(asset)); if (!ac || !ac.epochs[idx].enabled) continue;
     const e = ac.epochs[idx]; const feedA = hex(ac.feedIdA); const dur = e.durationSecs as number;
-    const live = markets.some((mk) => mk.account.state === 0 && mk.account.kind === ac.kind && hex(mk.account.feedIdA) === feedA && (ac.kind === 0 || hex(mk.account.feedIdB) === hex(ac.feedIdB)) && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    const same = markets.filter((mk) => mk.account.state === 0 && mk.account.kind === ac.kind && hex(mk.account.feedIdA) === feedA && (ac.kind === 0 || hex(mk.account.feedIdB) === hex(ac.feedIdB)) && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    // admin-funded mode: a shallow market (a pool market with a small vault) does not count, so a deep one is opened beside it and the app offers the deeper
+    let live = same.length > 0;
+    if (live && !POOL && SEED_USDC > 0n) { let deep = false; for (const mk of same) { const bal = BigInt((await c.connection.getTokenAccountBalance(P.vault(mk.publicKey)).catch(() => ({ value: { amount: "0" } }))).value.amount); if (bal >= SEED_USDC * 500_000n) { deep = true; break; } } live = deep; }
     if (live) continue;
     const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
     const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);

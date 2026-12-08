@@ -57,7 +57,7 @@ export async function GET() {
       const first = sp.p[0], change24h = first ? (price / first - 1) * 100 : null;
       const pts = 48, line = sp.p.length ? Array.from({ length: pts }, (_, i) => sp.p[Math.min(sp.p.length - 1, Math.round(i * (sp.p.length - 1) / (pts - 1)))]) : [];
       const epochs = await Promise.all((cfgA?.epochs ?? []).filter((e) => LABEL[e.durationSecs]).map(async (e) => {
-        const m = p.markets.find((x) => x.state === 0 && x.kind === cfgA.kind && x.feedA === cfgA.feedA && (cfgA.kind === 0 || x.feedB === cfgA.feedB) && Number(x.expiryTs) - Number(x.openTs) === e.durationSecs && Number(x.entryCloseTs) > now + 60);
+        const m = p.markets.filter((x) => x.state === 0 && x.kind === cfgA.kind && x.feedA === cfgA.feedA && (cfgA.kind === 0 || x.feedB === cfgA.feedB) && Number(x.expiryTs) - Number(x.openTs) === e.durationSecs && Number(x.entryCloseTs) > now + 60).sort((x, y) => { const d = BigInt(y.vault) - BigInt(x.vault); return d > 0n ? 1 : d < 0n ? -1 : 0; })[0];   // several open markets for one epoch: offer the deepest
         if (m) {
           let maxStake: string | null = null;
           try {
