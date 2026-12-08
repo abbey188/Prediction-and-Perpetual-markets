@@ -1,1 +1,4 @@
-{ "cleanUrls": true }
+{
+  "cleanUrls": true,
+  "redirects": [{ "source": "/", "destination": "/guide/overview", "permanent": false }]
+}
