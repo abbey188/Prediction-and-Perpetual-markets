@@ -17,21 +17,21 @@ A second limit caps how steeply the book's liability can change between neighbou
 - **Collateralised** is guaranteed: every accepted position is covered at every price.
 - **Deep** is a funding choice: how much USDC sits in the vault. A shallow vault accepts only small positions and charges more for them. See [Fees and costs](/pricing/fees).
 
-Vault sizes on devnet at the time of writing:
+Vault sizes on devnet at the time of writing (8 December 2026):
 
 | Market | Vault | Funded by |
 | --- | ---: | --- |
-| 3 day | about $2,000 | Admin, directly |
-| 24 hour | $40 | Treasury pool |
-| 4 hour | $40 to $85 | Treasury pool |
+| 3 day: SOL, BTC, ETH | about $102,000 each | Admin, directly |
+| 3 day: DOGE | $10,000 | Admin, directly |
+| 4 hour and 24 hour, every asset and pair | $10,000 each | Admin, directly, by the keeper when it opens the market |
 
-These are small test amounts. They set how large a position a market will take today, not the safety of the design.
+When several markets are open for the same epoch, the app offers the one with the deepest vault. These are test-USDC amounts chosen so that positions of the sizes the app allows (up to $1,000) are accepted at a fair price. They set how large a position a market takes, not the safety of the design.
 
 ## Where vault money comes from
 
 Two sources, never both for one market:
 
-1. **Admin funding.** The admin seeds a market's vault with test USDC (the admin can mint test USDC on devnet). Only the admin can seed, and it can sweep the surplus back after settlement.
+1. **Admin funding.** The admin seeds a market's vault with test USDC (the admin can mint test USDC on devnet, and the keeper does it automatically when it runs with the admin key). Only the admin can seed, and it can sweep the surplus back after settlement. This is how the live markets are funded today.
 2. **The treasury pool.** A curated pool of allowlisted liquidity providers. The keeper funds new markets from it, inside on-chain limits: at most 50% of the pool in one market and 80% in all markets together. After settlement, anyone can release what the vault no longer owes back to the pool.
 
 The pool takes deposits and withdrawals only in a scheduled window while nothing is deployed, so its value is always simply its cash, with no mark-to-market. The full rules are in [`docs/TREASURY-POOL.md`](https://github.com/abbey188/Wickless/blob/HEAD/docs/TREASURY-POOL.md).

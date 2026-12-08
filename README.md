@@ -36,7 +36,7 @@ Typical designs are described in general terms; exact terms vary by venue.
 1. Install Phantom, switch it to **devnet**, and get a little devnet SOL for fees from [faucet.solana.com](https://faucet.solana.com).
 2. Open [the app](https://wickless.vercel.app/app) and connect.
 3. Press **+** next to your balance to claim 1,000 test USDC.
-4. Pick a market (SOL 3 day is the deepest), choose Higher or Lower and a level, enter a position size, and open it. The panel shows the position, the costs added on top, what you pay and the most you can get.
+4. Pick a market, choose Higher or Lower and a level, enter a position size, and open it. The panel shows what you pay and the most you can get; the full cost breakdown appears when you confirm.
 5. In **Positions**, watch it priced live, close early at the model price, or wait for it to settle and pay your wallet.
 
 ## How it works
@@ -126,7 +126,7 @@ Mainnet builds must use `--no-default-features` so the test-money instructions (
 ## Honest limits
 
 - **Devnet and test USDC only. Unaudited.** One oracle (Pyth). Admin and keeper are single keys.
-- **Vault depth.** The 3 day markets hold about $2,000 each. The 4 hour and 24 hour markets are funded from a small treasury pool, so larger positions there can be refused and costs are higher. See the [fees page](https://wickless-docs.vercel.app/pricing/fees) for live numbers.
+- **Vault depth.** Vaults are funded with test USDC by the admin: $10,000 for each 4 hour and 24 hour market and about $102,000 for the SOL, BTC and ETH 3 day markets. The treasury pool is small, and new markets are funded when the keeper opens them with the admin key. See the [vaults page](https://wickless-docs.vercel.app/safety/vaults).
 - **First use needs a wallet** with devnet SOL for fees. An embedded wallet is the next step.
 - Full list: [`docs/GAPS.md`](docs/GAPS.md) and [`docs/MAINNET-READINESS.md`](docs/MAINNET-READINESS.md).
 

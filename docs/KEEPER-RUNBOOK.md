@@ -60,3 +60,12 @@ A failed workflow run emails the repository owner by default (Settings, Notifica
 ## A volatility forecast outside the on-chain band is a warning, not a failure
 
 When the keeper's forecast for an asset and epoch falls outside that epoch's on-chain volatility band, it opens no market for it (it never clamps). The keeper itself is healthy and keeps settling everything else, so the tick prints `WARNING:` and lists it under `warnings` in the health report, but exits 0. Before this change the tick exited 1 and GitHub emailed the owner on every five minute run. A stuck market, a low keeper balance or a wrong key still exit 1. To clear the warning, re-centre the band with the admin key: `tsx src/bounds.ts` for a dry run, then `--apply`.
+
+## Admin mode: deep vaults on devnet
+
+With the admin key and `POOL=0`, the keeper funds each new market itself with `SEED_USDC` test USDC and mints more for the admin when it runs short. A market with a vault below half of `SEED_USDC` does not count as open, so a deep market is opened beside it, and the app offers the deepest open market for each epoch. `keeper/src/topup.ts` adds test USDC to the vaults of open admin-funded markets (`topup.ts status` lists every open market and who funded it). This needs the admin key, so it runs from an admin's machine, not from the hot-key scheduler.
+
+```
+KEYPAIR=<admin> tsx src/topup.ts 100000 3d
+POOL=0 SEED_USDC=10000 KEEP="SOL:0,SOL:2,SOL:3" KEYPAIR=<admin> tsx src/tick.ts
+```

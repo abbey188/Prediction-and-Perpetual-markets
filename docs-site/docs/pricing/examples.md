@@ -26,9 +26,9 @@ Your entry price tells you nothing about profit by itself. A Higher position pay
 - Worth now is what closing would return, which is the fair value minus the exit fee and lag. So right after opening it sits a little under what you paid, by about the round-trip cost.
 - You are in profit once the fair value has risen by more than the costs you paid, or at expiry once the payout is above the premium. The **break-even** marker in the Pro view shows that price.
 
-## Example 3: the same position on a short market
+## Example 3: the same position on other markets
 
-A 4 hour market has a smaller vault, so the same $25 position costs more:
+The same $25 position on a 4 hour or 24 hour market, with the vaults as they are today (see the vault sizes in [Vaults and collateral](/safety/vaults)). Costs are low wherever the vault is deep. The depth chart on the [fees page](/pricing/fees) shows what a small vault would have cost.
 
 <!--@include: ./_generated-costs.md-->
 

@@ -68,7 +68,7 @@ const tableOf = async (m: M) => { if (!kernels.has(m.kernel)) kernels.set(m.kern
 const durOf = (m: M) => Number(m.expiryTs) - Number(m.openTs), LABEL: Record<number, string> = { 14400: "4h", 86400: "24h", 259200: "3d" };
 const SOL = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"; // live SOL feed id prefix check below
 const solMarkets = (live.markets as M[]).filter((m) => m.state === 0 && m.kind === 0 && m.feedA.startsWith(SOL.slice(0, 6)) && isOpenForEntry(m, now));
-const pick = (label: string) => solMarkets.find((m) => LABEL[durOf(m)] === label);
+const pick = (label: string) => solMarkets.filter((m) => LABEL[durOf(m)] === label).sort((a, b) => Number(BigInt(b.vault) - BigInt(a.vault)))[0];   // the deepest open market, which is the one the app offers
 
 // ---------------------------------------------------------------- 2. fair value against price, at three times to expiry
 {

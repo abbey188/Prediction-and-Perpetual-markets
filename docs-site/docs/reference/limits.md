@@ -10,7 +10,7 @@ Honest list, so nobody is surprised.
 
 ## Costs and vault depth
 
-- Short markets (4 hours, 24 hours) have small vaults today, so larger positions can be refused and the costs are higher. The 3 day markets are deep. See [Fees and costs](/pricing/fees) and [Vaults and collateral](/safety/vaults).
+- Vaults are funded with test USDC by the admin: $10,000 for each 4 hour and 24 hour market and about $102,000 for the SOL, BTC and ETH 3 day markets. New markets are funded when the keeper opens them with the admin key, so the next markets depend on that run continuing. The treasury pool is small and only funds markets inside its schedule. See [Vaults and collateral](/safety/vaults).
 - Fee and risk-charge settings are admin controls and are being tuned. The numbers in these docs are generated from the live settings and will change if they change.
 
 ## Operations

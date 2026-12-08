@@ -23,7 +23,7 @@ Wickless sits between them: a continuous payoff over the final price, with a cap
 ### How it works
 - **Payoff.** A ramp (Higher, Lower) or any shape (Near here, Far from here, or one you draw) on a 65-node price grid, over 4 hour, 24 hour and 3 day markets.
 - **Priced on chain.** Fair value comes from a frozen loss table fitted on data before 2025, a volatility forecast held inside on-chain bounds, the live Pyth price and the time left. The app's TypeScript engine is an exact integer port of the program's arithmetic, so a quote equals the amount charged.
-- **One visible cost.** You enter the position size; the fee, an inventory charge and a price-lag charge are added on top and shown before you sign. Costs on a deep 3 day market are about 2% round trip.
+- **One visible cost.** You enter the position size; the fee, an inventory charge and a price-lag charge are added on top and shown before you sign. Costs are about 2 to 3% round trip on a deep market.
 - **Collateralised vault.** A position is admitted only if its market's vault covers the worst case at every final price, so the vault can never owe more than it holds.
 - **Settlement.** The median of five Pyth prices, each the first update at its slot time. Anyone can settle. `claim` needs no signature and pays only an account the owner controls.
 
@@ -41,7 +41,7 @@ Pricing runs on chain at every trade, and each trade posts a fresh Pyth price in
 Install Phantom on devnet, get devnet SOL from faucet.solana.com, open the app, press **+** to claim 1,000 test USDC, pick SOL 3 day, choose Higher or Lower and a level, and open a position. Close early at the model price, or wait for it to settle.
 
 ### Honest limits
-Devnet and test USDC only, and unaudited. One oracle (Pyth). Short markets have smaller vaults, so larger positions there can be refused and cost more; 3 day markets are deep. The full list is in the repository (`docs/GAPS.md`).
+Devnet and test USDC only, and unaudited. One oracle (Pyth). Vaults are funded with test USDC by the admin ($10,000 per 4 hour and 24 hour market, about $102,000 for the main 3 day markets), so the markets depend on the keeper continuing to open them. The full list is in the repository (`docs/GAPS.md`).
 
 ## Links
 - **GitHub repository:** https://github.com/abbey188/Wickless
