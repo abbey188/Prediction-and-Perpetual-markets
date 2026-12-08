@@ -158,6 +158,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const cfg = await c.program.account.config.fetch(P.config);   // read fresh: an earlier create in this pass has taken the previous id
     const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
+    if (!POOL && SEED_USDC > 0n) {   // admin-funded markets: the admin can mint test USDC for itself on devnet, so a market is never left short
+      const have = BigInt((await c.connection.getTokenAccountBalance(ata).catch(() => ({ value: { amount: "0" } }))).value.amount);
+      if (have < SEED_USDC * 2_000_000n) { const ms = await c.program.methods.adminMint(bn(200_000_000_000)).accountsPartial({ admin: c.kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); log("minted 200,000 test USDC to the admin", ms); }
+    }
     const sig = await withPrices(c, feeds, stale ? "push" : "existing", async (get) => [
       await c.program.methods.createMarket(idx, bn(Math.round(sigma * 1e12))).accountsPartial({ authority: c.kp.publicKey, config: P.config, asset: P.asset(asset), kernel: e.kernel, market, vault, usdcMint: P.usdc, priceA: get(feedA), priceB: get(ac.kind === 1 ? hex(ac.feedIdB) : feedA), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).instruction(),
       POOL

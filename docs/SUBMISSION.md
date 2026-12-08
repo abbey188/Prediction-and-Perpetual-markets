@@ -1,39 +1,51 @@
-# Submission text (Solana Perps and Prediction Markets)
+# Submission text
 
-## Name
+Paste each block into the matching field. Character counts are in brackets.
+
+## Project name
 Wickless
 
-## One line
-Get paid for where a token's price ends, with no liquidation.
+## Short description (232 of 280)
+Get paid for where a token's price ends, with no liquidation. Pick a range or shape on SOL, BTC, ETH or a pair, pay a stake, and lose at most what you paid. Priced on chain, backed by a vault, settled on Pyth. Live on Solana devnet.
 
-## Short description
-Pick a range or a shape on where SOL, BTC, ETH or a token pair ends on a date. Pay a stake. The most you can lose is what you paid, and it pays by degree, up to 4 times that, straight to your wallet. No margin, no funding, nothing to liquidate.
+## Full description, markdown (3719 of 5000)
+## Get paid for where a token's price ends, with no liquidation
 
-## Who it is for, and the problem
-A trader with a view on where a token ends, not how it gets there. Perps punish the path: a wick liquidates you even when you were right about the end, and funding bleeds you while you wait. Yes or no prediction markets force one strike, so you cannot say how far. Wickless sits between them.
+**Wickless** lets you pick a range or draw a shape on where **SOL, BTC, ETH, DOGE or a token pair** ends on a date. You pay a stake. **The most you can lose is what you paid**, and the position pays by degree, up to **4x** what you paid, straight to your wallet. No margin, no funding rate, no order book, nothing to liquidate.
 
-## How it works
-- A position is a payoff over the final price: a band (higher, lower, near, far) or any shape, on a token or a ratio of two tokens.
-- It is priced on chain from fixed tables fitted on historical data, a volatility forecast held inside on-chain bounds, and Pyth prices. There is no order book and no one quoting you.
-- Every position is backed by a fully collateralised vault. The program refuses a position the vault could not pay at any final price.
-- Each trade posts its own fresh Pyth price in the same transaction. Settlement uses the median of five Pyth prices. Anyone can claim for the owner, and the payout goes to the owner's USDC account.
-- You can close early at the model price, or hold and be paid at expiry.
+### The problem
+A trader often has a view on **where** a token ends, not **how it gets there**.
+- **Perpetuals punish the path.** One wick can liquidate you even when you were right about the end, and funding bleeds you while you wait.
+- **Yes or no prediction markets force one strike.** You can say "above $60", but not how far above.
 
-## Why Solana
-Pricing runs on chain at every trade, a pull oracle (Pyth) delivers a fresh price inside the trade transaction, and opening, closing and claiming cost cents and settle in seconds.
+Wickless sits between them: a continuous payoff over the final price, with a capped loss. It is for anyone with a view on a price on a date, and also for protection: a capped cost for cover if a token you are owed ends lower.
 
-## What is live
-- Landing page and product: https://wickless.vercel.app and https://wickless.vercel.app/app
-- Program on devnet: EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu
-- Markets on SOL, BTC, ETH and pairs, 4 hour, 24 hour and 3 day settlement, with a keeper that opens, settles and cleans up markets.
-- Tested end to end on the live site: open a position, see it priced, close it early, and claim at expiry, with real devnet transactions (`docs/devnet-evidence.md`).
+### How it works
+- **Payoff.** A ramp (Higher, Lower) or any shape (Near here, Far from here, or one you draw) on a 65-node price grid, over 4 hour, 24 hour and 3 day markets.
+- **Priced on chain.** Fair value comes from a frozen loss table fitted on data before 2025, a volatility forecast held inside on-chain bounds, the live Pyth price and the time left. The app's TypeScript engine is an exact integer port of the program's arithmetic, so a quote equals the amount charged.
+- **One visible cost.** You enter the position size; the fee, an inventory charge and a price-lag charge are added on top and shown before you sign. Costs on a deep 3 day market are about 2% round trip.
+- **Collateralised vault.** A position is admitted only if its market's vault covers the worst case at every final price, so the vault can never owe more than it holds.
+- **Settlement.** The median of five Pyth prices, each the first update at its slot time. Anyone can settle. `claim` needs no signature and pays only an account the owner controls.
 
-## Verify it
-- `docs/FOR-JUDGES.md`: a five-minute path through the repository.
-- `pnpm audit` in `keeper/`: checks that the deployed program is this source and every pricing table is the generated data. No key needed.
-- `docs/REVIEW-CHART-AND-PRICING.md`: where every number on screen comes from, with a checklist.
+### Why Solana
+Pricing runs on chain at every trade, and each trade posts a fresh Pyth price in the same transaction. Opening, closing early and claiming cost cents and settle in seconds.
 
-## Honest limits
-- Devnet and test USDC only. Unaudited.
-- Short markets cost more to enter because their vaults are small. A 4 hour position can cost 15 to 28% round trip today; 3 day markets cost 5 to 7%. Fee settings and vault funding are admin controls and are being tuned (`docs/REVIEW-CHART-AND-PRICING.md`).
-- A new user needs a Solana wallet and devnet SOL for fees; an embedded wallet is the next step.
+### What is built and live
+- **Anchor program** on devnet: `EQd82nrxWR28UT7eqRPq5cheuDZbHpe7prEGKGqAW2zu`. Range and shape positions, pricing tables and calibrator, oracle reads, settlement, claims, early exit, a curated treasury pool.
+- **Keeper** running every five minutes on GitHub Actions: opens markets, records settlement slots, settles, voids stuck markets, claims for owners.
+- **App** at wickless.vercel.app/app: markets, trade screen with payout ladder and chart (zoom, pan), positions with live worth, close early and claim.
+- **Landing page** and **documentation site** with every formula, chart and fee table, generated from the same engine the app uses.
+- **Verification:** `pnpm audit` checks the deployed program equals this source, every pricing table equals the repository data, every market passes the program's solvency check, and every settlement is recomputed. Unit tests, a local-validator regression with real cloned Pyth accounts, a fuzzer, and 779 mutations of the pricing, pool and oracle arithmetic.
+
+### Try it
+Install Phantom on devnet, get devnet SOL from faucet.solana.com, open the app, press **+** to claim 1,000 test USDC, pick SOL 3 day, choose Higher or Lower and a level, and open a position. Close early at the model price, or wait for it to settle.
+
+### Honest limits
+Devnet and test USDC only, and unaudited. One oracle (Pyth). Short markets have smaller vaults, so larger positions there can be refused and cost more; 3 day markets are deep. The full list is in the repository (`docs/GAPS.md`).
+
+## Links
+- **GitHub repository:** https://github.com/abbey188/Wickless
+- **Demo URL:** https://wickless.vercel.app/app
+- **Pitch video URL:** (your video)
+- **Technical video URL:** (your video)
+- Also useful if there is an "other links" field: documentation https://wickless-docs.vercel.app, landing page https://wickless.vercel.app, keeper https://github.com/abbey188/wickless-keeper
